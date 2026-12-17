@@ -67,7 +67,7 @@ def real_launcher(monkeypatch):
     monkeypatch.setattr(deploy_goggles3, 'Adb', lambda path: FakeAdb())
     monkeypatch.setattr(deploy_goggles3, 'read_health', lambda adb: {})
 
-    def deploy(adb, log=None, warn=None, buttons=False):
+    def deploy(adb, log=None, warn=None, buttons=False, ask=None):     # ask: the window's P1 answer (171 C2b)
         rec.append('deploy')
         session_dict['receiver_started'] = True
 

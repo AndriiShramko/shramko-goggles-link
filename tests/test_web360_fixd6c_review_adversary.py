@@ -43,7 +43,7 @@ def test_reconnect_round_talks_to_goggles_after_deadman_fired(monkeypatch):
                                           lookup=lambda name: types.SimpleNamespace(name=name))
     monkeypatch.setitem(sys.modules, 'device_profiles', fake_profiles)
     monkeypatch.setitem(sys.modules, 'goggles_usb', types.SimpleNamespace())
-    monkeypatch.setitem(sys.modules, 'winpnp', types.SimpleNamespace(list_goggles=lambda: []))
+    monkeypatch.setitem(sys.modules, 'winpnp', types.SimpleNamespace(list_goggles=lambda: [], dji_assistant_processes=lambda: []))
     monkeypatch.setitem(sys.modules, 'deadman', deadman)
     monkeypatch.setattr(sl, 'say', lambda text='', mark=True: None)
     monkeypatch.setattr(sl, 'log_only', lambda text, mark=True: None)

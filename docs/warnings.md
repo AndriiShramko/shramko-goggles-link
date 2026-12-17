@@ -87,7 +87,7 @@ The test for owners, step by step: [n3-activation-test.md](n3-activation-test.md
 ## Hardware and software limits
 
 - **Encoder.** NVIDIA, AMD and Intel hardware encoders are tried first; the processor (x264) is the fallback.
-- **DJI Assistant 2** must be closed while the program runs; the program closes it when it finds it open.
+- **DJI Assistant 2.** Close it before you start the program, and never start the program while Assistant is updating the goggles' firmware. In the version after 1.7.0 the program does not touch the goggles while Assistant is open: it asks you whether to close it (the answer is No unless you say yes), it never ends an open Assistant window by force, and a run with nobody to ask (a script) stops with exit code 4. **Versions 1.1.0 to 1.7.0 closed Assistant by force after 5 seconds, which can cut a firmware update off and can leave the goggles unusable.**
 - **Exact 1080p.** The goggles' panel has no scaler and its decoder is strict (one reference frame, one slice, Annex-B).
 - **Updates elsewhere.** DJI firmware or driver updates, antivirus software and graphics driver changes can break a working setup. Open an issue with the goggles model, firmware, graphics card and the log.
 

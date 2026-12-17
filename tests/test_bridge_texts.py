@@ -92,9 +92,10 @@ def test_no_text_promises_what_the_goggles_show_or_has_a_banned_phrase():
         assert 'latency' not in low and ' ms ' not in low
 
 
-def test_assistant_line_says_the_program_does_not_close_it():
+def test_the_launchers_description_says_assistant_is_never_ended_by_force():
     src = (ROOT / 'shramko_goggles_link.py').read_text(encoding='utf-8')
-    assert 'This program does not close it' in src
+    assert 'closes DJI Assistant 2 if it is open' not in src
+    assert 'never ends its window by force' in src
 
 
 def test_licence_note_claims_no_compatibility():

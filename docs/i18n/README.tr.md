@@ -53,7 +53,7 @@ DJI gözlüklerinde HDMI girişi yoktur, bu yüzden normalde içlerinde bir bilg
 |---|---|---|
 | Windows 10/11, 64-bit | Evet | |
 | Ekran kartı | Herhangi biri | sırayla denenir: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), ardından işlemci (`libx264`, 60 fps). Canlı test edilenler: NVIDIA ve yalnızca işlemci; AMD ve Intel henüz gerçek donanımda denenmedi |
-| DJI Assistant 2 | Hayır | eski sürücüsüyle (`libusb0_dji`), yeni sürücüsüyle (`libusb0_device`, Ağustos 2023 sonrası Assistant) ve onsuz da çalışır: onsuz olduğunda ilk çalıştırmada Windows'un kendi WinUSB sürücüsü gözlüğe bağlanır. Açık olan bir DJI Assistant 2 gözlüğü kendine ayırdığı için otomatik olarak kapatılır |
+| DJI Assistant 2 | Hayır | eski sürücüsüyle (`libusb0_dji`), yeni sürücüsüyle (`libusb0_device`, Ağustos 2023 sonrası Assistant) ve onsuz da çalışır: onsuz olduğunda ilk çalıştırmada Windows'un kendi WinUSB sürücüsü gözlüğe bağlanır. Başlatmadan önce kapatın: gözlüğü kendine ayırır. 1.7.0'dan sonraki sürümde program, o açıkken gözlüğe dokunmaz: kapatmadan önce sorar ve açık kalan bir Assistant penceresini asla zorla kapatmaz. **1.7.0 ve önceki sürümler onu zorla kapatır: Assistant gözlüğün yazılımını güncellerken bu sürümleri asla başlatmayın** |
 | **DJI Goggles 3** | **Doğrulandı** | bugün canlı olarak çalıştığı test edilen tek gözlük |
 | DJI Goggles Integra | Destekleniyor (1.6.1) | yalnızca görüntü, kafa takibi yok; önce gözlükte *More > DJI Virtual Flight* ekranını açın |
 | DJI Goggles 2 | Deneysel | aynı yol, tarafımızca doğrulanmadı |

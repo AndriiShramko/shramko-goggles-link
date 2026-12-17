@@ -64,7 +64,7 @@ Goggles DJI tidak punya input HDMI, jadi biasanya kamu tidak bisa menampilkan mo
 | **DJI Goggles 3** | **Terverifikasi** | gambar, head tracking, video 360 |
 | DJI Goggles Integra | **Didukung** (1.6.1) | dijalankan di Integra kami sendiri dengan installer jadi; tanpa head tracking; buka *More > DJI Virtual Flight* di goggles terlebih dahulu |
 | DJI Goggles 2 | Eksperimental | hanya mulai dari layar Goggles setelah kotak risiko (atau `--experimental-bridge`); belum kami periksa di kode rilis; firmware 01.13.00.00 pernah terlihat, tanpa klaim untuk firmware lain |
-| DJI Goggles N3 | Tidak didukung | hanya riset |
+| DJI Goggles N3 | Eksperimental (1.7.2+) | di jendela setelah Anda menerima peringatannya; penguji komunitas mendapat gambar pada beberapa firmware, tidak kami periksa (kami tidak punya N3) |
 | Android NDK r26+ | Hanya untuk build | hanya kalau kamu mem-build receiver di goggles dari source |
 
 ## Jendela menampilkan "Waiting for the goggles"

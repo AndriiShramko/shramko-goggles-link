@@ -66,7 +66,7 @@ I visori DJI non hanno ingresso HDMI, quindi normalmente non puoi mostrare un mo
 | --- | --- | --- |
 | Windows 10/11, 64 bit | Sì | |
 | Scheda grafica | Qualsiasi | testato in ordine: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), poi il processore (`libx264`, 60 fps). Testato in diretta: NVIDIA e solo processore; AMD e Intel ancora non testati su hardware reale |
-| DJI Assistant 2 | No | funziona con il suo vecchio driver (`libusb0_dji`), il nuovo (`libusb0_device`, Assistant di agosto 2023 in poi) e senza di esso: allora il driver WinUSB di Windows si lega ai visori al primo avvio. Un DJI Assistant 2 aperto viene chiuso automaticamente, perché tiene i visori per sé |
+| DJI Assistant 2 | No | funziona con il suo vecchio driver (`libusb0_dji`), il nuovo (`libusb0_device`, Assistant di agosto 2023 in poi) e senza di esso: allora il driver WinUSB di Windows si lega ai visori al primo avvio. Chiudilo prima di avviare: tiene i visori per sé. Nella versione successiva alla 1.7.0 il programma non tocca i visori mentre è aperto: chiede prima di chiuderlo e non chiude mai a forza una finestra di Assistant rimasta aperta. **Le versioni fino alla 1.7.0 compresa lo chiudono a forza: non avviarle mentre Assistant sta aggiornando il firmware dei visori** |
 | **DJI Goggles 3** | **Verificato** | gli unici visori testati che funzionano in diretta oggi |
 | DJI Goggles Integra | Supportati (1.6.1) | solo immagine, senza tracciamento della testa; apri prima *More > DJI Virtual Flight* sui visori; visto il firmware 01.09.00.00 |
 | DJI Goggles 2 | Sperimentale | stesso percorso, non verificato da noi; visto il firmware 01.13.00.00, nessuna affermazione per gli altri |

@@ -47,12 +47,16 @@ def test_integra_on_usb_is_named_and_told_what_to_do(monkeypatch):
                                      {'risk': True, 'bus_name': 'DJI Goggles 2-6F5E4D'})
 
 
-def test_goggles3_and_n3_are_unchanged(monkeypatch):
+def test_goggles3_unchanged_n3_has_its_own_path(monkeypatch):
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: G3)
     name = device_profiles.lookup('zv902').name
-    assert home.goggles_on_usb() == ('ready', home.READY_TEXT % name, name)
+    assert home.goggles_on_usb() == ('ready', home.READY_TEXT % name, name)     # Goggles 3: still the ready+Start path
+    # 172-n3: an N3 is no longer the Goggles-3 "ready + Start" 3-tuple; it is its own 'n3' path (no Home Start,
+    # a truthful line, the way to the Goggles screen where the experimental picture lives).
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: [{'mi': None, 'bus_name': 'GogglesN3-FAKE01'}] + INTEGRA[1:])
-    assert len(home.goggles_on_usb()) == 3                                      # N3: refused path, not the bridge
+    state, text, device, path, extra = home.goggles_on_usb()
+    assert (state, device, path, extra) == ('ready', home.N3_DEVICE, 'n3', {'risk': True})
+    assert 'experimental' in text.lower() and 'N3' in text
 
 
 def test_device_watch_carries_the_bridge_path():
@@ -131,7 +135,7 @@ def test_home_html_shows_the_hint_and_the_goggles_button_for_a_bridge_device():
     assert 'id="home-goggles" type="button" data-nav="goggles" hidden' in html
     assert '<span data-i18n="home.open_the_goggles_screen">Open the Goggles screen</span>' in html   # u161-i18n
     assert 'id="home-hint" hidden' in html
-    assert "const bridge = p.path === 'bridge', boxed = bridge && p.risk !== false;" in html
+    assert "const bridge = p.path === 'bridge', boxed = (bridge && p.risk !== false) || p.path === 'n3';" in html
     assert "$('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;" in html
     # u161-ux S2 item 8: Home's Start is the shell's ggl.start (the bar's too): it opens the Goggles screen, Home says why
     shell = (ROOT / 'gui' / 'ui' / 'shell.html').read_text(encoding='utf-8')

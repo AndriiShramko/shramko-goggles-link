@@ -6,7 +6,8 @@ Run it and it does the rest, whatever the PC looks like:
   2. reaches the goggles through whichever USB driver the PC already has - DJI Assistant 2
      old or new - and on a PC with no DJI software at all it binds Windows' own WinUSB
      driver by itself (one Windows confirmation, first run only);
-  3. closes DJI Assistant 2 if it is open, because it keeps the goggles to itself;
+  3. does nothing on the goggles while DJI Assistant 2 is open (it also updates their firmware): it asks
+     whether to close it, and never ends its window by force;
   4. turns on the goggles' service mode (temporary, gone after a power cycle), installs the
      receiver and starts streaming the desktop;
   5. picks an encoder that works on this PC (NVIDIA, AMD, Intel or the processor) and only
@@ -27,7 +28,14 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = '1.7.0'
+if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
+    # 1.7.1 Analog FPV panel: this exe in its hidden mode runs one verb of a checked analog package
+    # (gui/analog_runner.py). Before anything else: no window, no console, no log, no adb, no instance guard, and
+    # nothing at its exit (no adb kill-server).
+    from gui.analog_runner import hidden_main
+    sys.exit(hidden_main(sys.argv[2:]))
+
+__version__ = '1.7.3'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -173,9 +181,11 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--match-display',               # train 1.6.2 (u162-res): the captured monitor runs 1920x1080 while streaming
          '--no-match-display',            # 1.6.4 (u164-res): keep the monitor mode (the switch is on by default)
          '--gui', '--cli',                # train GUI: no options or --gui = the window (Windows), --cli = the console
-         '--sim-cap'}                     # sims capped at the stream's fps while the picture is up (simcaps.py)
+         '--sim-cap',                     # sims capped at the stream's fps while the picture is up (simcaps.py)
+         '--pause-analog'}                # 171 coexist C2b: the console's yes to P1 (Analog FPV Permanent paused)
 GUI_FLAG, CLI_FLAG = '--gui', '--cli'
 BUTTONS_FLAG = '--goggles-buttons'
+PAUSE_ANALOG_FLAG = '--pause-analog'
 MATCH_DISPLAY_FLAG = '--match-display'   # = eyepiece_pc's flag; with --web360 the 360 rules win
 NO_MATCH_DISPLAY_FLAG = '--no-match-display'
 # 1.6.4 (u164-res, owner 06.12: minimal latency): without either flag a stream gets this, so the sender switches a
@@ -527,6 +537,21 @@ def tune_before_goggles(options):
     return [a for a in options if a != '--tune-full']
 
 
+# #22 (owner 13.12): names people try for an option this launcher never had, with the one to use instead.
+# `--display N` is the sender's own name for the monitor (`eyepiece_pc.py`, adapter 0's output); the launcher's
+# name is `--monitor <n|name>` (since 1.4.0: it also takes a monitor name and carries the right adapter).
+# Without this, `--display 1` was refused as "unknown option", which did not say where to look.
+WRONG_NAMES = {'--display': '--monitor <n|name>'}
+
+
+def wrong_name(unknown):
+    """`(name, the option to use instead)` for a name of WRONG_NAMES (in both `--name value` and `--name=value`
+    forms), else None."""
+    name = unknown.partition('=')[0]
+    instead = WRONG_NAMES.get(name)
+    return (name, instead) if instead else None
+
+
 def check_argv(argv):
     """Return the first argument this launcher does not know, or None."""
     bridge = BRIDGE_FLAG in argv
@@ -574,6 +599,9 @@ def usage():
             '  --sim-cap                 while streaming, cap all games at the stream rate (NVIDIA Max\n'
             '                            Frame Rate + the sims\' own settings); your values come back\n'
             '                            at the stop, after a crash at the next start\n'
+            '  --pause-analog            goggles with Analog FPV (Permanent): pause it for this power-on so\n'
+            '                            the PC screen can start; ANALOG comes back after you switch the\n'
+            '                            goggles off and on\n'
             '  --goggles-buttons         experimental: during the picture the receiver on the goggles\n'
             '                            takes their buttons, Back on the goggles stops the picture\n'
             '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
@@ -787,9 +815,13 @@ def selfcheck(bridge=False):
         verdicts = {'unknown': 'model unknown (identity request only)', 'not_zv902': 'not Goggles 3'}
         refused = []                             # t3-e item 1 (#7): ids of DJI devices of another model
         bridged = []                             # int pr73: ids of Goggles 2 / Integra, only with the flag
-        for d in winpnp.dji_devices():           # PnP data only: nothing is opened or sent here
+        devices = winpnp.dji_devices()           # PnP data only: nothing is opened or sent here
+        for d in devices:
             layout = ' '.join(f'MI_{mi:02X}={tag}' for mi, tag in sorted(d['layout'].items())) or '-'
-            model = device_profiles.lookup(d['code']).name if d['code'] else verdicts.get(d['verdict'], d['verdict'])
+            # 1.7.1 e3t: the one e3t device with the layout Goggles 3 and Integra share is asked by a console run
+            asked = device_profiles.asks_model(d, devices)
+            model = (device_profiles.lookup(d['code']).name if d['code'] else
+                     verdicts['unknown'] if asked else verdicts.get(d['verdict'], d['verdict']))
             print(f"INFO  DJI device {d['bus_name'] or '(no name)'} ({d['instance_id']}) "
                   f"port {d['port'] or '?'}: interfaces {layout} -> {model}")
             # int pr73: with the flag a Goggles 2 / Integra (dispatch 'bridge') is neither refused nor opened here;
@@ -797,7 +829,7 @@ def selfcheck(bridge=False):
             on_bridge = bridge and device_profiles.dispatch(d['code'], d['verdict'], experimental=True) == 'bridge'
             if on_bridge:
                 bridged += [n['id'] for n in d.get('nodes') or ()]
-            elif d['verdict'] == 'not_zv902':
+            elif d['verdict'] == 'not_zv902' and not asked:
                 refused += [n['id'] for n in d['nodes']]
                 name = model if d['code'] else 'DJI device %s' % (d['bus_name'] or '(no name)')
                 print(f'FOUND  {name} on USB: this version works with DJI Goggles 3 only; nothing was sent to it')
@@ -834,12 +866,21 @@ def selfcheck(bridge=False):
             print('PASS  goggles on USB, mode: %s' % m)
             print(winpnp.describe(nodes))
             try:
-                g = goggles_usb.Goggles.open()
-                print('PASS  USB link: %s' % g.driver)
-            except goggles_usb.NoDriver as e:
-                print('INFO  USB link: %s - the program sets it up on the first run' % e)
-            except BaseException as e:  # noqa: BLE001
-                print('INFO  USB link: %s' % e)
+                assistant = winpnp.dji_assistant_processes()
+            except winpnp.AssistantUnknown:          # lead decision A1: unknown is handled as running
+                assistant = None
+            if assistant is None:
+                print('INFO  USB link: not opened, could not check whether DJI Assistant 2 is running')
+            elif assistant:                          # it may be updating their firmware: no link is opened
+                print('INFO  USB link: not opened, DJI Assistant 2 is running')
+            else:
+                try:
+                    g = goggles_usb.Goggles.open()
+                    print('PASS  USB link: %s' % g.driver)
+                except goggles_usb.NoDriver as e:
+                    print('INFO  USB link: %s - the program sets it up on the first run' % e)
+                except BaseException as e:  # noqa: BLE001
+                    print('INFO  USB link: %s' % e)
         print('INFO  DJI USB libraries on this PC: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none (not needed)'))
     if unsupported:                              # lead decision 5 (t3-00-common): never PASS then
         print('selfcheck: UNSUPPORTED MODEL')
@@ -1028,6 +1069,118 @@ class Fatal(Exception):
     """A problem the person has to act on; the message says what to do."""
 
 
+class AssistantOpen(Fatal):
+    """DJI Assistant 2 runs: this program does not touch the goggles. The message says what to do. `programs`: the
+    file names (never folders) of the programs seen, shown under the message (lead decision A5)."""
+
+    def __init__(self, text, programs=()):
+        super().__init__(text)
+        self.programs = tuple(programs)
+
+
+class AssistantUnchecked(AssistantOpen):
+    """Lead decision A1: the process list could not be read (winpnp.AssistantUnknown), so it is handled as if DJI
+    Assistant 2 ran: nothing is sent, nothing is ended. The window shows ASSISTANT_OPEN_TEXT (no i18n key here)."""
+
+
+ASSISTANT_UNKNOWN_TEXT = 'Could not check whether DJI Assistant 2 is running. Close it if it is open, then start again.'
+ASSISTANT_OPEN_RC = 4       # DJI Assistant 2 is open (nothing wrong with this program or the goggles)
+# the window shows the same words (gui/texts.py; tests/test_assistant_safety.py compares them)
+ASSISTANT_OPEN_TEXT = ('DJI Assistant 2 is open, so this program does not touch the goggles.\n'
+                       '  If it is updating firmware, let the update finish first: cutting it off can leave the '
+                       'goggles unusable.\n'
+                       '  Then close DJI Assistant 2 and start again.')
+ASSISTANT_PROGRAMS_LINE = '  Running now: %s'     # lead decision A5: file names only, never a folder
+
+
+def assistant_refusal(e):
+    """An AssistantOpen as the console shows it: its message, then the file names of the programs seen."""
+    names = getattr(e, 'programs', ())
+    return '%s\n%s' % (e, ASSISTANT_PROGRAMS_LINE % ', '.join(names)) if names else str(e)
+
+
+ASSISTANT_CLOSE_QUESTION = ('\nDJI Assistant 2 is open. It keeps the goggles to itself.\n'
+                            '  If it is updating firmware right now, answer N and wait until it has finished:\n'
+                            '  cutting an update off can leave the goggles unusable.\n'
+                            'Close DJI Assistant 2 now? [y/N] ')
+ASSISTANT_END_QUESTION = ('\nDJI Assistant 2 has no window left, but a program of it is still running.\n'
+                          'End it? Answer y only if no firmware update was running. [y/N] ')
+ASSISTANT_STAYS_TEXT = ('DJI Assistant 2 is still running and was not forced to close, so this program does not touch '
+                        'the goggles.\n'
+                        '  Look at its window (it may be asking something, or updating), close it yourself and start '
+                        'again.')
+# console only (the window has its own "End it" dialog): no window is left, so ASSISTANT_STAYS_TEXT would be untrue
+ASSISTANT_LEFT_TEXT = ('DJI Assistant 2 has no window left, but a program of it is still running, so this program '
+                       'does not touch the goggles.\n'
+                       '  Nothing was ended. Start again when it has stopped, or after a restart of the PC.')
+ASSISTANT_NOT_ENDED_TEXT = ('DJI Assistant 2 has no window left, and a program of it is still running: Windows did not '
+                            'let this program end it, so this program does not touch the goggles.\n'
+                            '  Restart the PC and start again.')
+
+
+def console_person():
+    """The yes/no question for a person at this console, or None when nobody can answer it: stdin is not a console,
+    or what this program prints goes into a file (the analog launchers run `... > goggles_link.txt`)."""
+    if not (_stdin_is_console() and _stdout_is_shown()):
+        return None
+
+    def ask(question):
+        try:
+            answer = input(question)
+        except EOFError:
+            return False
+        log_only('answer: %r' % answer)
+        return answer.strip().lower() in ('y', 'yes')
+    return ask
+
+
+def _stdout_is_shown():
+    if CONSOLE['state'] == 'allocated':
+        return CONSOLE['stdout']
+    if os.name != 'nt':
+        return False
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        mode = ctypes.c_uint32()
+        return bool(k.GetConsoleMode(k.GetStdHandle(-11), ctypes.byref(mode)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def assistant_gate(ask=None):
+    """DJI Assistant 2 and this program never work with the goggles at the same time: Assistant may be updating their
+    firmware. Returns when no program of Assistant runs. `ask(question) -> bool` (console_person) lets the person
+    close it; without their yes nothing is closed, and a window of Assistant is never forced. Else AssistantOpen.
+    A process list that cannot be read (winpnp.AssistantUnknown) is AssistantUnchecked: handled as if it ran."""
+    import winpnp
+    try:
+        procs = winpnp.dji_assistant_processes()
+        if not procs:
+            return
+        log_only('DJI Assistant 2 is running: %s' % ', '.join(p[1] for p in procs))
+        if ask is None or not ask(ASSISTANT_CLOSE_QUESTION):
+            raise AssistantOpen(ASSISTANT_OPEN_TEXT, winpnp.program_names(procs))
+        state = winpnp.close_dji_assistant()
+        stays = ASSISTANT_STAYS_TEXT             # a window, or Assistant's own program, is left: nothing was forced
+        if state == 'background':
+            if ask(ASSISTANT_END_QUESTION):
+                state = winpnp.close_dji_assistant(end_background=True)
+                if state == 'background':        # the second yes, but it is still there (an elevated DJIService)
+                    stays = ASSISTANT_NOT_ENDED_TEXT
+            else:
+                stays = ASSISTANT_LEFT_TEXT      # No to "End it?": nothing was ended, no window to look at
+        elif state == 'kept':                    # lead decision A2: not DJIService alone: never offered, never ended
+            stays = ASSISTANT_LEFT_TEXT
+    except winpnp.AssistantUnknown:
+        log_only('DJI Assistant 2: the process list could not be read; nothing reaches the goggles, nothing is ended')
+        raise AssistantUnchecked(ASSISTANT_UNKNOWN_TEXT) from None
+    log_only('DJI Assistant 2 after the person asked to close it: %s' % state)
+    if state != 'closed':
+        raise AssistantOpen(stays)
+    say('DJI Assistant 2 is closed.')
+
+
 HINT_AFTER_S = 12          # no goggles for this long: say what the PC sees and what to do
 REMIND_EVERY_S = 60        # then one line every minute, so the window never looks dead
 SILENT_HINT_S = 25         # on USB but not answering for this long: most likely switched off, charging
@@ -1144,24 +1297,79 @@ class AbsentWait:
             log_only('wait hint failed: %r' % e)
 
 
-def refuse_service_mode(info):
-    """Fatal unless the device that answered is one service mode is allowed on (device-safety rule 2)."""
+# U5 (lead 26): the experimental path needs this screen on the goggles; said with the refusal, not only after a start.
+VIRTUAL_FLIGHT_LINE = 'Before that, on the goggles open More > DJI Virtual Flight and keep that screen.'
+
+
+def bridge_run_of(argv):
+    """True when this run goes the Goggles 2 / Integra bridge path first. `argv` is the list main() received: the
+    program window passes its options there (gui/stream.py), never in sys.argv, so sys.argv is not read here."""
+    return BRIDGE_FLAG in argv and os.name == 'nt' and '--scan-report' not in argv and '--uninstall' not in argv
+
+
+def bridge_way_lines(bridge_run=False):
+    """The shared tail of both bridge refusals: the experimental path, its risk, the Virtual Flight screen."""
+    import device_profiles
+    if bridge_run:      # the run already carries the flag: pressing the button again changes nothing
+        # review 3 m1: no cause stated as fact (after a hand-over Windows did list the layout)
+        return ('  The goggles did not show up as Goggles 2 / Integra on USB this time:\n'
+                '  unplug them, plug them in again and start again.\n'
+                f'  {VIRTUAL_FLIGHT_LINE}')
+    return ('  For Goggles 2 and Goggles Integra there is an experimental path (no service mode, at your own risk;\n'
+            '  it reads the model first and goes on only with a Goggles 2 / Integra): in the program window the\n'
+            f'  "Start Goggles 2 / Integra" button on the Goggles screen; in the console, run again with '
+            f'{device_profiles.BRIDGE_FLAG}.\n'
+            f'  {VIRTUAL_FLIGHT_LINE}')
+
+
+def refuse_service_mode(info, bridge_run=False):
+    """Fatal unless the device that answered is one service mode is allowed on (device-safety rule 2).
+    `bridge_run`: bridge_run_of() of the argv main() received (review 3 M1: the window's flag is in its options)."""
     import device_profiles
     if not (info.get('refused') or info.get('handshake_ok')):
         return                  # silent: nothing identified yet, nothing was sent beyond identification
     prof = device_profiles.lookup(info.get('device_id'))
+    if prof.code in device_profiles.bridge_codes() and (info.get('refused') or not prof.service_mode_allowed):
+        # 1.7.1: Goggles 2 / Integra are not "unsupported": service mode is never used on them, the way in is the bridge path
+        raise Fatal(f'{prof.name} found on USB. This program did not use service mode on it and changed nothing on the device.\n'
+                    f'{bridge_way_lines(bridge_run)}\n'
+                    f'  Progress: {device_profiles.ROADMAP}')     # review 3 m2: the path is said once, above
     if info.get('refused') or not prof.service_mode_allowed:
         raise Fatal(f'{prof.name} found on USB. It is not supported yet, so this program left it as it is:\n'
                     f'  no service mode, nothing changed on the device. {device_profiles.SUPPORTED_TEXT}\n'
                     f'  {prof.why}')
 
 
-# U5 (lead 26): the experimental path needs this screen on the goggles; said with the refusal, not only after a start.
-VIRTUAL_FLIGHT_LINE = 'Before that, on the goggles open More > DJI Virtual Flight and keep that screen.'
+# 1.7.1 field finding: said with the refusal of the e3t device whose model could not be read (no driver, no answer).
+E3T_CHARGING_LINE = ('  DJI Goggles 3 that were switched on by charging can show on USB like this. If these are Goggles 3,\n'
+                     '  switch them on with the power button and run this program again.')
 
 
-def not_goggles3_text(bus_name, code):
-    """The refusal for a DJI device known from PnP data as another model (nothing sent, no driver change)."""
+def not_goggles3_text(bus_name, code, bridge_run=False, unread=None):
+    """The refusal for a DJI device known from PnP data as another model (nothing sent, no driver change).
+    `bridge_run`: bridge_run_of() of the argv main() received, as for refuse_service_mode.
+    `unread` (1.7.1, code None only), the e3t device of device_profiles.asks_model: 'no driver' (nothing sent),
+    'no answer' (only the identity request was sent; its model could not be read; both with E3T_CHARGING_LINE), or
+    'no handshake' (it answered ZV902, the Goggles 3 handshake was sent and brought no usable answer)."""
+    if unread and code is None:
+        name = 'The DJI device %s' % (bus_name or '2CA3:0020')
+        if unread == 'no handshake':          # review e3t M1: the handshake went out too, say so
+            return (f'{name} found on USB: it answered the identity request as a DJI Goggles 3 (ZV902).\n'
+                    '  The Goggles 3 handshake was sent next and brought no usable answer, so this program stopped\n'
+                    '  here: nothing else was sent to them and their USB driver was not changed.\n'
+                    f'  Switch the goggles on ({POWER_ON}),\n'
+                    '  wait for their normal view and run this program again.')
+        sent = ('Only the identity request was sent to them (no usable answer)' if unread == 'no answer' else
+                'Nothing was sent to them')
+        # review e3t m1: the first line no longer says "identified as Goggles 2 / Integra"; with the flag no "did not
+        # show up as Goggles 2 / Integra" either (bridge_way_lines(True))
+        way = (f'  If these are Goggles 2 / Integra: unplug them, plug them in again and start again.\n'
+               f'  {VIRTUAL_FLIGHT_LINE}' if bridge_run else bridge_way_lines(False))
+        return (f'{name} found on USB: its USB name and layout do not say whether it is a Goggles 3 or a Goggles Integra.\n'
+                '  Its model could not be read, and the normal path of this program is for DJI Goggles 3 only,\n'
+                '  so it leaves these goggles as they are.\n'
+                f'  {sent} and their USB driver was not changed.\n'
+                f'{way}\n{E3T_CHARGING_LINE}')
     import device_profiles
     prof = device_profiles.lookup(code)
     name = prof.name if code else 'The DJI device %s' % (bus_name or '2CA3:0020')
@@ -1175,11 +1383,7 @@ def not_goggles3_text(bus_name, code):
         return (f'{name} found on USB: {how}.\n'
                 '  The normal path of this program is for DJI Goggles 3 only, so it leaves these goggles as they are.\n'
                 '  Nothing was sent to them and their USB driver was not changed.\n'
-                '  For Goggles 2 and Goggles Integra there is an experimental path (no service mode, at your own risk;\n'
-                '  it reads the model first and goes on only with a Goggles 2 / Integra): in the program window the\n'
-                f'  "Start Goggles 2 / Integra" button on the Goggles screen; in the console, run again with '
-                f'{device_profiles.BRIDGE_FLAG}.\n'
-                f'  {VIRTUAL_FLIGHT_LINE}\n'
+                f'{bridge_way_lines(bridge_run)}\n'
                 '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
     return (f'{name} found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.\n'
             f'  {device_profiles.SUPPORTED_TEXT} Nothing was sent to it and its USB driver was not changed.\n'
@@ -1374,7 +1578,8 @@ def bridge_path(argv):
     name says no model and that answered "E3T ZV902" (1.6.7 F3): hand_over keeps it, and that path asks it again
     before anything else. Without the flag this is never
     called. The bridge path never binds a driver and sends only heartbeat, identity, simulator mode, video.
-    It never closes or ends DJI Assistant 2 (D6): a running one gets one line; a busy claim stops the run (D17)."""
+    A running DJI Assistant 2 stops the run before anything more is sent (assistant_gate); a busy claim stops it too
+    (D17)."""
     bridge_import_stop()                 # module missing or broken: the "not available" text at once
     import bridge_goggles2 as bridge
     import device_profiles
@@ -1398,16 +1603,8 @@ def bridge_path(argv):
     if path != 'bridge':
         if dev['code']:
             remember_device(device_profiles.lookup(dev['code']).name)       # contract 6, hook 2
-        raise Fatal(not_goggles3_text(dev['bus_name'], dev['code']))
-    try:
-        procs = winpnp.dji_assistant_processes()       # read only: never closed or ended on this path (D6)
-    except Exception as e:  # noqa: BLE001
-        procs = []
-        log_only('DJI Assistant 2 check failed: %r' % e)
-    if procs:
-        say('DJI Assistant 2 is open. This program does not close it. If the run stops with "Close DJI Assistant 2", '
-            'close it yourself and start again.')
-        log_only('DJI Assistant 2 running: %d process(es), left open' % len(procs))
+        raise Fatal(not_goggles3_text(dev['bus_name'], dev['code'], bridge_run_of(argv)))
+    assistant_gate()           # opened while this waited for the goggles: nothing more is sent to them
     ffmpeg = None
     try:
         import eyepiece_pc
@@ -1427,6 +1624,10 @@ def bridge_path(argv):
                  % (dev['bus_name'], dev['instance_id'], dev['port']))
         say(HAND_OVER_TEXT)
         return False
+    except bridge.AssistantUnknownRefused:      # lead decision A1: the process list could not be read before a (re)open
+        raise AssistantUnchecked(ASSISTANT_UNKNOWN_TEXT) from None
+    except bridge.AssistantRefused:      # opened during the run, seen before a (re)open: nothing more was sent
+        raise AssistantOpen(ASSISTANT_OPEN_TEXT) from None
     except bridge.BridgeError as e:
         raise Fatal(str(e)) from None
     log_only('bridge path summary: %s' % summary)
@@ -1449,8 +1650,13 @@ def hand_over_driver_text(nodes):
                '  Unplug the USB cable, plug it in again and run this program again.')
 
 
-def reach_service_mode(adb, first=True):
+def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
     """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in.
+    `bridge_run`: bridge_run_of() of the argv main() received; only the refusal texts read it.
+
+    `close_assistant=False` (the Analog FPV panel): DJI Assistant 2 is never closed; Fatal instead. Since PR #342 no
+    round closes it whatever this flag says: assistant_gate() at the top of every round raises AssistantOpen (a Fatal).
+    The adb server is never restarted while an analog step runs (its journal, 1.7.1 A0).
 
     The tinkerglass guard: goggles in tinkerglass' USB mode end this with one Fatal text before any adb query or
     DUML packet (orchestrator/tinkerglass_guard.py). It covers every caller: the picture, --uninstall, --scan-report,
@@ -1476,6 +1682,7 @@ def reach_service_mode(adb, first=True):
         # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
         # switch; the thread waits for dead-man's exit. Without --web360 STOPPING is never set: a no-op.
         park_if_deadman_stopping()
+        assistant_gate()       # no question in a round: it may have been opened after the start, to update the goggles
         if tinkerglass_guard.present(log=log_only):  # read-only; before every adb query and DUML packet of this round
             log_only('tinkerglass guard: the goggles are in its USB mode; nothing was sent and nothing installed')
             raise Fatal(tinkerglass_guard.GUARD_TEXT)
@@ -1527,10 +1734,12 @@ def reach_service_mode(adb, first=True):
                 adb_bound = True       # older Windows without the in-box ADB entry: bind WinUSB ourselves
                 log_only('ADB interface has no driver:\n' + winpnp.describe(nodes))
                 setup_winusb(node['id'], 'ADB Device', 'service-mode interface')
-                adb.kill_server()
+                if not _analog_run_live():
+                    adb.kill_server()
                 adb_restarted = time.monotonic()
             elif waited > 45 and time.monotonic() - adb_restarted >= 30:    # F5: never a second a slow round steps over
-                adb.kill_server()      # a stale adb server sometimes misses a new device
+                if not _analog_run_live():
+                    adb.kill_server()      # a stale adb server sometimes misses a new device
                 adb_restarted = time.monotonic()
             if waited > 150:
                 log_only(winpnp.describe(nodes))
@@ -1547,10 +1756,11 @@ def reach_service_mode(adb, first=True):
         except goggles_usb.NotGoggles3 as e:
             if e.code:
                 remember_device(device_profiles.lookup(e.code).name)    # contract 6, hook 2
-            raise Fatal(logged_refusal(not_goggles3_text(e.bus_name, e.code))) from None
+            raise Fatal(logged_refusal(not_goggles3_text(e.bus_name, e.code, bridge_run,
+                                                         getattr(e, 'unread', None)))) from None
         except goggles_usb.NoDriver as e:
             if e.verdict not in ('zv902', 'unknown', hand_over.VERDICT):     # never a driver change on another model
-                raise Fatal(logged_refusal(not_goggles3_text(winpnp.goggles_name(nodes), None))) from None
+                raise Fatal(logged_refusal(not_goggles3_text(winpnp.goggles_name(nodes), None, bridge_run))) from None
             # Right after plugging in, Windows is still attaching the interfaces and installing its
             # own drivers (on a PC that sees the goggles for the first time this takes a while).
             # Acting on a half-built device list would ask for a driver setup nobody needs.
@@ -1590,13 +1800,6 @@ def reach_service_mode(adb, first=True):
         except goggles_usb.UsbBusy as e:
             busy_rounds += 1
             log_only('USB link busy: %s' % e)
-            procs = winpnp.dji_assistant_processes()
-            if procs and busy_rounds <= 3:
-                say('DJI Assistant 2 is open and keeps the goggles to itself. Closing it...')
-                closed, left = winpnp.close_dji_assistant()
-                log_only('closed %d DJI Assistant process(es), %d left' % (closed, left))
-                time.sleep(2.0)
-                continue
             if busy_rounds == 1 or busy_rounds % 10 == 0:
                 say('Another program is using the goggles over USB. Close DJI Assistant 2 and any other DJI '
                     'program - this window continues by itself.')
@@ -1605,7 +1808,26 @@ def reach_service_mode(adb, first=True):
                             'and run this program again.')
             time.sleep(2.0)
             continue
-        refuse_service_mode(info)
+        refuse_service_mode(info, bridge_run)
+        if getattr(g, 'asked', False):       # 1.7.1: the e3t device was asked for its model (00/ff only)
+            dev = g.pnp_device
+            if not info.get('handshake_ok'):     # no answer, or no Goggles 3 handshake: refused, nothing more sent
+                # review e3t M1: ZV902 + a handshake without a usable answer is told apart from no answer at all
+                sent = info.get('handshake_sent')
+                log_only('e3t: %s (%s) %s' % (dev['bus_name'], dev['instance_id'],
+                                              'answered ZV902; no usable answer to the Goggles 3 handshake' if sent
+                                              else 'no usable answer to the identity request'))
+                raise Fatal(logged_refusal(not_goggles3_text(dev['bus_name'], None, bridge_run,
+                                                             'no handshake' if sent else 'no answer')))
+            if not hand_over.active():           # answered ZV902: from here on exactly the handed-over device
+                if not hand_over.accept(dev):    # review e3t adversary: never on without the hand-over guard
+                    raise Fatal(logged_refusal(
+                        'The DJI device %s answered as a DJI Goggles 3, but this program could not keep it as the one\n'
+                        '  device of this run, so it stopped here: service mode was not switched on and the USB driver\n'
+                        '  was not changed. Unplug the goggles, plug them in again and run this program again.'
+                        % dev['bus_name']))
+                log_only('e3t: %s (%s at %s) answered ZV902: the Goggles 3 path, asked again at every open'
+                         % (dev['bus_name'], dev['instance_id'], dev['port']))
         if not info.get('handshake_ok'):
             # On USB but silent. Seen live: goggles that are switched off while the cable is in sit in
             # a charging mode that still shows all the USB interfaces - and answers nothing.
@@ -1659,8 +1881,11 @@ def environment_report():
             import winpnp
             lines.append('Graphics: %s' % '; '.join(winpnp.display_adapters()))
             lines.append('DJI USB libraries: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none'))
-            lines.append('DJI Assistant running: %s'
-                         % (', '.join(n for _p, n, _x in winpnp.dji_assistant_processes()) or 'no'))
+            try:
+                running = ', '.join(n for _p, n, _x in winpnp.dji_assistant_processes()) or 'no'
+            except winpnp.AssistantUnknown:
+                running = 'unknown (the process list could not be read)'
+            lines.append('DJI Assistant running: %s' % running)
             everything = winpnp.usb_nodes()
             nodes = winpnp.list_goggles(everything)
             lines.append('Goggles on USB: %s %s\n%s' % (winpnp.mode(nodes), winpnp.goggles_name(nodes),
@@ -1837,6 +2062,40 @@ def window_start(argv):
             and check_argv(argv) is None)
 
 
+def take_analog_lock():
+    """171 coexist rule L: the picture run and --uninstall take lock L (the analog CLI's own lock) before their first
+    adb or DUML action, never --scan-report, --selfcheck or --restore-usb (the analog CLI runs `--cli --scan-report`
+    while it holds the lock). Re-entrant for this process' own owner line. A live other owner, an unreadable owner
+    or a line that does not match: Fatal with the refusal's text (B6a/B6g/B6); nothing was sent to the goggles."""
+    import tg_coexist
+    try:
+        tg_coexist.LOCK.take(__version__)
+    except tg_coexist.TgRefused as e:
+        log_only('analog lock: refused (%s), no adb command, no DUML packet' % e.code)
+        raise Fatal(str(e)) from None
+    log_only('analog lock: held by this run')
+
+
+def _frees_analog_lock(main_fn):
+    """Rule L: lock L, taken inside main() by take_analog_lock(), is held to main()'s last exit step (its finally with
+    stop_once and the watchdog wait) and freed here after it, on every way out: a return, Fatal, SystemExit, Ctrl+C.
+    The window runs main() once per session in one process: each call frees only a lock it did not hold on entry.
+    functools is imported here: the imports above the hidden `--analog-run` dispatch stay the light set
+    (tests/test_analog_runner.py pins it)."""
+    import functools
+    @functools.wraps(main_fn)
+    def run_main(*a, **k):
+        import tg_coexist
+        held_before = tg_coexist.LOCK.held
+        try:
+            return main_fn(*a, **k)
+        finally:
+            if not held_before:
+                tg_coexist.LOCK.free()
+    return run_main
+
+
+@_frees_analog_lock
 def main(argv=None, hooks=None):
     """The launcher's one path. `argv` None = the command line; `hooks` (see Hooks) only from the program window."""
     argv = dropped_video(sys.argv[1:] if argv is None else list(argv))   # contract 15: a dropped video plays in 360
@@ -1852,6 +2111,10 @@ def main(argv=None, hooks=None):
         say(usage())
         if unknown == PROBE_FLAG_ARG and BRIDGE_FLAG in argv:
             raise SystemExit('--bridge-probe cannot be combined with --restore-usb or --selfcheck: '
+                             'nothing was started')
+        pair = wrong_name(unknown)       # #22: the name says which option to use instead
+        if pair:
+            raise SystemExit(f'{pair[0]} is not an option of this launcher: use {pair[1]} instead: '
                              'nothing was started')
         raise SystemExit(f'unknown option {unknown!r}: nothing was started')
     if '--help' in argv or '-h' in argv:
@@ -1891,7 +2154,7 @@ def main(argv=None, hooks=None):
         monitor_option(argv, options, parsed)   # an unknown --monitor stops here, before the goggles
         return parsed, play360_option(parsed)   # no file / not a 360 video stops here, before the goggles
 
-    bridge_run = BRIDGE_FLAG in argv and os.name == 'nt' and '--scan-report' not in argv and '--uninstall' not in argv
+    bridge_run = bridge_run_of(argv)
     checked = play360_info = None
     if not bridge_run:
         checked, play360_info = sender_checks()
@@ -1906,6 +2169,15 @@ def main(argv=None, hooks=None):
     import hand_over
     hand_over.forget()                   # F3: an answer counts for one session (the window runs several in one process)
     sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
+    # selfcheck opens no link while Assistant runs, so the gate is skipped only when selfcheck is the mode that runs:
+    # the N3 modes and --restore-usb below are dispatched before it and talk to the goggles (adversary r3 M3)
+    goggles_modes_first = (N3_REPORT_FLAG, N3_CHECK_FLAG, N3_ADB_FLAG, N3_SWEEP_FLAG, N3_STREAM_FLAG, '--restore-usb')
+    if '--selfcheck' not in argv or any(f in argv for f in goggles_modes_first):   # every other mode talks to the goggles
+        # a question only for a person at a console: the window asks before it starts a session, and the hidden
+        # elevated copy of --restore-usb has nobody in front of it
+        import winpnp
+        elevated_restore = '--restore-usb' in argv and os.name == 'nt' and winpnp.is_admin()
+        assistant_gate(None if hooks is not None or elevated_restore else console_person())
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
         if hooks is None:
             raise SystemExit(n3_report_mode())
@@ -1924,6 +2196,8 @@ def main(argv=None, hooks=None):
         raise SystemExit(selfcheck(bridge=True) if BRIDGE_FLAG in argv else selfcheck())   # no flag: c7a3d50 call
     if '--scan-report' not in argv and '--uninstall' not in argv:
         options = tune_before_goggles(options)   # review bb r1 M1: measure before any goggles contact
+    if '--scan-report' not in argv:      # 171 rule L: before the first adb or DUML action (bridge path included),
+        take_analog_lock()               # held to the last exit step; _frees_analog_lock frees it after main()
 
     notice_shown = False
     if bridge_run:
@@ -1942,6 +2216,12 @@ def main(argv=None, hooks=None):
         log_only('bridge probe: not on the bridge path, nothing done')
         raise Fatal('--bridge-probe runs only on the DJI Goggles 2 / Goggles Integra path (Windows, without '
                     '--scan-report or --uninstall).\n  Nothing was sent to the goggles.')
+    if '--scan-report' not in argv and '--uninstall' not in argv:
+        # review 7f: the PC screen never starts beside analog (console and window); D2: keyed by --goggles, else unknown
+        gate = start_gate(argv)
+        if gate is not None:
+            log_only('analog gate: %s; the PC screen was not started' % gate)
+            raise Fatal(ANALOG_GATE_TEXTS.get(gate, ANALOG_BUSY_CLI_TEXT) + '\n  Nothing was sent to the goggles.')
 
     import deploy_goggles3 as deploy
     import eyepiece_pc
@@ -1966,6 +2246,9 @@ def main(argv=None, hooks=None):
         deploy.scan_report(adb, log=say)
         say('Nothing was changed on the goggles. Send the lines above and the report file named below.')
         return
+    new_run = getattr(deploy, 'new_run', None)
+    if new_run is not None:              # 171 coexist: one run's flags start clean in a GUI process too
+        new_run()
     import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
     if hooks is None:
         deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
@@ -2050,6 +2333,7 @@ def main(argv=None, hooks=None):
     finally:
         stop_once()
         sampler_stop()                   # d1.3: after the stop, never before it
+        tg_end_lines(deploy, sys.exc_info()[1])   # 171 coexist C2b: E1/E2/R1 on every exit, Ctrl+C included
         if state.get('sim_cap'):
             sim_cap_stop(log_only, state['sim_cap'])
         # web360: the browser never outlives the program (a fatal error, --once or Back after a lost connection)
@@ -2110,9 +2394,46 @@ TMP_REFUSED_LATER = ('  An earlier round of this run installed the receiver and 
                      'added nothing.')
 
 
+def pause_ask(argv, hooks=None):
+    """171 coexist C2b: P1 for goggles whose Analog FPV (Permanent) session is decision C; deploy asks it after the
+    reads, lock L held. `--pause-analog` is the console's yes (the P1 text is shown, then the pause); the window
+    asks through its hooks (`ask_pause`); else None: deploy refuses B5 (zero writes)."""
+    if PAUSE_ANALOG_FLAG in argv:
+        def yes(text):
+            say(text)
+            say('%s was given: pausing Analog FPV until the goggles are switched off and on.' % PAUSE_ANALOG_FLAG)
+            return True
+        return yes
+    ask = getattr(hooks, 'ask_pause', None) if hooks is not None else None
+    return ask if callable(ask) else None
+
+
+def tg_end_lines(deploy, pending=None):
+    """171 coexist C2b: the end texts of a picture run (tg_coexist.end_lines: E1 after a pause, E2 for our permissive
+    write while tinkerglass is installed, R1 when the O4 radio did not come back), said once on every exit. A line the
+    pending problem text already carries is not repeated. Never raises (main()'s finally)."""
+    try:
+        session = getattr(deploy, 'SESSION', None)
+        if not isinstance(session, dict):
+            return []
+        import tg_coexist
+        said = str(pending or '')
+        lines = [ln for ln in tg_coexist.end_lines(session) if ln not in said]
+        for ln in lines:
+            say(ln)
+        return lines
+    except Exception as e:  # noqa: BLE001
+        log_only('end lines not said: %s' % e)
+        return []
+
+
 def tmp_refused_text(deploy, e, rounds):
-    """d0 review m1: "this run installed nothing" only when this process installed nothing (round 1)."""
+    """d0 review m1: "this run installed nothing" only when this process installed nothing (round 1).
+    171 coexist C2b: after this run paused Analog FPV (DONE_TG_PAUSED) the text ends with E1."""
     text = deploy.TMP_REFUSED_TEXT.format(summary=e.summary)
+    if getattr(deploy, 'SESSION', {}).get('tg_paused'):
+        import tg_coexist
+        text += '\n  ' + tg_coexist.TEXTS['E1']
     if rounds <= 1:
         return text
     lines = [ln for ln in text.split('\n') if 'installed nothing' not in ln and 'were not touched' not in ln]
@@ -2249,11 +2570,16 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     watch_screen(args, seen)
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     dlog = stamped(log_only)             # I1: a stamp before each setup step
+    # review 3 M1: the flag of main()'s argv (the window passes it in its options, not in sys.argv) reaches the
+    # refusal texts; a run without it calls reach_service_mode exactly as before
+    bridge_kw = {'bridge_run': True} if bridge_run_of(argv) else {}
+    ask = pause_ask(argv, hooks)         # 171 coexist C2b: P1; None = deploy refuses B5 on an Analog FPV session
+    ask_kw = {'ask': ask} if ask is not None else {}
     while True:
         park()                           # review 21 m1: no new round after dead-man fired (only --web360 sets it)
         rounds += 1
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
-        reach_service_mode(adb, first=(rounds == 1))
+        reach_service_mode(adb, first=(rounds == 1), **bridge_kw)
         if dropped >= LINK_DROP_MAX:     # I1: ADB is up again here, so main()'s stop_once reaches the goggles
             log_only('short connections in a row: %d; no new install' % dropped)
             raise Fatal(LINK_DROP_TEXT % dropped)
@@ -2263,9 +2589,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
             if buttons:
-                deploy.deploy(adb, log=dlog, warn=say, buttons=True)
+                deploy.deploy(adb, log=dlog, warn=say, buttons=True, **ask_kw)
             else:
-                deploy.deploy(adb, log=dlog, warn=say)                  # the 1.3.0 call
+                deploy.deploy(adb, log=dlog, warn=say, **ask_kw)        # the 1.3.0 call (+ P1's answer, C2b)
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
             also = '\n' + SETUP_LOST_LINE % lost if lost else ''
             # C5 (review B1): the subclass is checked inside, so deploy fakes without SelinuxNoAnswer still work
@@ -2276,6 +2602,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
         except deploy.TmpRefused as e:               # t3-c H8: never retried (no second read set); stop_once runs
             raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
+        except getattr(deploy, 'TgRefused', ()) as e:    # 171 coexist: zero writes, terminal, never retried
+            log_only('tinkerglass refusal %s in round %d' % (getattr(e, 'code', '?'), rounds))
+            raise Fatal(str(e)) from e
         except (RuntimeError, SystemExit) as e:
             park()                       # review 21 m1: no adb query after dead-man fired
             # Asked first, also for F7's case: find_goggles() ties adb to the number the goggles have now, and a stop
@@ -2363,17 +2692,85 @@ def _owns_console():
         return False
 
 
+def _analog_run_live():
+    """True while an analog step of this PC still runs (its journal, gui/analog_runner.py) or when that cannot be
+    asked: its adb must not lose the server in the middle of a write to the goggles (1.7.1 spec A0 "Journal").
+    171 coexist kill-server rule: also True while lock L names a live owner that is not this process (an analog CLI
+    run by hand, the panel), read-only."""
+    try:
+        import tg_coexist
+        if tg_coexist.LOCK.other_live():
+            return True
+    except Exception:  # noqa: BLE001
+        return True
+    try:
+        from gui import analog_runner
+        return analog_runner.journal_live() is not None
+    except Exception:  # noqa: BLE001
+        return True
+
+
+ANALOG_GATE_TEXTS = {   # review 7f: the console PC screen asks the Analog FPV panel's gate too (gui/analog.py)
+    'after_try': 'Analog FPV may still run on the goggles. Switch the goggles off and on (or press End in Analog FPV '
+                 'in the program window), then press Check my goggles and start again.',
+    # 172 item 2 follow-up (lead 38): name the way forward for a Keep owner, never "press Remove"
+    'keep': 'Analog FPV stays installed on these goggles (Keep). To use them as a PC screen now, run the same command '
+            'again with %s: Analog FPV pauses until you switch the goggles off, then comes back by itself.'
+            % PAUSE_ANALOG_FLAG,
+    'power_cycle': 'Analog FPV may still run on the goggles until they are switched off. Switch the goggles off and '
+                   'on, then press Check my goggles in Analog FPV in the program window and start again.',
+    # 172-c m4: with the flag given, 'keep' is left only for facts that cannot be read: never ask for the flag again
+    'facts_unreadable': 'This program could not read what it saved about Analog FPV on the goggles (panel-state.json '
+                        'in its data folder may be in use or damaged), so the PC screen did not start. Start it from '
+                        'the program window instead: the window reads the goggles itself and asks before it pauses '
+                        'Analog FPV.',
+}
+ANALOG_BUSY_CLI_TEXT = 'The Analog FPV panel is using the goggles. Start again when it is done.'
+
+
+def analog_gate(bus=None, pause_ok=False):
+    """gui/analog.py pc_screen_gate(bus) for the PC screen of this process: None, or why it must not start
+    ('analog_busy', 'after_try', 'keep', 'power_cycle'). `bus`: the --goggles bus name (D2 key; None: unknown, every
+    stored fact blocks). It reads the panel's facts also with no window. A build without the panel has nothing to
+    wait for; a gate that cannot be asked keeps the goggles to the panel. `pause_ok` (172 item 2): the person's yes to
+    P1 given on the console (PAUSE_ANALOG_FLAG): a Keep fact no longer refuses; a Try, a power-cycle fact and facts
+    that cannot be read still do (gui/analog.py keep_gate)."""
+    try:
+        from gui import analog
+    except ImportError:
+        return None
+    try:
+        return analog.pc_screen_gate(bus, pause_ok=True) if pause_ok is True else analog.pc_screen_gate(bus)
+    except Exception:  # noqa: BLE001
+        return 'analog_busy'
+
+
+def start_gate(argv):
+    """The PC screen's analog gate for this start (review 7f): bus from --goggles (D2 key, else unknown); 172 item 2:
+    `--cli --pause-analog` is the console's yes to P1 (deploy pauses Analog FPV until the next power-off), so it passes
+    a Keep fact. The window never passes the flag (gui/stream.py run_session refuses it; the window asks P1 itself)."""
+    argv = list(argv or [])
+    bus = argv[argv.index('--goggles') + 1] if '--goggles' in argv[:-1] else None
+    if PAUSE_ANALOG_FLAG in argv:
+        gate = analog_gate(bus, pause_ok=True)
+        return 'facts_unreadable' if gate == 'keep' else gate     # 172-c m4: the yes passes every readable Keep fact
+    return analog_gate(bus)
+
+
 def _stop_bundled_adb():
     """Stop the adb server that runs from this build's own temp folder, if any.
 
     Left running, it keeps that folder (bundled ffmpeg, adb: ~150 MB) from being removed at exit.
-    An adb server the user started from elsewhere is left alone.
+    An adb server the user started from elsewhere is left alone. Skipped while an analog step runs (also on the
+    window's exit path, gui/host.py).
     """
     base = getattr(sys, '_MEIPASS', None)
     if not base:
         return
     adb = os.path.join(base, 'adb.exe')
     if not os.path.isfile(adb):
+        return
+    if _analog_run_live():
         return
     try:
         import winpnp
@@ -2938,6 +3335,9 @@ def run():
         else:
             code = 1
             say('\nProblem: %s' % e.code)
+    except AssistantOpen as e:
+        code = ASSISTANT_OPEN_RC
+        say('\n%s' % assistant_refusal(e))
     except Fatal as e:
         code = 1
         say('\nProblem: %s' % e)
@@ -2970,7 +3370,7 @@ def _run_end(code):
         feedback_end(code, trouble)
     offer = (LOG['path'] and FB['state'] is not None and sys.argv[1:2] != ['--bind-winusb']
              and _stdin_is_console())
-    if offer and (code or trouble) and code != SECOND_COPY_RC:
+    if offer and (code or trouble) and code not in (SECOND_COPY_RC, ASSISTANT_OPEN_RC):
         goggles_end_state()          # d2: main thread, after main() returned, BEFORE _stop_bundled_adb (ADV-19 B3)
     _stop_bundled_adb()
     closed = False
@@ -2982,6 +3382,10 @@ def _run_end(code):
                 time.sleep(10)
             except KeyboardInterrupt:
                 pass
+    elif code == ASSISTANT_OPEN_RC:
+        closed = True              # nothing to report; a person at the console reads the lines first
+        if _console_read():
+            _press_enter()
     elif code and sys.argv[1:2] != ['--bind-winusb']:
         if LOG['path']:
             say('\nA report of this run was saved here:\n  %s' % LOG['path'])

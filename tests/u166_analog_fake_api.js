@@ -1,14 +1,19 @@
 // u166-analog: a fake window.pywebview.api for the real shell.html in headless Edge (tests/test_gui_u166_analog.py).
-// window.ANALOG (set by the test) = the analog links of the real community.build_with_us. community.open records
-// every url it gets. window.SHOT = 'closed' | 'open' only prepares a screenshot (no checks); otherwise the harness
-// walks every screen and state, opens and closes the drawer three ways, presses every door and writes the result
-// into <pre id="analog-out"> as JSON.
+// 1.7.1: the drawer is the Analog FPV panel; api.analog answers open() and snapshot() with an idle snapshot and
+// records every call with its arguments (more() must get none: the page never passes an address). community.open
+// records every url it gets. window.DISCORD (set by the test) = the Discord link of the real community.build_with_us.
+// window.SHOT = 'closed' | 'open' | 'open-end' only prepares a screenshot (no checks); otherwise the harness walks
+// every screen and state, opens and closes the drawer three ways, checks the focus trap, presses More on GitHub and
+// writes the result into <pre id="analog-out"> as JSON.
 (function(){
-  const opened = [];
+  const opened = [], analogCalls = [];
   const ok = o => Promise.resolve(Object.assign({ok: true}, o || {}));
+  const snap = () => ({ok: true, state: 'idle', still_working: false, step: null, last_code: null, last: null,
+                       row: {row: 'none', primary: null, actions: [], params: {}}, news: null, read: null});
+  const call = name => function(){ analogCalls.push([name].concat(Array.from(arguments))); return ok(snap()); };
   const api = {
     home: {status: () => ok({state: 'idle', devices: [{}]}), stats: () => ok({stats: {}}), environment: () => ok({text: ''}),
-           monitors: () => ok({monitors: []}), about: () => ok({version: '1.6.6'}),
+           monitors: () => ok({monitors: []}), about: () => ok({version: '1.7.1'}),
            get_settings: () => ok({settings: {language: 'en'}, language: 'en', languages: [{code: 'en', name: 'English'}]}),
            set_settings: () => ok({}), start: () => ok({}), stop: () => ok({})},
     goggles: {devices: () => ok({devices: [], selected: null}), select: () => ok(), pose: () => Promise.resolve({ok: false})},
@@ -17,8 +22,9 @@
     sim: {links: () => ok({links: {}}), state: () => ok({})},
     community: {feed: () => ok({source: 'snapshot', generated: '', author: {name: 'x', login: 'x', url: '', about: ''},
                                 board: [], everyone: [], links: {}, join: []}),
-                build_with_us: () => ok({prompt: '', links: {}, analog: window.ANALOG || {}, discord: window.DISCORD || ''}),
+                build_with_us: () => ok({prompt: '', links: {}, discord: window.DISCORD || ''}),
                 open: url => { opened.push(url); return ok({url: url}); }},
+    analog: {open: call('open'), snapshot: call('snapshot'), more: call('more')},
   };
   window.pywebview = {api: api};
   const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -26,6 +32,8 @@
   const key = (k, shift) => (document.activeElement || document.body).dispatchEvent(
     new KeyboardEvent('keydown', {key: k, shiftKey: !!shift, bubbles: true}));
   const shown = el => !!el && el.offsetParent !== null;
+  // the buttons the drawer's own Tab trap walks (shell.html: visible and enabled)
+  const focusable = () => Array.from($('analog').querySelectorAll('button')).filter(b => !b.disabled && b.offsetParent !== null);
   async function run(){
     const out = {screens: {}, states: {}, discord: {screens: {}}};
     const btn = document.querySelector('#side > [data-analog]');
@@ -61,11 +69,14 @@
                 w: window.innerWidth, h: window.innerHeight};
     $('analog-title').click(); await wait(50);
     out.insideKeepsOpen = !$('analog').hidden;
-    const doorsEls = Array.from(document.querySelectorAll('#analog [data-door]'));
-    doorsEls[doorsEls.length - 1].focus(); key('Tab'); await wait(20);
-    out.tabWraps = document.activeElement === $('analog-close');
+    out.doorCount = document.querySelectorAll('#analog [data-door]').length;
+    out.mediaCount = document.querySelectorAll('#analog [data-media]').length;
+    const f = focusable();
+    const last = f[f.length - 1];
+    last.focus(); key('Tab'); await wait(20);
+    out.tabWraps = f.length > 1 && document.activeElement === $('analog-close');
     key('Tab', true); await wait(20);
-    out.shiftTabWraps = document.activeElement === doorsEls[doorsEls.length - 1];
+    out.shiftTabWraps = document.activeElement === last;
     key('Escape'); await wait(50);
     out.escCloses = $('analog').hidden === true;
     out.focusBack = document.activeElement === btn;
@@ -79,15 +90,14 @@
     out.open3 = !$('analog').hidden;
     $('analog').click(); await wait(50);
     out.backdropCloses = $('analog').hidden === true;
-    // every door, through community.open
+    // the one link out: More on GitHub, through api.analog.more()
     btn.click(); await wait(200);
-    out.doors = [];
-    for (const d of doorsEls) {
-      const before = opened.length;
-      d.click(); await wait(200);
-      out.doors.push({door: d.dataset.door, url: opened.length > before ? opened[opened.length - 1] : null});
-    }
+    out.moreShown = shown($('ana-more'));
+    $('ana-more').click(); await wait(200);
+    out.analogCalls = analogCalls.slice();
+    out.opened = opened.slice();
     out.msg = $('analog-msg').textContent;
+    out.helpMsg = $('ana-help-msg').textContent;
     out.windowStayed = location.pathname.endsWith('/shell.html');
     const pre = document.createElement('pre'); pre.id = 'analog-out'; pre.textContent = JSON.stringify(out);
     document.body.appendChild(pre);

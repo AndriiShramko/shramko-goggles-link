@@ -5,7 +5,7 @@
   "name": "Andrii Shramko",
   "url": "https://github.com/AndriiShramko"
  },
- "generated": "2026-12-12",
+ "generated": "2026-12-14",
  "join": [
   {
    "action": "Test on your goggles",
@@ -292,7 +292,7 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
-    "code": 6,
+    "code": 7,
     "goggles_test": 2,
     "help": 0,
     "idea": 0,
@@ -300,6 +300,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-14",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/353",
+     "what": "A wrong option now gets a hint instead of a silent failure"
+    },
     {
      "date": "2026-12-12",
      "kind": "code",
@@ -1342,9 +1348,15 @@
     "help": 0,
     "idea": 0,
     "review": 0,
-    "translation": 2
+    "translation": 3
    },
    "latest": [
+    {
+     "date": "2026-12-14",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/361",
+     "what": "Turkish pilots get the new 1.7.1 texts in their own words"
+    },
     {
      "date": "2026-12-10",
      "kind": "translation",
@@ -1719,6 +1731,31 @@
    "tier": "supporter",
    "url": "https://github.com/rabahyamak2013-cmyk",
    "what": "Sent the log of an N3 that refused our Goggles 3 command"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-14",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/355",
+     "what": "Brazilian pilots can read the guide in Portuguese"
+    }
+   ],
+   "login": "rafaeldegraf",
+   "name": "rafaeldegraf",
+   "tier": "supporter",
+   "url": "https://github.com/rafaeldegraf",
+   "what": "Brazilian pilots can read the guide in Portuguese"
   },
   {
    "area": "",

@@ -1,8 +1,10 @@
-"""1.6.8 (owner 11.12): the Being built now list of the Build it with us panel and the video and project page of the
-Analog FPV drawer. Texts and links only: every item is labelled honestly (experimental, in development, not supported
-yet, alpha), names no date and no number, and every button opens a fixed link through community.open (the browser,
-never this window; the URL check stays strict). Checked on the window's files, the Python API and the real
-shell.html in headless Edge with a fake API; no goggles."""
+"""1.6.8 (owner 11.12): the Being built now list of the Build it with us panel. Texts and links only: every item is
+labelled honestly (experimental, in development, not supported yet, alpha), names no date and no number, and every
+button opens a fixed link through community.open (the browser, never this window; the URL check stays strict). The
+1.6.8 video and project page buttons of the Analog FPV drawer (community.ANALOG_MEDIA, `data-media`) are removed in
+1.7.1 (lane 171-analog: the drawer is the Analog FPV panel); the tests here check that they are gone and that the
+list's Analog FPV item still opens the drawer. Checked on the window's files, the Python API and the real shell.html
+in headless Edge with a fake API; no goggles."""
 import http.server
 import json
 import os
@@ -28,13 +30,15 @@ BUILDING = {'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-rela
             'phone_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/',
             'n3_firmware': REPO + '/blob/main/docs/n3-firmware.md'}
 PLAIN = [u for k, u in BUILDING.items() if k != 'phone_page']    # the links open() passes on unchanged
+# the 1.6.8 drawer buttons removed in 1.7.1: their links are refused now
 MEDIA = {'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
          'analog_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/?utm_source=app&utm_medium=program'
                         '&utm_campaign=analog-reel#analog'}
 NEW = tuple('shell.' + k for k in (
     'building_title', 'building_lead', 'building_vista_t', 'building_vista', 'building_vista_btn', 'building_recv_t',
     'building_recv', 'building_recv_btn', 'building_n3_t', 'building_n3', 'building_n3_btn', 'building_analog_t',
-    'building_analog', 'building_analog_btn', 'analog_video', 'analog_page'))
+    'building_analog', 'building_analog_btn'))
+GONE = ('shell.analog_video', 'shell.analog_page', 'shell.analog_title')     # the 1.6.8 drawer's keys (1.7.1)
 LANGS = sorted((UI / 'i18n').glob('*.json'))
 EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 FAKE = Path(__file__).resolve().parent / 'u168_building_fake_api.js'
@@ -94,17 +98,19 @@ def test_the_list_is_in_build_it_with_us_only_and_labels_every_item_honestly():
     assert 'window.open' not in src and 'location.href' not in src
 
 
-def test_the_analog_drawer_has_the_video_and_the_project_page():
+def test_the_analog_drawer_has_no_video_page_or_door_buttons():
     root = parse(SHELL)
     wrap = _by_id(root, 'analog')
-    media = [n for n in root.iter() if 'data-media' in n.attrs]
-    assert [n.attrs['data-media'] for n in media] == list(community.ANALOG_MEDIA) == list(MEDIA)
-    assert all(_inside(n, wrap) and n.tag == 'button' for n in media)
-    assert [' '.join(n.text().split()) for n in media] == ['Watch the video', 'Project page']
-    assert [n.attrs['data-door'] for n in wrap.iter() if 'data-door' in n.attrs] == list(community.ANALOG_DOORS)
+    assert [n for n in root.iter() if 'data-media' in n.attrs] == []
+    assert [n for n in wrap.iter() if 'data-door' in n.attrs] == []
+    assert not hasattr(community, 'ANALOG_MEDIA') and not hasattr(community, 'ANALOG_DOORS')
+    text = ' '.join(wrap.text().split())
+    assert 'Watch the video' not in text and 'Project page' not in text
+    more = _by_id(root, 'ana-more')                                 # the drawer's one link out
+    assert _inside(more, wrap) and more.tag == 'button' and 'data-ext' in more.attrs
     src = scripts(SHELL)
-    assert 'Object.assign({}, r.analog_media, r.analog)' in src
-    assert 'api.community.open(d[b.dataset.media])' in src and 'api.community.open(d[b.dataset.door])' in src
+    assert 'r.analog_media' not in src and 'dataset.media' not in src and "#analog [data-door]" not in src
+    assert "anaCall('more')" in src
 
 
 # ---- the links: fixed, exact, strict -------------------------------------------------------------------------------
@@ -114,24 +120,25 @@ def test_the_links_are_exact_and_open_through_community_open(tmp_path):
     api = community.CommunityApi(None, None, cache_dir=tmp_path, opener=lambda u: opened.append(u) or True)
     r = api.build_with_us('')
     assert r['ok'] and r['building'] == BUILDING and list(r['building']) == list(BUILDING)
-    assert r['analog_media'] == MEDIA and list(r['analog_media']) == list(MEDIA)
-    assert set(r['links']) == set(community.BUILD_DOORS) and tuple(r['analog']) == community.ANALOG_DOORS
-    for url in PLAIN + [MEDIA['analog_video']]:
-        assert api.open(url) == js.ok(url=url), url                 # GitHub and YouTube: opened unchanged
+    assert 'analog_media' not in r and 'analog' not in r            # 1.7.1: the drawer's buttons are gone
+    assert set(r['links']) == set(community.BUILD_DOORS)
+    for url in PLAIN:
+        assert api.open(url) == js.ok(url=url), url                 # GitHub: opened unchanged
+    phone = utm.tag(BUILDING['phone_page'], community.CAMPAIGN, 'phone_page')
+    assert api.open(BUILDING['phone_page']) == js.ok(url=phone)     # our site: the window's one UTM rule
+    assert urllib.parse.urlsplit(phone).netloc == 'drony-bydgoszcz.flyreelstudio.eu'
+    assert opened == PLAIN + [phone]
     tagged = utm.tag(MEDIA['analog_page'], community.CAMPAIGN, 'analog_page')
-    assert api.open(MEDIA['analog_page']) == js.ok(url=tagged)      # our site: the window's one UTM rule
-    p = urllib.parse.urlsplit(tagged)
-    assert (p.netloc, p.path, p.fragment) == ('drony-bydgoszcz.flyreelstudio.eu', '/en/dji-goggles/', 'analog')
-    assert opened == PLAIN + [MEDIA['analog_video'], tagged]
     foreign = ('https://github.com/EklavyaSehrawat/vista-goggles-relay', BUILDING['vista_repo'] + '/issues',
                REPO + '/issues/230', REPO + '/blob/main/docs/n3.md', 'https://youtube.com/shorts/other',
                'https://www.youtube.com/shorts/_gJpaeRv9Hs', 'http://youtube.com/shorts/_gJpaeRv9Hs',
-               MEDIA['analog_page'].split('#')[0], tagged, '', None)
+               MEDIA['analog_video'], MEDIA['analog_page'], MEDIA['analog_page'].split('#')[0], tagged, '', None)
     for url in foreign:
         assert api.open(url)['ok'] is False, url
-    assert len(opened) == 5                                          # nothing foreign reached the browser
+    assert len(opened) == 4                                          # nothing foreign reached the browser
     api._show(None, 'snapshot')                                      # the board rebuilds the allowed set
-    assert api.open(BUILDING['n3_firmware'])['ok'] and api.open(MEDIA['analog_video'])['ok']
+    assert api.open(BUILDING['n3_firmware'])['ok']
+    assert api.open(MEDIA['analog_video'])['ok'] is False and api.open(MEDIA['analog_page'])['ok'] is False
 
 
 def test_the_n3_button_has_its_page_and_the_page_promises_nothing():
@@ -160,13 +167,14 @@ def test_the_n3_button_has_its_page_and_the_page_promises_nothing():
 
 # ---- the languages -------------------------------------------------------------------------------------------------
 
-def test_every_language_with_the_analog_keys_has_the_new_keys_with_the_honest_labels():
-    files = [p for p in LANGS if 'shell.analog_title' in _table(p)]
+def test_every_language_has_the_new_keys_with_the_honest_labels_and_not_the_old_drawer_keys():
+    files = list(LANGS)
     assert {p.stem for p in files} >= {'en', 'ru', 'uk', 'pl', 'hu', 'tr', 'zh-Hans'}
     for path in files:
         t = _table(path)
         missing = [k for k in NEW if not (isinstance(t.get(k), str) and t[k].strip())]
         assert not missing, (path.name, missing)
+        assert [k for k in GONE if k in t] == [], path.name
         vista, title = t['shell.building_vista'], t['shell.building_vista_t']
         for must in ('EklavyaSehrawat', 'vista-goggles-relay', 'AGPL-3.0', 'Goggles 3', 'Goggles 2', 'Integr'):  # Integrához
             assert must in vista, (path.name, must)
@@ -176,11 +184,11 @@ def test_every_language_with_the_analog_keys_has_the_new_keys_with_the_honest_la
     en = _table(UI / 'i18n' / 'en.json')
     assert en['shell.building_n3'] == 'Experimental: the community is testing it. No dates.'
     assert en['shell.building_n3_btn'] == 'Which firmware, how to update or roll back'
-    assert en['shell.analog_video'] == 'Watch the video' and en['shell.analog_page'] == 'Project page'
-    # the window's inline English table (the fallback that needs no file) carries them too
+    # the window's inline English table (the fallback that needs no file) carries them too, and not the old keys
     inline = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>',
                                   SHELL.read_text(encoding='utf-8'), re.S).group(1))
     assert {k: inline.get(k) for k in NEW} == {k: en[k] for k in NEW}
+    assert [k for k in GONE if k in inline] == []
 
 
 def test_the_new_strings_name_no_date_no_number_and_no_banned_phrase():
@@ -246,5 +254,8 @@ def test_in_the_window_every_button_opens_its_link_and_the_analog_item_opens_the
     assert out['built'] == [{'door': d, 'url': u} for d, u in BUILDING.items()], out['built']
     assert out['buildMsg'] == '', out
     assert out['buildClosed'] and out['analogOpen'], out
-    assert out['media'] == [{'door': d, 'url': u} for d, u in MEDIA.items()], out['media']
+    # 1.7.1: the drawer is the panel (it answered open()); no video, page or door button in it
+    # 171-multi-panel: open() gets the row chosen on the Goggles screen (none in this page: null)
+    assert out['analogCalls'] == [['open', None]] and out['mediaCount'] == 0 and out['doorCount'] == 0, out
+    assert out['openedAfterBuild'] == [], out
     assert out['analogMsg'] == '' and out['windowStayed'] is True, out

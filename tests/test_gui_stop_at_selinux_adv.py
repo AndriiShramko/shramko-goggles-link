@@ -42,6 +42,8 @@ class ByteAdb:
             time.sleep(0.01)
 
     def shell(self, cmd, timeout=None):
+        if cmd.startswith('D=/data/tinkerglass;'):     # 171 coexist TG_STATE (deploy's coexist_gate): no tinkerglass
+            return 't1=0\nt1dir=0\ntg_check=done\n'
         if 'remount,rw' in cmd:
             self.record.append('remount_rw')
         if self.raise_on and self.raise_on in cmd:

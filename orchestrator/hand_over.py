@@ -1,7 +1,8 @@
 """1.6.7 F3: a Goggles 3 that Windows calls "e3t", handed over from the Goggles 2 / Integra path to the Goggles 3 path.
 
 The bus name e3t says no model: an Integra carries it and some Goggles 3 do; only the answer to the identity request
-tells them apart. When that answer is "E3T ZV902", the launcher (`bridge_path`) keeps the device here, and
+tells them apart. When that answer is "E3T ZV902", the launcher (`bridge_path`; since 1.7.1 also `reach_service_mode`
+itself, for the one e3t device with the shared layout, `device_profiles.asks_model`) keeps the device here, and
 `goggles_usb.Goggles.open` then treats this one device as 'unknown' instead of refusing it: it asks for the identity
 again before anything else, and service mode is switched on only if the second answer names a Goggles 3, too.
 

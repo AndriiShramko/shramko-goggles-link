@@ -131,6 +131,8 @@ def test_import_has_no_side_effects():
     code = ('import sys, threading; sys.path.insert(0, %r); n = threading.active_count(); import feedback; '
             'print(threading.active_count() == n, "shramko_goggles_link" in sys.modules, "msvcrt" in sys.modules)'
             % str(ROOT / 'orchestrator'))
-    out = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True,
+    # -S: measure the module, not the interpreter's site hooks (a local sitecustomize that patches webbrowser
+    # imports subprocess -> msvcrt before any test code runs; CI has none)
+    out = subprocess.run([sys.executable, '-X', 'utf8', '-S', '-c', code], capture_output=True, text=True,
                          stdin=subprocess.DEVNULL, timeout=60).stdout.split()
     assert out == ['True', 'False', 'False']

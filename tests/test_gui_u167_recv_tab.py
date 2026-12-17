@@ -97,7 +97,8 @@ def test_the_doors_are_three_fixed_github_links_of_this_repository_and_foreign_l
     api = community.CommunityApi(None, None, cache_dir=tmp_path, opener=lambda u: opened.append(u) or True)
     r = api.build_with_us('')
     assert r['ok'] and tuple(r['recv']) == community.RECV_DOORS and r['recv'] == WANT
-    assert set(r['links']) == set(community.BUILD_DOORS) and tuple(r['analog']) == community.ANALOG_DOORS
+    assert set(r['links']) == set(community.BUILD_DOORS)
+    assert 'analog' not in r and 'analog_media' not in r    # 1.7.1: the analog doors are gone (analog.more only)
     for url in WANT.values():
         assert api.open(url) == js.ok(url=url), url                # GitHub: opened unchanged
     assert opened == list(WANT.values())

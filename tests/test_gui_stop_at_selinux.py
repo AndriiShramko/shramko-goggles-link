@@ -34,6 +34,8 @@ class FakeAdb:
         self.inside, self.release = threading.Event(), threading.Event()
 
     def shell(self, cmd, timeout=None):
+        if cmd.startswith('D=/data/tinkerglass;'):     # 171 coexist TG_STATE (deploy's coexist_gate): no tinkerglass
+            return 't1=0\nt1dir=0\ntg_check=done\n'
         if 'devmem' in cmd and ' 8 0x00' in cmd:
             self.record.append('write')
             if self.block_write:            # a slow adb call: the step is inside the write

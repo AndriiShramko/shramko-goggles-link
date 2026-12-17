@@ -503,6 +503,8 @@ def run_scene(name):
         goggles_usb.libusb0_dlls = lambda: []
         goggles_usb.Libusb0Link = lambda dev, iface, ep_out, ep_in, dll: FakeDumlLink(dev.fake)
     real_winusb = (winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink)
+    real_assistant = winpnp.dji_assistant_processes
+    winpnp.dji_assistant_processes = lambda: []        # the scenes do not depend on what runs on this PC
     winpnp.interface_guids = lambda inst: ['{SIMULATED}']
     winpnp.interface_path = lambda guid, inst: inst
     goggles_usb.WinUsbLink = fake_winusb_link
@@ -539,6 +541,7 @@ def run_scene(name):
                 os.environ['SHRAMKO_GOGGLES'] = env_before
         time.sleep = real_sleep
         winpnp.usb_nodes = REAL_NODES
+        winpnp.dji_assistant_processes = real_assistant
         goggles_usb.Goggles.open = REAL_OPEN
         winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink = real_winusb
         (usb.core.find, usb.util.get_string, goggles_usb._libusb0_backend, goggles_usb._system32,

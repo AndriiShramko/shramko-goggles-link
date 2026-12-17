@@ -226,7 +226,8 @@ def test_launcher_refuses_a_goggles3_with_the_flag_before_adb(rig, monkeypatch):
     from test_launcher_131 import FakeGuard
     rig.answers.append(FakeGuard())
     assert rig.main('--experimental-n3-report') == 1
-    assert not [c for c in rig.calls if c in ('Adb', 'find_adb', 'reach_service_mode') or c.startswith('winpnp.')]
+    assert not [c for c in rig.calls if c in ('Adb', 'find_adb', 'reach_service_mode')
+                or (c.startswith('winpnp.') and c != 'winpnp.dji_assistant_processes')]   # a process list, no USB
     assert any('only for a DJI Goggles N3' in o for o in rig.out)
 
 

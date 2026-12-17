@@ -210,5 +210,34 @@ def test_screens_call_only_contract_methods_and_never_inject_markup(screen):
     assert '#scr-%s ' % screen in html and 'ggl.on(' in html
     if screen == 'goggles':
         assert "start_bridge($('gg-risk').checked === true)" in html and "n3_report($('gg-n3ack').checked === true)" in html
+        # 172-n3: the experimental N3 picture is wired to the contract method and gated by its own consent box
+        assert "n3_stream($('gg-n3streamack').checked === true)" in html
     else:
         assert "watch('deovr')" in html and 'api.goggles.pose()' in html
+
+
+# -- 172-n3: the experimental N3 picture from the window --------------------------------------------------------
+
+def test_n3_stream_needs_the_consent_box_first():
+    # neg control: GogglesApi.n3_stream does not exist on origin/main
+    api, session = make_api([])
+    res = api.n3_stream(False)
+    assert res['ok'] is False and res['error']['code'] == 'risk_not_accepted'
+    res = api.n3_stream(None)
+    assert res['ok'] is False and res['error']['code'] == 'risk_not_accepted'
+    assert session.calls == []                              # nothing was started
+
+
+def test_n3_stream_runs_the_existing_stream_flag():
+    import shramko_goggles_link as sl
+    api, session = make_api([])
+    res = api.n3_stream(True)
+    assert res['ok'] is True
+    # exactly the flag the console uses (--experimental-n3-stream): no new device command
+    assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG])]
+    assert sl.N3_STREAM_FLAG == '--experimental-n3-stream'
+
+
+def test_n3_stream_is_a_known_session_kind():
+    assert 'n3_stream' in js.SESSION_KINDS
+    assert 'goggles.n3_stream' in __import__('gui.host', fromlist=['START_METHODS']).START_METHODS

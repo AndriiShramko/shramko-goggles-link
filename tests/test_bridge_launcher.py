@@ -3,7 +3,7 @@
 Fakes only: the launcher's functions are called with recording fakes (no main() run reaches USB, adb or the
 goggles; nothing is started as a program). No USB device, no goggles-bridge code.
 
-- DJI Assistant 2 is never closed or ended on the bridge path; a running one gets one line (adversary test 8, D6);
+- DJI Assistant 2 is never closed or ended on the bridge path (D6); a running one stops the path (13.12.2026);
 - a busy claim of interface 4 stops with "Close DJI Assistant 2, then start again", counts no attempt (D17);
 - a frozen build runs the path as a source run does (owner 2026-12-04, replaces D7): notice, wait, run;
 - the update check runs once per start with the flag (m1);
@@ -79,7 +79,7 @@ def path_rig(monkeypatch):
     monkeypatch.setattr(bridge, 'wait_for_device', wait)
     monkeypatch.setattr(device_profiles, 'dispatch', lambda code, verdict, experimental=False: 'bridge')
     monkeypatch.setattr(bridge, 'run_bridge', lambda *a, **k: rig['run'].append(k) or {})
-    monkeypatch.setattr(winpnp, 'dji_assistant_processes', lambda: [(4321, 'DJI Assistant 2.exe')])
+    monkeypatch.setattr(winpnp, 'dji_assistant_processes', lambda: [])     # a test that wants it open says so
     monkeypatch.setattr(winpnp, 'close_dji_assistant', lambda *a, **k: rig['kills'].append('close_dji_assistant'))
     monkeypatch.setattr(winpnp, 'dji_devices', lambda: [dev()])
     for mod, name in ((os, 'kill'), (subprocess, 'run'), (subprocess, 'Popen'), (subprocess, 'call'),
@@ -89,12 +89,18 @@ def path_rig(monkeypatch):
     return rig
 
 
-def test_bridge_path_does_not_close_assistant_up_front(path_rig):
+def test_bridge_path_stops_while_assistant_runs_and_closes_nothing(path_rig, monkeypatch):
+    import winpnp
+    monkeypatch.setattr(winpnp, 'dji_assistant_processes', lambda: [(4321, 'DJI Assistant 2.exe')])
+    with pytest.raises(sl.AssistantOpen):                           # it may be updating these goggles' firmware
+        sl.bridge_path([FLAG])
+    assert path_rig['kills'] == [] and path_rig['run'] == []        # no close, no kill, nothing sent
+
+
+def test_bridge_path_runs_without_assistant(path_rig):
     assert sl.bridge_path([FLAG]) is True
-    assert path_rig['kills'] == []                                  # no close, no kill, no process started
+    assert path_rig['kills'] == []
     assert len(path_rig['run']) == 1 and path_rig['run'][0]['ffmpeg'] == 'C:/ff/ffmpeg.exe'
-    lines = [s for s in path_rig['said'] if 'DJI Assistant 2' in s]
-    assert len(lines) == 1 and 'does not close it' in lines[0] and 'Closing' not in lines[0]
 
 
 def test_frozen_build_runs_the_path_with_the_same_notice(path_rig, monkeypatch):
@@ -117,7 +123,17 @@ def main_rig(monkeypatch):
     monkeypatch.setattr(sl, 'say', lambda text='': rig['said'].append(text))
     monkeypatch.setattr(sl, 'log_only', lambda text: None)
     monkeypatch.setattr(sl, 'quick_edit_off', lambda *a: None)
-    monkeypatch.setattr(sl.os, 'name', 'nt')
+    # The launcher's own os.name read (the bridge_run gate in main()) is stood in for with a proxy, not by
+    # patching the real os module: a process-wide os.name = 'nt' turns every Path(...) built anywhere during
+    # the test into a WindowsPath, which Python 3.14 refuses to instantiate on Linux (issue #324) - and the
+    # next lazy import in main() would bring that back. The proxy answers 'nt' for the launcher only and
+    # delegates everything else to the real os.
+    class _OsNt:
+        name = 'nt'
+
+        def __getattr__(self, item):
+            return getattr(os, item)
+    monkeypatch.setattr(sl, 'os', _OsNt())
 
     def no_further():
         raise Stop('the 1.3.1 path')
@@ -203,6 +219,22 @@ def test_selfcheck_with_the_flag_adds_the_bridge_lines(selfcheck_rig, capsys):
     out = capsys.readouterr().out.splitlines()
     assert out[5] == 'INFO  BRIDGE LINE' and len(out) == len(OLD_LINES)     # no FOUND line with the flag
     assert not any(ln.startswith('FOUND') for ln in out)
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='the DJI device lines of --selfcheck are Windows only')
+@pytest.mark.parametrize('running', [False, True])
+def test_selfcheck_opens_no_link_while_dji_assistant_runs(selfcheck_rig, capsys, running):
+    opened = []
+    pnp = sys.modules['winpnp']
+    pnp.list_goggles = lambda: [{'id': 'USB\\OURS'}]
+    pnp.mode, pnp.describe = lambda nodes: 'adb', lambda nodes: 'NODES'
+    pnp.dji_assistant_processes = lambda: [(1, 'DJI Assistant 2.exe', 'p')] if running else []
+    sys.modules['goggles_usb'].Goggles = types.SimpleNamespace(
+        open=lambda: opened.append(1) or types.SimpleNamespace(driver='libusb0'))
+    assert sl.selfcheck() == 0
+    out = capsys.readouterr().out
+    assert opened == ([] if running else [1])
+    assert ('INFO  USB link: not opened, DJI Assistant 2 is running' in out) is running
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='the DJI device lines of --selfcheck are Windows only')

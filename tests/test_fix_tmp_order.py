@@ -35,6 +35,8 @@ ADDR = 0x17b6648
 DUMP_START = 0x80000
 ENFORCING_BYTES = [0x00, 0x01, 0x00, 0x01]
 GOLDEN = Path(__file__).resolve().parent / 'data' / 'fix_tmp_order_1_5_0.json'
+TG_HEAD = 'D=/data/tinkerglass;'                # 171 coexist: tg_coexist.TG_STATE, read by deploy's coexist_gate
+NO_TG = 't1=0\nt1dir=0\ntg_check=done\n'
 WRITES = re.compile(r'devmem 0x\S+ \d+ 0x|^push |remount|mkdir|chmod|setsid|\bmv\b|\btouch\b|rm -|\s>\s|kill|^start ')
 
 
@@ -108,6 +110,9 @@ class Unit(FakeAdb):
         return self.shut()
 
     def shell(self, cmd, check=False, timeout=60):
+        if cmd.startswith(TG_HEAD):     # 171 coexist TG_STATE: no tinkerglass; T1 reads /vendor, so a shut folder
+            self.calls.append(cmd)      # does not hide it
+            return NO_TG
         if cmd == PROBE:
             self.calls.append(cmd)
             if self.probe is not None:
@@ -158,9 +163,17 @@ class Unit(FakeAdb):
         super()._watchdog_acts()
 
 
+# 171 coexist (C1d) added the read-only 'foreign' class (tinkerglass' UI) to UI_STATE; the golden keeps 1.5.0's text
+UI_STATE_1_5_0 = ('echo svc=$(getprop init.svc.dji_glasses); for p in $(pidof sh); do [ "$p" != "$$" ] && '
+                  'case "$(cat /proc/$p/cmdline 2>/dev/null)" in *natartos/injec[t].sh*) echo loop=$p;; esac; done; '
+                  'for p in $(pidof dji_glasses); do grep -q natartos /proc/$p/maps 2>/dev/null && echo ours=$p '
+                  '|| echo stock=$p; done')
+
+
 def norm(calls):
     d = str(dg.DIST)
-    return [c.replace(d, '<DIST>').replace('<DIST>\\', '<DIST>/') for c in calls]
+    return [UI_STATE_1_5_0 if c == dg.UI_STATE else c.replace(d, '<DIST>').replace('<DIST>\\', '<DIST>/')
+            for c in calls]
 
 
 def run_open(kind):
@@ -214,6 +227,12 @@ def test_probe_without_answer_is_doubt_not_refusal():
 def test_open_folder_sends_the_commands_of_1_5_0_plus_the_probe(kind):
     adb, lines = run_open(kind)
     calls = norm(adb.calls)
+    # 171 coexist: deploy (C1b) and uninstall (C1e) add one read-only TG_STATE read (no tinkerglass), after the reads,
+    # before any write
+    tg = [i for i, c in enumerate(calls) if c.startswith(TG_HEAD)]
+    assert len(tg) == 1
+    assert not any(WRITES.search(c) for c in calls[:tg[0]]) and tg[0] < calls.index(dg.WD_STOP)
+    calls = [c for i, c in enumerate(calls) if i not in tg]      # the rest is 1.5.0's list, byte for byte
     assert calls.count(PROBE) == 1 and calls[calls.index(PROBE) - 1] == dg.WD_STOP
     gold = json.loads(GOLDEN.read_text(encoding='utf-8'))[kind]
     assert [c for c in calls if c != PROBE] == gold

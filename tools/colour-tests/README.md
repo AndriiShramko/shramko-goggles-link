@@ -1,16 +1,17 @@
 # Colour test pictures
 
-Pictures that answer two questions about a pair of goggles with one glance each:
+Pictures that answer three questions about a pair of goggles with one glance each:
 
 1. **Which matrix do they convert a stream with** (BT.601 or BT.709), and do they read the stream's tag?
 2. **Where do they draw the colour of a 4:2:0 picture**, relative to its brightness?
+3. **Do they cut a strong colour**, so that its bright shades look the same?
 
-The first readings, on Goggles 3 with firmware 01.00.1400, are in issue #199: BT.709 whatever the tag says, and the colour about 2.25 px left of and 0.5 px above the brightness.
+The first readings, on Goggles 3 with firmware 01.00.1400, are in issue #199: BT.709 whatever the tag says, the colour about 2.25 px left of and 0.5 px above the brightness, and Cb and Cr cut above about 0.31 (strong red, blue, violet, magenta and pink go flat).
 
 ## Make and show them
 
 ```
-python tools/colour-tests/make_pictures.py OUTDIR          # all twelve, 1920x1080 PNG
+python tools/colour-tests/make_pictures.py OUTDIR          # all thirteen, 1920x1080 PNG
 python tools/colour-tests/make_pictures.py OUTDIR matrix-1 # only the named ones
 python tools/colour-tests/make_pictures.py --list
 ffplay -fs -loop 0 -i OUTDIR/matrix-1.png                  # full screen on the screen that is streamed
@@ -61,3 +62,54 @@ A grey background (128,128,128), a white bar, and joined to it a green bar (0,17
 
 - A stream's own colour position counts too. H.264 puts a colour sample on the left pixel of its pair, between the two rows. A converter that takes the mean of 2 x 2 px (the D3D11 video processor, swscale from RGB) is half a pixel left of that, and the reading contains it.
 - Half and quarter pixels are made by blending edge pixels; the luma stays flat (the tests check it).
+
+## Strong colours: `scale`, `check_scale.py`, `make_film.py`
+
+`scale` has twelve rows of ten touching patches, from 10 % to 100 % of a colour: RED, ORANGE, YELLOW, GREEN, CYAN, BLUE, DEEP BLUE, VIOLET, MAGENTA, PINK, SKIN, GREY. Where a display cuts a colour, the last patches of its row merge. The answer per row is the patch from which the row looks the same (10 = all ten differ). Yellow, green, cyan, skin and grey are the check: their Cb and Cr stay small or negative, so a knee leaves them alone and their answers must not move.
+
+```
+python tools/colour-tests/make_pictures.py OUTDIR scale
+ffplay -fs -loop 0 -i OUTDIR/scale.png
+```
+
+A picture that does not move can look different from one that does: the goggles' panel and the encoder treat a still picture well. Play it as a video with something small that moves (the readings below had a dot that moved every frame), and give the session its number in a corner.
+
+**First on the PC.** Capture the scale with the native helper, the same settings as a session, and read what the stream carries, patch by patch:
+
+```
+sgl-capture-win.exe --adapter 0 --output 0 --fps 100 --bitrate 30000000 --keyint 100 --width 1920 --height 1080 ^
+    --vbv-frames 2 --ref-every 1 --encoder nvenc --chroma-shift 2.25,0.5 --seconds 2 > off.sglf
+sgl-capture-win.exe ... --red-knee 0.15,0.29 --blue-knee 0.15,0.29 --seconds 2 > on.sglf
+python tools/colour-tests/check_scale.py off.sglf
+python tools/colour-tests/check_scale.py on.sglf
+```
+
+It prints the RGB of each patch, the smallest step between neighbours, and the first patch whose Cb or Cr is above 0.305. Start the player first and wait a few seconds: a capture that starts while the player opens gets the desktop. Measured 2026-12-12 (RTX, NVENC, helper with both knees):
+
+| Row | Without knee: Cb or Cr above 0.305 from patch | With `0.15,0.29`: top patch, smallest step |
+|---|---|---|
+| RED | 7 | (171,26,0), 12 |
+| ORANGE | never | (220,125,0), 18 |
+| YELLOW, GREEN, CYAN, SKIN, GREY | never | unchanged, 24-25 |
+| BLUE | 8 | (0,59,177), 12 |
+| DEEP BLUE | 7 | (1,10,156), 10 |
+| VIOLET | 7 | (115,12,172), 12 |
+| MAGENTA | 7 | (182,28,188), 14 |
+| PINK | 7 | (176,23,128), 14 |
+
+**Then in the goggles, blind.** Four sessions in the order on, off, off, on (or the reverse), the person in the goggles not knowing which is which; per session only the rows that merge and from which patch. The switches of the Windows app: `set SHRAMKO_NATIVE_RED_KNEE=on` and `set SHRAMKO_NATIVE_BLUE_KNEE=on` before it starts (with the native capture, `--capture=native`), or `K,C` for other numbers; without them, no knee. Set %SHRAMKO_NATIVE_RED_KNEE% and %SHRAMKO_NATIVE_BLUE_KNEE% before you start the app: it reads them whenever it starts the helper.
+
+**The film.** `make_film.py` makes a 74 s film of nine scenes, one colour each, with a moving lit sphere and moving cloth folds from dark to the full colour (RED, ORANGE, MAGENTA, GREEN, BLUE, YELLOW, CYAN, SKIN, FIRE). A cut colour shows as a flat bright part where the PC shows shading. It answers "does it look wrong in moving pictures", the scale answers "from where".
+
+```
+python tools/colour-tests/make_film.py OUTDIR [--ffmpeg PATH]
+ffplay -fs -loop 0 -i OUTDIR/film.mkv
+```
+
+Both tools need Python's standard library and ffmpeg.
+
+Readings on Goggles 3, firmware 01.00.1400 (#199), blind, two sessions each way:
+
+- Film: without a knee, red and magenta flat in the bright part; with the red knee, red and orange shaded; blue and magenta flat both ways (that knee does not touch Cb).
+- A nine-row scale (red, orange, magenta (255,0,153), green, blue (0,51,255), yellow, cyan, skin, grey; red knee 0.25,0.33, no blue knee yet): red merged from patch 7 without the knee and about 9.5 with it, magenta 7.5 and 9.5, blue 7.5 and 8; the other rows all ten both ways. The answers of the two sessions of each kind were the same.
+- The twelve-row `scale`, both knees at `0.15,0.29` against none, in the order knees, none, none, knees: with the knees every row all ten in both sessions; without, red 7.5 and 8, blue 7.5, deep blue 7, violet 8.5, magenta 8 and pink 8 in both, the six others all ten. That is where `check_scale.py` puts the first patch above 0.305 (7, and 8 for blue), within a patch.

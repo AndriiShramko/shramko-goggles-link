@@ -1,8 +1,10 @@
 """u166-analog (train 1.6.6, owner 08.12): the highlighted "Analog FPV in your goggles" button on every screen and its
-drawer from the right about the sibling project Shramko Analog FPV Link. The doors are fixed GitHub links of that
-repository, opened through community.open (the URL check stays strict); the panel says what works (a third alpha
-for the bench, no rolling wave) and its limits, and its English promises nothing (lead's honesty rule: no "soon", no date). Checked on the window's files, the Python API and the real shell.html in headless
-Edge with a fake API; no goggles."""
+drawer from the right. Since 1.7.1 (lane 171-analog) the drawer is the Analog FPV panel (gui/analog.py through
+api.analog): the five GitHub doors of 1.6.6 (community.ANALOG_DOORS, `data-door`, `#analog [data-door]`) are removed,
+the one link out is More on GitHub (`#ana-more` -> api.analog.more(), the page never passes an address), and the
+dialog, drawer, focus, Escape and backdrop rules stay. Its English still promises nothing (lead's honesty rule: no
+"soon", no date). Checked on the window's files, the Python API and the real shell.html in headless Edge with a fake
+API; no goggles."""
 import http.server
 import json
 import os
@@ -10,13 +12,11 @@ import re
 import shutil
 import subprocess
 import threading
-import urllib.parse
 from pathlib import Path
 
 import pytest
 
 from gui import community
-from gui import jsapi as js
 from test_gui_ui_rules import SHELL, STATES, UI, parse, scripts, shown_in
 
 ANALOG = 'https://github.com/AndriiShramko/shramko-analog-fpv-link'
@@ -79,45 +79,47 @@ def test_the_button_stands_out_without_blinking():
 
 # ---- the drawer ----------------------------------------------------------------------------------------------------
 
-def test_the_drawer_is_a_dialog_from_the_right_with_the_honest_content():
+def test_the_drawer_is_a_dialog_from_the_right_with_no_old_doors():
     root = parse(SHELL)
     wrap = _by_id(root, 'analog')
     assert 'hidden' in wrap.attrs and wrap.parent.tag == 'body'
     panel = next(n for n in wrap.children if 'anapanel' in n.cls())
     assert panel.attrs['role'] == 'dialog' and panel.attrs['aria-modal'] == 'true'
     assert panel.attrs['aria-labelledby'] == 'analog-title' and _by_id(root, 'analog-title').tag == 'h2'
+    assert _by_id(root, 'analog-title').attrs['data-i18n'] == 'analog.title'
     assert 'position:absolute;top:0;right:0;bottom:0' in _rules(r'\.anapanel')      # a drawer, not the centred modal
+    # 1.7.1: the 1.6.6 doors and the 1.6.8 media buttons are gone; the one link out is More on GitHub
+    assert [n for n in panel.iter() if 'data-door' in n.attrs or 'data-media' in n.attrs] == []
+    ext = [n for n in panel.iter() if 'data-ext' in n.attrs]
+    assert [n.attrs.get('id') for n in ext] == ['ana-more'] and ext[0].tag == 'button'
     text = ' '.join(panel.text().split())
-    for must in ('Alpha 0.3.1: usable on the bench, at your own risk', 'It works on the bench: live video from an analog 5.8 GHz drone on the screen of '
-                 'DJI Goggles 3.', 'Not for flying.', 'nobody has measured the delay yet', 'firmware 01.00.1400',
-                 'A steady picture.', 'Less delay.', 'More firmware versions, both eyes.', 'The line we do not cross:',
-                 'your goggles must keep working', 'gone when you switch them off', 'How you can help', 'issue #28', 'Light:',
-                 'Medium:', 'Heavy:', 'Pro:', 'not made, endorsed or supported by DJI'):
-        assert must in text, must
-    doors = [n.attrs['data-door'] for n in panel.iter() if 'data-door' in n.attrs]
-    assert tuple(doors) == community.ANALOG_DOORS
+    for gone in ('Alpha 0.3.1', 'issue #28', 'How you can help'):     # the 1.6.6 drawer's content
+        assert gone not in text, gone
     close = _by_id(root, 'analog-close')
     assert close.attrs['aria-label'] == 'Close' and close.attrs['title'] == 'Close'
     src = scripts(SHELL)
-    assert 'api.community.open(d[b.dataset.door])' in src and 'window.open' not in src and 'location.href' not in src
+    assert "#analog [data-door]" not in src and 'dataset.media' not in src and 'r.analog_media' not in src
+    assert "anaCall('more')" in src and 'window.open' not in src and 'location.href' not in src
 
 
-def test_every_language_tells_the_limits_of_the_alpha_and_where_to_start():
+def test_every_language_keeps_the_button_and_has_no_old_drawer_texts():
     files = sorted((UI / 'i18n').glob('*.json'))
     # 1.7.0: + fr (PR #291); 1.7.1: es, id, de, it, pt-BR, nl, cs registered before their files land
     assert len(files) >= 8 and {p.stem for p in files} <= WINDOW_LANGS, {p.stem for p in files} - WINDOW_LANGS
+    keep = ['shell.analog_aria', 'shell.analog_button', 'shell.analog_new']
     for path in files:
-        t = {k[len('shell.analog_'):]: v for k, v in json.loads(path.read_text(encoding='utf-8')).items()
-             if k.startswith('shell.analog_')}
-        assert 'Goggles 3' in t['what'] and 'Shramko Analog FPV Link' in t['honest'], path.name
-        assert '01.00.1400' in t['honest'] and 'NTSC' in t['honest'] and 'Windows' in t['honest'].replace('windows', 'Windows'), path.name
-        assert 'secure boot' not in t['line'], path.name         # the old rule of the project; it no longer stands
-        assert '28' in t['help_lead'] and t['issues'] in t['help_lead'], path.name      # the button it names
+        t = json.loads(path.read_text(encoding='utf-8'))
+        assert sorted(k for k in t if k.startswith('shell.analog_')) == keep, path.name
+        assert all(isinstance(t[k], str) and t[k].strip() for k in keep), path.name
+    inline = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>',
+                                  SHELL.read_text(encoding='utf-8'), re.S).group(1))
+    assert sorted(k for k in inline if k.startswith('shell.analog_')) == keep
 
 
 def test_the_panel_english_promises_no_time_and_no_working_build():
     root = parse(SHELL)
-    keys = sorted(set(_keys(_by_id(root, 'analog')) + _keys(_button(root)) + ['shell.analog_links_failed']))
+    assert 'shell.analog_links_failed' not in EN                    # the doors' error line went with the doors
+    keys = sorted(set(_keys(_by_id(root, 'analog')) + _keys(_button(root))))
     assert len(keys) >= 30 and all(k in EN for k in keys)
     bad = {k: EN[k] for k in keys if FORBIDDEN.search(EN[k].replace('01.00.1400', ''))}     # a firmware, not a date
     assert not bad, bad
@@ -128,31 +130,26 @@ def test_the_panel_english_promises_no_time_and_no_working_build():
 
 # ---- the links: fixed, exact, strict -----------------------------------------------------------------------------
 
-def test_every_door_is_an_exact_github_link_of_the_analog_project_and_foreign_links_stay_refused(tmp_path):
+def test_the_old_doors_are_gone_from_the_api_and_their_links_stay_refused(tmp_path):
     opened = []
     api = community.CommunityApi(None, None, cache_dir=tmp_path, opener=lambda u: opened.append(u) or True)
     r = api.build_with_us('')
-    assert r['ok'] and tuple(r['analog']) == community.ANALOG_DOORS
+    assert r['ok'] and 'analog' not in r and 'analog_media' not in r
+    assert not hasattr(community, 'ANALOG_DOORS') and not hasattr(community, 'ANALOG_MEDIA')
     assert set(r['links']) == set(community.BUILD_DOORS)            # the Build it with us panel is unchanged
-    want = {'analog_repo': ANALOG, 'analog_contributing': ANALOG + '/blob/main/CONTRIBUTING.md',
-            'analog_roadmap': ANALOG + '/blob/main/docs/ROADMAP.md', 'analog_issues': ANALOG + '/issues',
-            'analog_join': ANALOG + '/issues/28'}
-    assert r['analog'] == want
-    for door, url in r['analog'].items():
-        p = urllib.parse.urlsplit(url)
-        assert p.scheme == 'https' and p.netloc == 'github.com' and not p.query, door
-        assert api.open(url) == js.ok(url=url), door              # GitHub: opened unchanged, no UTM
-    assert opened == list(want.values())
+    # the two doors that only the drawer had: no button opens them any more, so community.open refuses them
+    gone = (ANALOG + '/blob/main/CONTRIBUTING.md', ANALOG + '/blob/main/docs/ROADMAP.md')
     foreign = ('https://example.com/', ANALOG + '/issues/3', ANALOG + '/blob/main/README.md', ANALOG + '/',
                'http://github.com/AndriiShramko/shramko-analog-fpv-link', ANALOG.upper(),
                'https://github.com.evil.example/AndriiShramko/shramko-analog-fpv-link', ANALOG + '?x=1',
                'https://github.com/AndriiShramko/shramko-analog-fpv-link-evil', '', None, 42)
-    for url in foreign:
+    for url in gone + foreign:
         assert api.open(url)['ok'] is False, url
-    assert opened == list(want.values())                            # nothing foreign reached the browser
-    # after the board was shown (feed rebuilds the allowed set) the doors still open and a foreign link does not
-    api._show(None, 'snapshot')
-    assert api.open(want['analog_join'])['ok'] is True and api.open(ANALOG + '/pulls')['ok'] is False
+    assert opened == []                                             # nothing of them reached the browser
+    api._show(None, 'snapshot')                                     # the board rebuilds the allowed set
+    for url in gone + (ANALOG + '/pulls',):
+        assert api.open(url)['ok'] is False, url
+    assert opened == []
 
 
 # ---- in the real window: headless Edge -----------------------------------------------------------------------------
@@ -174,9 +171,8 @@ def _serve_shell(tmp_path, preamble):
 
 def edge(tmp_path, shot=None, png=None, size=(1280, 800)):
     """Run the real shell.html in headless Edge with the fake API: the harness JSON, or a PNG when `png` is given."""
-    doors = community.CommunityApi(None, None).build_with_us('')
-    preamble = 'window.ANALOG = %s; window.DISCORD = %s; window.SHOT = %s;' % (
-        json.dumps(doors['analog']), json.dumps(doors['discord']), json.dumps(shot))
+    bwu = community.CommunityApi(None, None).build_with_us('')
+    preamble = 'window.DISCORD = %s; window.SHOT = %s;' % (json.dumps(bwu['discord']), json.dumps(shot))
     srv, url = _serve_shell(tmp_path, preamble)
     args = [EDGE, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--user-data-dir=' + str(tmp_path / 'edge'),
             '--window-size=%d,%d' % size, '--virtual-time-budget=9000']
@@ -192,7 +188,7 @@ def edge(tmp_path, shot=None, png=None, size=(1280, 800)):
     return json.loads(m.group(1).replace('&quot;', '"').replace('&amp;', '&'))
 
 
-def test_in_the_window_the_button_shows_everywhere_and_the_drawer_opens_closes_and_opens_doors(tmp_path):
+def test_in_the_window_the_button_shows_everywhere_and_the_drawer_opens_closes_and_has_one_link_out(tmp_path):
     if not os.path.exists(EDGE):
         pytest.skip('Edge not on this PC')
     out = edge(tmp_path)
@@ -213,6 +209,10 @@ def test_in_the_window_the_button_shows_everywhere_and_the_drawer_opens_closes_a
     assert out['tabWraps'] and out['shiftTabWraps'], out
     assert out['escCloses'] and out['focusBack'], out
     assert out['open2'] and out['closeCloses'] and out['open3'] and out['backdropCloses'], out
-    links = community.CommunityApi(None, None).build_with_us('')['analog']
-    assert out['doors'] == [{'door': d, 'url': links[d]} for d in community.ANALOG_DOORS], out['doors']
-    assert out['msg'] == '' and out['windowStayed'] is True, out
+    # 1.7.1: no door or media button; the panel answered open(); More on GitHub asks api.analog.more() with no
+    # address, once, and nothing goes through community.open
+    assert out['doorCount'] == 0 and out['mediaCount'] == 0, out
+    # 171-multi-panel: open() gets the row chosen on the Goggles screen (none chosen in the fake: null)
+    assert out['analogCalls'][0] == ['open', None] and out['analogCalls'].count(['more']) == 1, out['analogCalls']
+    assert out['moreShown'] and out['opened'] == [], out
+    assert out['msg'] == '' and out['helpMsg'] == '' and out['windowStayed'] is True, out

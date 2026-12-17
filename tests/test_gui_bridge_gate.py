@@ -43,7 +43,7 @@ def test_n3_is_not_pointed_at_the_bridge():
     assert (code, device_profiles.dispatch(code, verdict, experimental=True)) == ('zv300', 'refused')
     text = sl.not_goggles3_text('GogglesN3-FAKE01', code)
     assert text.startswith('DJI Goggles N3 found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.')
-    assert device_profiles.BRIDGE_FLAG not in text and 'Integra' not in text
+    assert device_profiles.BRIDGE_FLAG not in text and 'Integra' not in text and 'Virtual Flight' not in text
 
 
 def test_run_without_the_flag_on_an_integra_refuses_with_the_new_text_and_sends_nothing(rig):  # noqa: F811

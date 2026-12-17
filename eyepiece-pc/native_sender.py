@@ -33,9 +33,36 @@ GOGGLES3_CHROMA_SHIFT = (2.25, 0.5)
 CHROMA_SHIFTS = {'goggles3': GOGGLES3_CHROMA_SHIFT}
 CHROMA_SHIFT_ENV = 'SHRAMKO_NATIVE_CHROMA_SHIFT'
 CHROMA_SHIFT_MAX = 8.0                # the helper refuses more
+# Goggles 3 show every strong red and every strong blue as the same colour: their display cuts Cr and Cb above about
+# 0.31 (#199, firmware 01.00.1400; red from about 70 % of pure red, blue from about 75 %). --red-knee K,C presses Cr
+# above K into K..C, --blue-knee K,C does the same for Cb, so that strong colours keep their steps under that cut, for
+# some of their saturation (pure red goes out as about (171, 25, 0), pure blue as about (0, 10, 156)). K 0.15 is just
+# above skin (Cr 0.13), which stays as it is; from there the knee keeps 0.4 of each step, so every step of the
+# colour scale stays about 10 code values or more. Read blind on one pair: off until a second pair shows the same.
+# Testers' switches: 'on' for the model's numbers, or 'K,C'.
+GOGGLES3_RED_KNEE = (0.15, 0.29)
+RED_KNEES = {'goggles3': GOGGLES3_RED_KNEE}
+RED_KNEE_ENV = 'SHRAMKO_NATIVE_RED_KNEE'
+GOGGLES3_BLUE_KNEE = (0.15, 0.29)
+BLUE_KNEES = {'goggles3': GOGGLES3_BLUE_KNEE}
+BLUE_KNEE_ENV = 'SHRAMKO_NATIVE_BLUE_KNEE'
 PROBE_TIMEOUT_S = 15
 PACING_MAX = 30                       # --pacing: access units in flight asked of the bridge (0 = off)
 REF_EVERY_MAX = 16                    # --ref-every: the helper accepts 1..16 (sgl-capture-win.cpp); 0 = auto
+# Key pictures, tuned in live runs on DJI Goggles 3 (2026-12-06; #195):
+# - No key picture every second: each one was a twitch in the goggles on a still screen. The helper makes one when
+#   the sender asks (its own late drop and the end of a pause, EP_NEEDKEY, a rise of the receiver's `dropped`
+#   counter, the stock receiver's log line "waiting for next keyframe", or KEY_SILENCE_S without a shown picture
+#   while pictures go out), at most one request in KEY_REQUEST_GAP_S, and one by time every NATIVE_KEY_SAFETY_MS.
+#   --keyframe-seconds / --keyframe-interval do not apply to the native path.
+# - The bytes a key picture may take (the helper's --key-bytes, NVENC with a one-picture VBV, where the ultra-low-
+#   latency tuning gives a key picture the bytes of one ordinary picture): 450 KB at 50 fps (key pictures of
+#   410-560 KB went over the USB link with no late picture), in proportion to the frame period at another rate,
+#   and never over the 1 MiB rule of the encoder buffers (eyepiece_pc.vbv_cap_bytes).
+KEY_PICTURE_BYTES_AT_50 = 450_000
+NATIVE_KEY_SAFETY_MS = 60_000
+KEY_REQUEST_GAP_S = 1.0
+KEY_SILENCE_S = 0.3
 _DDA_DEVICE = re.compile(r'd3d11va=dda:(\d+)')
 
 
@@ -73,6 +100,18 @@ def display_target(display):
     return adapter, int(display or 0)
 
 
+def fresh_fps(fps, mode):
+    """The picture rate the sender's freshness limit (FreshQueue: older than 2 periods is late) counts with for a
+    helper of this stream rate on this screen. `mode` = eyepiece_pc.display_mode() of the captured screen or None.
+
+    The helper makes at most one picture per refresh of the screen (sgl-capture-win.cpp, the screen's refresh
+    rate), so on a 60 Hz screen its pictures are 16.7 ms apart in a 100 fps stream too: counted with 10 ms
+    periods, a picture behind a large key picture was late (live on Goggles 3: 11 late pictures in 100 s at
+    59 pictures a second, 0 with the screen's rate). A rate that is not known, or not below `fps`, changes nothing."""
+    hz = int(mode[2]) if mode and len(mode) > 2 and mode[2] else 0
+    return hz if 20 <= hz < fps else fps
+
+
 def chroma_shift(goggles, env=None):
     """The helper's --chroma-shift value ('X,Y') for a session with these goggles ('goggles3'), or '' for none.
 
@@ -94,17 +133,89 @@ def chroma_shift(goggles, env=None):
     return '' if x == 0 and y == 0 else '%g,%g' % (x, y)
 
 
+def key_picture_bytes(fps, cap):
+    """The most bytes a key picture may take at this frame rate (--key-bytes), at most `cap` (the 1 MiB rule of the
+    encoder buffers: below 21 fps the period alone would ask for more than the helper takes)."""
+    return min(int(KEY_PICTURE_BYTES_AT_50 * 50.0 / max(int(fps), 1)), int(cap))
+
+
+class KeyRequests:
+    """Asks the native helper for a key picture, at most once in KEY_REQUEST_GAP_S.
+
+    `control()` gives the running helper's NativeControl or None. Called from the reader thread (the goggles'
+    messages) and the sender thread (silence), so the gap is kept under a lock. One request a second: at the start
+    the receiver says "waiting for next keyframe" several times in a row, and four large key pictures one after
+    another made the pictures behind them late (live run: 9 key pictures and 12 late pictures in the first 28 s;
+    4 and 2 with the gap)."""
+
+    def __init__(self, control, stats, clock=time.monotonic):
+        self.control, self.stats, self.clock = control, stats, clock
+        self.last = None
+        self.lock = threading.Lock()
+
+    def __call__(self):
+        control = self.control()
+        if control is None:
+            return False
+        with self.lock:
+            now = self.clock()
+            if self.last is not None and now - self.last < KEY_REQUEST_GAP_S:
+                return False
+            self.last = now
+            self.stats['key_requests'] = self.stats.get('key_requests', 0) + 1
+        control.idr()
+        return True
+
+    def after_send(self):
+        """A picture went out: ask for a key picture when the goggles have shown none for KEY_SILENCE_S (the reader
+        notes each EP_FRAME as stats['frame_t'], on this clock). Before their first one: nothing to judge."""
+        shown = self.stats.get('frame_t')
+        if shown is not None and self.clock() - shown > KEY_SILENCE_S:
+            return self()
+        return False
+
+
+def red_knee(goggles, env=None):
+    """The helper's --red-knee value ('K,C') for a session with these goggles ('goggles3'), or '' for none.
+
+    Off by default for every model. $SHRAMKO_NATIVE_RED_KNEE: unset, 'off', 'no' or '0' = none; 'on' = the model's
+    entry in RED_KNEES (none for a model without one); 'K,C' with 0 < K < C <= 0.5 = those numbers. Anything else
+    is not passed on, so a typing mistake cannot stop a session."""
+    return _knee(RED_KNEE_ENV, RED_KNEES, goggles, env)
+
+
+def blue_knee(goggles, env=None):
+    """The helper's --blue-knee value ('K,C'), or '' for none: red_knee() for Cb, with $SHRAMKO_NATIVE_BLUE_KNEE and
+    BLUE_KNEES."""
+    return _knee(BLUE_KNEE_ENV, BLUE_KNEES, goggles, env)
+
+
+def _knee(name, table, goggles, env):
+    value = ((os.environ if env is None else env).get(name) or '').strip().lower()
+    if value in ('on', 'yes', '1'):
+        return '%g,%g' % table[goggles] if goggles in table else ''
+    try:
+        k, c = (float(v) for v in value.split(','))
+    except ValueError:
+        return ''
+    return '%g,%g' % (k, c) if 0 < k < c <= 0.5 else ''
+
+
 def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920, height=1080,
                    vbv_frames=2, ref_every=1, control=False, pan_ppd=0.0, margin=None,
                    pan_invert_yaw=False, pan_invert_pitch=False, pan_shear_ms=0.0, encoder='auto',
-                   probe=False, label='', stats_ms=0, chroma_shift=''):
+                   probe=False, label='', stats_ms=0, chroma_shift='', key_bytes=0, key_ms=0, red_knee='',
+                   blue_knee=''):
     """argv of the helper. mbit: Mbit/s; keyframe_s: seconds between IDRs (0 = only on request).
 
     margin: (w, h) of a picture larger than the panel for the goggles' window steering (bridge -X),
     only with pan_ppd. ref_every N: one reference picture in N (the helper allows 2 at most when the
     stream's pic_order_cnt_type is 2, as NVENC's is). stats_ms: a STAT line on the helper's stderr
     this often (HelperLines reads them); 0 = none. chroma_shift: 'X,Y' for the helper's --chroma-shift
-    (see chroma_shift()); '' = the plain 4:2:0 position."""
+    (see chroma_shift()); '' = the plain 4:2:0 position. key_ms: a key picture by time (--key-ms; with keyframe_s 0
+    the others come on request); key_bytes: the key picture budget (--key-bytes, NVENC with vbv_frames 1).
+    red_knee: 'K,C' for the helper's --red-knee (see red_knee()); '' = none. blue_knee: the same for --blue-knee
+    (see blue_knee())."""
     adapter, output = display_target(display)
     cmd = [helper, '--adapter', str(adapter), '--output', str(output), '--fps', str(int(fps)),
            '--bitrate', str(int(round(float(mbit) * 1e6))), '--keyint', str(max(0, int(round(keyframe_s * fps)))),
@@ -112,6 +223,14 @@ def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920,
            '--ref-every', str(int(ref_every)), '--encoder', encoder]
     if chroma_shift:
         cmd += ['--chroma-shift', chroma_shift]
+    if key_ms:
+        cmd += ['--key-ms', str(int(key_ms))]
+    if key_bytes:
+        cmd += ['--key-bytes', str(int(key_bytes))]
+    if red_knee:
+        cmd += ['--red-knee', red_knee]
+    if blue_knee:
+        cmd += ['--blue-knee', blue_knee]
     if frames:
         cmd += ['--frames', str(int(frames))]
     if probe:
@@ -391,6 +510,42 @@ class HelperLines:
                 'repeats %.1f fps | skipped for credit %d | busy %.0f %%'
                 % (s, cur.get('out', 0) / s, cur.get('screen', 0) / s, cur.get('repeats', 0) / s,
                    cur.get('skipped', 0), 100.0 * min(cur.get('busy', 0) / cur['t'], 1.0)))
+
+
+NO_SCREEN_NOTE_S = 10.0               # no new desktop frame this long: one line in the session log
+NO_SCREEN_NOTE_GAP_S = 600.0          # at most one such line in this time
+
+
+class ScreenWatch:
+    """One line in the session log when the helper gets no new desktop frame for NO_SCREEN_NOTE_S.
+
+    Desktop Duplication gives a frame only when Windows presents one: never while the display is off or asleep
+    (the helper then repeats its last picture 10 times a second, `screen 0` in its STAT lines; keeping the
+    display awake does not wake one that is off), and not while nothing on the screen changes. The sender
+    cannot tell the two apart, so the line names both. One line for a quiet stretch, at most one in
+    NO_SCREEN_NOTE_GAP_S, so a still desktop does not fill the log."""
+
+    def __init__(self):
+        self.quiet_s = 0.0                # seconds without a new desktop frame, from the STAT windows
+        self.said = False                 # a line for this quiet stretch
+        self.said_at = None               # the session clock of the last line
+
+    def window(self, w, now):
+        """w: HelperLines.window(), None when no STAT line came (nothing is judged). The line for the log, or None."""
+        if not w:
+            return None
+        if w.get('screen_fps', 0) > 0:
+            self.quiet_s, self.said = 0.0, False
+            return None
+        self.quiet_s += w.get('seconds', 0.0)
+        if self.said or self.quiet_s < NO_SCREEN_NOTE_S:
+            return None
+        if self.said_at is not None and now - self.said_at < NO_SCREEN_NOTE_GAP_S:
+            return None
+        self.said, self.said_at = True, now
+        return ('native capture: no new desktop frame for %.0f s. Either nothing on this screen changed, or its '
+                'display is off or asleep: Windows then presents nothing, and the goggles keep the last picture.'
+                % self.quiet_s)
 
 
 def quit_helper(proc, control, lines, timeout=None):

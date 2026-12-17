@@ -45,7 +45,8 @@ EVENTS = {
     'goggles_log': "{'line': str}  (on_goggles_log)",
     'health':      "{'temp_c': float|None, 'battery_pct': int|None, 'state': 'ok'|'warn'|'stop'|'unknown', 'why': str}",
     'report_offer': "{'trigger': 'error'|'trouble'|'unclean', 'text': str}  (where the console prints OFFER_*)",
-    'session_end': "{'kind': str, 'reason': str, 'clean': bool, 'text': str}",
+    'session_end': "{'kind': str, 'reason': str, 'clean': bool, 'text': str, 'code': str (only when set: C1 consent "
+                   "refusal, 'analog_pause' = ask P1, Continue = home.pause_analog(True) restarts that start)}",
     # u164-q Q2 (lead 33): once per 360 session when its page keeps drawing slowly (gui/stream.Events.slow_draw_line)
     'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh'|'nvenc_driver'|'mode_change'|'game_load'|'processor'|"
                    "'encoder_stall'|'nvenc_old_card', 'n': int, 'gpu': str|None, 'text': str}  (English text; "
@@ -63,7 +64,7 @@ EVENTS = {
                    "its start passed ('' = Auto); chain = the picture stays on the screen's GPU or is copied",
 }
 
-SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report')
+SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report', 'n3_stream')
 STOP_REASONS = ('button', 'window', 'exception', 'signal', 'exit', 'ended')
 WEB360_TARGETS = ('deovr', 'youtube')          # or an http(s) address, as `--web360=<address>`
 REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/feedback.TRIGGERS
@@ -130,6 +131,22 @@ class HomeApi:
 
     def stats(self):
         """ok(stats={...}) — the last 'stats' event payload ({} before the first)."""
+        raise NotImplementedError
+
+    def close_assistant(self, end_background):
+        """The person's yes in the window's DJI Assistant 2 question (asked when a start answers 'assistant_open').
+        False: only press its close button; True (a second yes): also end a program of it that has no window.
+        ok(closed=True) | fail('assistant_background' | 'assistant_not_ended' | 'assistant_window' | 'busy', text)."""
+        raise NotImplementedError
+
+    def pause_analog(self, consent):
+        """172-keep-screen: the person's answer in the window's P1 question (asked when a start answers 'analog_pause':
+        Analog FPV (Keep) on the goggles; the text is orchestrator/tg_coexist.py TEXTS['P1']). True (Continue): the
+        next start of a PC screen session carries the yes, for that one start (gui/stream.py Session.allow_pause; the
+        launcher's coexist path pauses Analog FPV until the next power-off). Anything else (Cancel): no yes is kept.
+        ok(armed=bool). 172 item 1: asked also on a session_end with code 'analog_pause' (goggles with Analog FPV
+        Permanent this PC's panel never saw: the session ended at P1); then True starts that same session again (same
+        kind and options) and answers run_session's result plus armed=True, restarted=True; Cancel forgets it."""
         raise NotImplementedError
 
     def environment(self):
@@ -226,6 +243,12 @@ class GogglesApi:
         Session.run_session('n3_report', ['--experimental-n3-report'])."""
         raise NotImplementedError
 
+    def n3_stream(self, risk_ack):
+        """Experimental N3 picture. fail('risk_not_accepted') unless risk_ack is True; else
+        Session.run_session('n3_stream', ['--experimental-n3-stream']). The launcher refuses unless the one DJI
+        device on USB is an N3 by name; Stop brings the DJI screen back (n3_video's finally, n3_restore_stock)."""
+        raise NotImplementedError
+
 
 class ReportApi:
     """Lane C (gui/report.py). A second front end to the console R/S keys over orchestrator/feedback.py."""
@@ -304,11 +327,8 @@ class CommunityApi:
     def build_with_us(self, problem):
         """u161-ux S2 item 9: the Build it with us panel. ok(links={contributing, good_first, roadmap, start_here,
         ideas: url} (fixed GitHub links, opened through open()), prompt=str (the repository, AGENTS.md, the program
-        version and `problem` without e-mail, paths, links or serials), version=str, analog={analog_repo,
-        analog_contributing, analog_roadmap, analog_issues, analog_join: url} (u166-analog: the doors of the Analog
-        FPV panel, fixed GitHub links of the sibling project, opened through open()), recv={recv_plan, recv_prompt,
-        recv_issue: url} (u167-recv-tab: the doors of the Goggles to PC / phone tab), analog_media={analog_video,
-        analog_page: url} (1.6.8: the video and the project page of the Analog FPV panel), building={vista_repo,
+        version and `problem` without e-mail, paths, links or serials), version=str, recv={recv_plan, recv_prompt,
+        recv_issue: url} (u167-recv-tab: the doors of the Goggles to PC / phone tab), building={vista_repo,
         recv_issue, phone_page, n3_firmware: url} (1.6.8: the Being built now list of this panel; 1.6.9 adds
         phone_page, the page of the phone apps on our site). Opens and sends nothing."""
         raise NotImplementedError
@@ -332,11 +352,75 @@ class UpdateApi:
         raise NotImplementedError
 
 
+class AnalogApi:
+    """Lane 171-analog (gui/analog.py AnalogPage over AnalogApi): the Analog FPV panel's page methods only. Each
+    answers the panel snapshot {state, still_working, step, last_code, last, row, news, read} with ok, or
+    fail(code, ...) of a refusal; nothing here waits for a run (runs report through the `analog` event). The PC
+    screen's gate, the window-close wait and the panel's own facts are not page methods (gui/report.py rule)."""
+
+    def open(self, goggles=None):
+        """The USB list and the channel, no adb. `goggles`: the bus name of the row chosen on the Goggles screen."""
+        raise NotImplementedError
+
+    def check(self, goggles=None):
+        """Check my goggles (the chosen Goggles 3): service mode, identity, the package's read-only status."""
+        raise NotImplementedError
+
+    def start(self, version=None, consent=False):
+        """Try (Temporary) of the read firmware's main or an Other version."""
+        raise NotImplementedError
+
+    def install(self, consent=False):
+        """Keep (Permanent): install, then usb-off."""
+        raise NotImplementedError
+
+    def update(self, consent=False):
+        """Keep's Update: remove, the person's power cycle, install of the newer version."""
+        raise NotImplementedError
+
+    def cancel(self):
+        """Cancel a download or an Update's wait; never a run on the goggles."""
+        raise NotImplementedError
+
+    def stop(self):
+        """Stop analog (the Temporary)."""
+        raise NotImplementedError
+
+    def remove(self):
+        raise NotImplementedError
+
+    def boot(self, on, consent=False):
+        """Analog at power-on on (consent) or off."""
+        raise NotImplementedError
+
+    def usb_off(self):
+        raise NotImplementedError
+
+    def clean_up(self):
+        """Our own leftovers only."""
+        raise NotImplementedError
+
+    def retry_restore(self):
+        raise NotImplementedError
+
+    def more(self):
+        """More on GitHub: the shown version's notes or the analog repository; the page passes no address."""
+        raise NotImplementedError
+
+    def report_context(self):
+        """What "Send what I saw" attaches (versions, firmware, mode, states, run log tail); no adb."""
+        raise NotImplementedError
+
+    def snapshot(self):
+        raise NotImplementedError
+
+
 class Desktop:
     """The `js_api` object. Built by lane A's host with the lanes' handlers and lane A's Session. `sim` and
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
-    def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None):
+    def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None,
+                 analog=None):
         self.home = home
         self.goggles = goggles
         self.report = report
@@ -345,6 +429,14 @@ class Desktop:
         self.update = update if update is not None else UpdateApi()
         self._session = session
         self._version = version
+        if analog is not None:
+            # lane 171-analog: the window's Analog FPV panel (gui/analog.py AnalogApi). Active = the PC screen's Start
+            # asks it (stream._analog_gate), the exit waits for its run, and its slot asks this Session.busy first.
+            from gui import analog as analog_mod
+            inner = getattr(analog, '_api', analog)
+            analog_mod.set_active(inner, session_busy=session.busy)
+            # the page sees only the AnalogApi contract above (closing, pc_screen_gate, facts, status stay Python's)
+            self.analog = analog_mod.AnalogPage(inner)
 
     def api_version(self):
         return API_VERSION
@@ -360,7 +452,7 @@ class Desktop:
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'update': UpdateApi}
+              'update': UpdateApi, 'analog': AnalogApi}
 
 
 def public_methods(cls):

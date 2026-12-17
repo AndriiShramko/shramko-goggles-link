@@ -53,7 +53,7 @@ DJI-goggles hebben geen HDMI-ingang, dus normaal gesproken kun je er geen comput
 |---|---|---|
 | Windows 10/11, 64-bit | Ja | |
 | Grafische kaart | Elke | Geprobeerd in deze volgorde: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`) en daarna de processor (`libx264`, 60 fps). Op echte hardware getest: NVIDIA en alleen de processor; AMD en Intel nog niet op echte hardware geprobeerd |
-| DJI Assistant 2 | Nee | Werkt met het oude stuurprogramma (`libusb0_dji`), het nieuwe (`libusb0_device`, Assistant vanaf aug 2023) en zonder Assistant: dan wordt bij de eerste start het eigen WinUSB-stuurprogramma van Windows aan de goggles gekoppeld. Een geopend DJI Assistant 2 wordt automatisch gesloten, omdat het de verbinding met de goggles bezet houdt |
+| DJI Assistant 2 | Nee | Werkt met het oude stuurprogramma (`libusb0_dji`), het nieuwe (`libusb0_device`, Assistant vanaf aug 2023) en zonder Assistant: dan wordt bij de eerste start het eigen WinUSB-stuurprogramma van Windows aan de goggles gekoppeld. Sluit het voordat je start: het houdt de verbinding met de goggles bezet. In de versie na 1.7.0 raakt het programma de goggles niet aan zolang het open is: het vraagt eerst voordat het Assistant sluit en sluit een open Assistant-venster nooit geforceerd. **Versies tot en met 1.7.0 sluiten het geforceerd: start ze nooit terwijl Assistant de firmware van de goggles bijwerkt** |
 | **DJI Goggles 3** | **Bevestigd** | De enige goggles waarvan de werking momenteel op echte hardware is getest |
 | DJI Goggles Integra | Ondersteund (1.6.1) | alleen beeld, geen headtracking; open eerst *More > DJI Virtual Flight* in de goggles |
 | DJI Goggles 2 | Experimenteel | dezelfde route, niet door ons gecontroleerd |

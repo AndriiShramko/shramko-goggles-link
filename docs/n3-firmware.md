@@ -1,8 +1,9 @@
 # DJI Goggles N3: which firmware, how to update or roll back
 
 **The N3 is not supported in the released version of Shramko Goggles Link yet.** The N3 work is experimental:
-the community is testing it. There are no dates. This version of the program does not show a picture on the N3,
-on any firmware.
+the community is testing it. There are no dates. The window has an experimental N3 picture card on the Goggles
+screen: it starts only after you accept its warning, community testers got a picture on some N3 firmware, and we
+have not checked it on an N3 ourselves.
 
 This page is about the **DJI Goggles N3** (the model reports itself as `zv300`). It is not about the regular
 DJI Goggles 3, which is a different model.

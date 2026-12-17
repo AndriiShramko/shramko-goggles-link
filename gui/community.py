@@ -56,11 +56,9 @@ LINKS = {                             # fixed links of the Join block and the au
     'roadmap': REPO + '/discussions/18',
     'start_here': REPO + '/discussions/55',
     'ideas': REPO + '/discussions/categories/ideas',
-    # u166-analog (owner 08.12): the doors of the Analog FPV panel, the sibling project (checked 08.12: public, AGPL,
-    # default branch main, docs/ROADMAP.md and CONTRIBUTING.md present, issue #28 "Start here: pick a task" open; 10.12)
+    # u166-analog (owner 08.12): the sibling project's pages. 1.7.1 (lane 171-analog): the Windows Analog FPV panel has
+    # no doors any more (its one link out is gui/analog.py more()); these three stay for the Mac app's ProjectLink.swift
     'analog_repo': ANALOG_REPO,
-    'analog_contributing': ANALOG_REPO + '/blob/main/CONTRIBUTING.md',
-    'analog_roadmap': ANALOG_REPO + '/blob/main/docs/ROADMAP.md',
     'analog_issues': ANALOG_REPO + '/issues',
     'analog_join': ANALOG_REPO + '/issues/28',
     # u167-recv-tab (owner 08.12): the doors of the Goggles to PC / phone tab (research): the plan and the prompt on main,
@@ -68,11 +66,6 @@ LINKS = {                             # fixed links of the Join block and the au
     'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
     'recv_prompt': REPO + '/blob/main/docs/goggles-to-device/AGENT_PROMPT.md',
     'recv_issue': REPO + '/issues/229',
-    # 1.6.8 (owner 11.12): the video and the project page in the Analog FPV drawer. The page is our own site, so
-    # open() tags it through gui/links.py like every link of this tab (its utm_* parts are replaced there).
-    'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
-    'analog_page': ('https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/'
-                    '?utm_source=app&utm_medium=program&utm_campaign=analog-reel#analog'),
     # 1.6.8 (owner 11.12): the Being built now list of the Build it with us panel. vista_repo: the community project
     # of EklavyaSehrawat (checked 11.12: public, AGPL-3.0, default branch main, commits by EklavyaSehrawat; the repo
     # sits under the account EklavyaSehraway). n3_firmware: the N3 firmware page (lane 168-n3 writes it).
@@ -84,8 +77,6 @@ LINKS = {                             # fixed links of the Join block and the au
     'phone_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/',
 }
 BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
-ANALOG_DOORS = ('analog_repo', 'analog_contributing', 'analog_roadmap', 'analog_issues', 'analog_join')
-ANALOG_MEDIA = ('analog_video', 'analog_page')        # the drawer's video and project page (buttons data-media)
 RECV_DOORS = ('recv_plan', 'recv_prompt', 'recv_issue')
 BUILDING_DOORS = ('vista_repo', 'recv_issue', 'phone_page', 'n3_firmware')   # the Being built now list (data-built)
 PROMPT = ("Help me improve the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. First read "
@@ -666,10 +657,9 @@ class CommunityApi(js.CommunityApi):
                      everyone=everyone, join=join, links=dict(LINKS))
 
     def build_with_us(self, problem):
-        # u166-analog: `analog` = the doors of the Analog FPV panel (fixed GitHub links, opened through open());
-        # 1.6.8: `analog_media` = its video and project page, `building` = the Being built now list (also open())
-        return js.ok(links={k: LINKS[k] for k in BUILD_DOORS}, analog={k: LINKS[k] for k in ANALOG_DOORS},
-                     analog_media={k: LINKS[k] for k in ANALOG_MEDIA}, building={k: LINKS[k] for k in BUILDING_DOORS},
+        # 1.6.8: `building` = the Being built now list (opened through open()); 1.7.1: the Analog FPV panel's doors
+        # (`analog`, `analog_media`) are gone (spec A5)
+        return js.ok(links={k: LINKS[k] for k in BUILD_DOORS}, building={k: LINKS[k] for k in BUILDING_DOORS},
                      recv={k: LINKS[k] for k in RECV_DOORS}, discord=LINKS['discord'],
                      prompt=build_prompt(utm.program_version(), problem), version=utm.program_version())
 

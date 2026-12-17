@@ -237,6 +237,10 @@ def launcher(monkeypatch):
     monkeypatch.setattr(sl, 'environment_report', lambda: '')
     monkeypatch.setattr(sl, 'quick_edit_off', lambda *a: None)
     monkeypatch.setattr(sl.os, 'name', 'nt')
+    monkeypatch.setattr(sl, 'take_analog_lock', lambda: None)  # lock L (rule L, 171) is pinned in test_tg_coexist_final_fix.py; here it would build a WindowsPath on Linux
+    # the analog gate (review 7f) is pinned in test_stream_gate_order.py and test_analog_keep_per_goggles.py; here it
+    # would read the real analog folder (%LOCALAPPDATA%, else the home folder), on Linux through os.name 'nt'
+    monkeypatch.setattr(sl, 'analog_gate', lambda bus=None: None)
     import deploy_goggles3 as deploy
 
     def no_further(*a, **k):

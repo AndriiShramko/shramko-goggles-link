@@ -10,7 +10,9 @@ goggles-bridge code.
 - the one PnP device must be the launcher's pick: another bus name or port refuses;
 - no device at all is no attempt (retried by the engine, not counted);
 - run_bridge (engine and --bridge-probe) ends with the refusal and writes nothing;
-- no string descriptor read (get_string) and no 'strict' left on the bridge path (grep).
+- no string descriptor read of its own (get_string) and no 'strict' left on the bridge path (grep). Since lane
+  171-multi-bridge the only string requests are goggles_usb._node_bus_name's, and only with several DJI devices on USB
+  and one chosen (tests/test_bridge_chosen_device.py proves one device gets none).
 """
 import inspect
 import sys
@@ -285,7 +287,7 @@ def test_launcher_hands_the_pnp_list_to_the_bridge(monkeypatch):
     assert runs[0]['pnp'] is m.dji_devices and 'strict' not in runs[0] and pnp_calls == []
 
 
-# ---- grep: no string descriptor read, no strict selection left -------------------------------------------------
+# ---- grep: no string descriptor read of its own, no strict selection left ---------------------------------------
 
 def test_no_string_descriptor_read_and_no_strict_on_the_bridge_path():
     import shramko_goggles_link as sl

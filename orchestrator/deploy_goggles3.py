@@ -30,6 +30,8 @@ for _p in (str(HERE), str(REPO / 'eyepiece-pc')):
         sys.path.insert(0, _p)
 from _paths import resource_path, bundled_exe  # noqa: E402
 import notices
+import tg_coexist
+from tg_coexist import TgRefused  # noqa: F401 - the launcher catches deploy.TgRefused
 
 DIST = Path(resource_path('goggles-mods/dist'))
 # The DJI Goggles N3 live-video bridge is built and bundled separately (goggles-mods/build.sh N3=1):
@@ -59,6 +61,20 @@ SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'rece
            'unrestorable': False, 'buttons': False,   # buttons: this session's bridge runs with -b
            'wd_cgroup': None,   # 'outside'/'inside'/'unknown': the watchdog's cpuacct group, last read (D7)
            'wd_cgroup_warned': False}   # an 'inside' was seen and warned in this process: no wait, no warning again
+RUN_FLAGS = {'unrestorable': False, 'tg_installed': None, 'selinux_owner': None, 'tg_paused': False,
+             'radio_not_back': False, 'owner_log': None, 'tg_refused': False, 'charger_boot': None}
+# 171 coexist rule E (C1c): SESSION['selinux_kept'] (per process, like 'selinux_wrote') is True when this process's own
+# permissive write was made while tinkerglass read installed: it is never undone, by this run or a later one (_rule_e).
+
+
+def new_run():
+    """171 coexist: the start of one run (sgl main; the GUI calls it many times in one process). The flags that one
+    run derives again go back to their start values, rule R asks again. 'selinux_wrote'/'selinux_addr'/'blocked' stay:
+    they carry an owed or failed SELinux restore across runs on purpose (see 'blocked' above)."""
+    SESSION.update(RUN_FLAGS)
+    tg_coexist.new_run()
+
+
 EP_PORT = 42420
 
 
@@ -708,7 +724,9 @@ def _adopt_permissive(adb, log, firmware=None):
         addr, word, rep = None, None, {'error': str(e)}
     if addr is not None and word == SELINUX_PERMISSIVE:
         SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
-        log(f'      SELinux was already permissive (an earlier run did not finish); state at {_hex(addr)} '
+        SESSION['selinux_kept'] = False         # no tinkerglass (rule E never adopts): today's restore
+        # 171 coexist: the cause is not known (the analog Temporary leaves it permissive too), never "an earlier run"
+        log(f'      SELinux was already permissive (cause not known); state at {_hex(addr)} '
             'is set back to enforcing when this run ends')
         return True
     SESSION['unrestorable'] = True
@@ -720,7 +738,18 @@ def _adopt_permissive(adb, log, firmware=None):
 _ON_OWED = []       # deploy puts write_restore here while it runs (the watchdog gets the restore at once)
 
 
+def _rule_e():
+    """171 coexist rule E: True while this run reads tinkerglass installed (or doubt, SESSION['tg_installed']), or
+    while this process owes a permissive write it made under rule E (SESSION['selinux_kept']; 'tg_installed' goes back
+    to None at every new_run, a later run in the same window must still never undo it). Then nothing of ours writes
+    enforcing: no restore file, _owed() does nothing, restore_enforcing and _closed_watchdog_stop neither write nor
+    wait (A4: enforcing mid-session can make tgd forget ANALOG)."""
+    return bool(SESSION.get('tg_installed')) or bool(SESSION.get('selinux_kept') and SESSION.get('selinux_wrote'))
+
+
 def _owed():
+    if _rule_e():           # rule E: nothing is owed, the watchdog gets no restore file
+        return
     for hook in list(_ON_OWED):
         hook()
 
@@ -734,6 +763,10 @@ DONE_WD_COPIED = 'the watchdog file was copied to /data/local/tmp'
 DONE_WD_STARTED = "this session's watchdog was started"
 DONE_VENDOR_RW = '/vendor was remounted read-write'
 DONE_TMP_MODE = 'the mode of /data/local/tmp was changed'
+# 171 coexist C2b (Unwind): this run sent `tgd stop` (rule S). Mirrored from SESSION['tg_paused'] (handover's on_pause);
+# kept across the rounds of one run. Nothing of ours undoes it: Analog FPV comes back at the next power-on (E1).
+DONE_TG_PAUSED = 'Analog FPV (tinkerglass) was paused by this run'
+TG_PAUSED_TAIL = 'it stays paused until the goggles are switched off and on'
 _STEP_DONE = []     # what this deploy round began on the goggles (each entry added BEFORE its adb call)
 
 
@@ -742,16 +775,29 @@ def _done(what):
         _STEP_DONE.append(what)
 
 
+def _tg_on_pause(flag):
+    """tg_coexist.handover's on_pause: DONE_TG_PAUSED in this round's step list exactly while SESSION['tg_paused']."""
+    if flag:
+        _done(DONE_TG_PAUSED)
+    elif DONE_TG_PAUSED in _STEP_DONE:
+        _STEP_DONE.remove(DONE_TG_PAUSED)
+
+
 def stopped_before_selinux_line(first):
-    """The unwind's line for a Ctrl+C / window stop before this session's SELinux write (selinux_wrote False)."""
-    if first and not _STEP_DONE and not SESSION.get('unrestorable'):
+    """The unwind's line for a Ctrl+C / window stop before this session's SELinux write (selinux_wrote False).
+    After DONE_TG_PAUSED (C2b) it never says "nothing was changed": the pause lasts until the goggles are switched off."""
+    paused = DONE_TG_PAUSED in _STEP_DONE or bool(SESSION.get('tg_paused'))
+    steps = [s for s in _STEP_DONE if s != DONE_TG_PAUSED]
+    if first and not steps and not paused and not SESSION.get('unrestorable'):
         return f'{STOPPED_BEFORE_SELINUX}: {NOTHING_CHANGED_TAIL}'
     parts = [STOPPED_BEFORE_SELINUX]
     if SESSION.get('unrestorable'):
         parts.append('SELinux was permissive already when this run began (an earlier run did not finish)')
-    if _STEP_DONE:
-        parts.append('already done: ' + ', '.join(_STEP_DONE) + '; the stop (the watchdog\'s or this PC\'s) undoes '
+    if steps:
+        parts.append('already done: ' + ', '.join(steps) + '; the stop (the watchdog\'s or this PC\'s) undoes '
                      'it, or it resets when the goggles are powered off')
+    if paused:
+        parts.append(f'{DONE_TG_PAUSED}: {TG_PAUSED_TAIL}')
     return '; '.join(parts)
 
 
@@ -779,14 +825,26 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     and a wrong read-back byte go on exactly as before.
     """
     _LAST.update(sel=None, devmem=None, silent=False, copy=None)
+    owner_tg = SESSION.get('selinux_owner') == 'tinkerglass'
     if _selinux_is_permissive(adb):
-        # Left so by an earlier run that never reached its stop (killed, cable pulled). The stock
-        # state is enforcing, so this session takes over the restore (D3), but only at an address
-        # that passes the same checks as a write; otherwise the end of the run prints RECOVERY.
+        if owner_tg:
+            # 171 coexist, owner tinkerglass: its boot start (or this program's pause earlier in this power-on) made
+            # it permissive; no address search, no devmem, no restore file, nothing owed
+            log('      ' + (SESSION.get('owner_log') or tg_coexist.TEXTS['LOG_BOOT']))
+            return True
+        # Left so by an earlier run that never reached its stop (killed, cable pulled), or the cause is not
+        # known. The stock state is enforcing, so this session takes over the restore (D3), but only at an
+        # address that passes the same checks as a write; otherwise the end of the run prints RECOVERY.
         if not SESSION['selinux_wrote'] and not SESSION['blocked']:
-            if _adopt_permissive(adb, log, firmware):
+            if _rule_e():       # rule E: never set back while tinkerglass is installed, so nothing to adopt
+                log('      SELinux was already permissive (cause not known); Analog FPV is installed, so this run '
+                    'writes nothing to it')
+            elif _adopt_permissive(adb, log, firmware):
                 _owed()
         return True
+    if owner_tg:        # owner tinkerglass read permissive, now enforcing: no search, no devmem, nothing written
+        log('      SELinux reads enforcing although tinkerglass owned it permissive; nothing written')
+        raise tg_coexist.refusal('B3', bool(SESSION.get('tg_paused')))
     if SESSION['blocked']:
         raise SelinuxWriteMismatch('an earlier SELinux write in this session did not read back; '
                                    'no further writes. Power the goggles off and on.')
@@ -822,6 +880,7 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
         # its read-back still finds the session active and the restore file in place. Early is harmless:
         # every restore (PC and watchdog) reads the 4 bytes first and writes only on the permissive value.
         SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
+        SESSION['selinux_kept'] = bool(SESSION.get('tg_installed'))     # rule E: this write is never undone
         _owed()
         adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x00')
         back = _devmem_read(adb, addr + 1, 8)
@@ -1172,10 +1231,165 @@ def loader_evidence(adb, log, out=None):
     return out
 
 
-def deploy(adb, log=print, warn=None, buttons=False):
+# 171 coexist (design docs/wip/train-plan/171-analog-coexist.md, stage C1): which decisions go on to the writes.
+# C1b: deploy calls coexist_gate right after vendor_gate, before any write. C1c: 'today_e' (no live session,
+# enforcing) goes on under rule E (our own permissive write is never undone, text E2). C1d: 'owner_tg' (our pause
+# earlier in this power-on) goes on now that the watchdog carries rule E and the `foreign` skip.
+COEXIST_GO = ('today', 'today_e', 'owner_tg')
+TG_NO_ANSWER = 'the goggles did not answer the read-only check for Analog FPV (tinkerglass)'
+# 171-analog D13 (14.12 (3)): /vendor/tinkerglass is gone but the analog may still run from this power-on. The same
+# text as gui/stream.py ANALOG_POWER_CYCLE_TEXT (en.json py.stream.analog_power_cycle), so the window shows it in the
+# user's language; pinned equal by tests/test_analog_coexist_1412c.py.
+ANALOG_IN_MEMORY_TEXT = ('Analog FPV may still run on the goggles until they are switched off. Switch the goggles '
+                         'off and on, then press Check my goggles and start again.')
+ANALOG_PANEL_STATE = ('ShramkoGogglesLink', 'analog', 'panel-state.json')     # gui/analog_runner.default_base()
+_PANEL_FACTS = ('analog_seen', 'keep', 'try_up', 'power_cycle_unknown', 'keep_goggles', 'power_cycle_goggles')
+
+
+def analog_in_memory(st, out):
+    """D13: True when the read-only TG_STATE answer shows an analog process still in memory, False when it shows
+    none, None when that part of the read failed. The markers are the ones the analog package's own `status` and
+    tg_coexist use for "still runs" (analog_cli.py power_fields: a running tgd session or tinkerglass USB now;
+    tg_coexist.parse_tg_state: live tgd, session.lock or service.lock held, analog_view, a UI that maps
+    /vendor/tinkerglass): any `pidof tgd` pid (also a tgd whose files are gone), a live session, a dji_glasses
+    mapping /vendor/tinkerglass (a deleted file stays in /proc/<pid>/maps), analog_view or its service lock, and init
+    still running a tinkerglass service. Failed: the answer was cut (no tg_check=done) or /proc/locks unreadable."""
+    if not st.get('complete') or re.search(r'^locks_rc=(?!0\s*$)', out or '', re.M):
+        return None
+    props = st.get('props') or {}
+    return bool(re.search(r'^tgd=\d', out or '', re.M) or st.get('live') or st.get('t5c')
+                or any(u.get('tg') for u in st.get('uis') or ())
+                or props.get('p_boot') in ('running', 'stopping', 'restarting')
+                or props.get('p_tg') in ('running', 'stopping', 'restarting'))
+
+
+def analog_seen():
+    """D13: True when the Analog FPV panel of this PC ever saw the analog on goggles: its panel-state.json
+    (%LOCALAPPDATA%, gui/analog_runner.default_base) holds `analog_seen` or any fact, or exists and cannot be read.
+    PC-wide: the adb serial cannot tell goggles apart (D2), so the deploy has no goggles key. No file: never seen."""
+    import json
+    root = os.environ.get('LOCALAPPDATA') or str(Path.home())
+    try:
+        d = json.loads(Path(root, *ANALOG_PANEL_STATE).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    return not isinstance(d, dict) or any(d.get(k) for k in _PANEL_FACTS)
+
+
+ANALOG_SEEN = analog_seen       # tests replace it
+
+
+# C1e: --uninstall touches no session, so every state whose SELinux owner is tinkerglass (decide's rule 3 owner_tg, and
+# rule 4's live boot session under Permissive: C, B1, B1_on, B1_o4, B2) is the PC-alone removal (_uninstall_owner_tg)
+UNINSTALL_OWNER_TG = ('owner_tg', 'C', 'B1', 'B1_on', 'B1_o4', 'B2')
+
+
+def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
+    """Read T1-T10 (one read-only shell command) and decide (tg_coexist.decide). Every refusal raises TgRefused
+    before anything is written; an answer without T1 raises RuntimeError (the goggles went away: a later round
+    reads again). Returns the decision that goes on ('today', 'today_e', 'owner_tg'). kind='uninstall' (C1e): the
+    states of UNINSTALL_OWNER_TG return 'owner_tg'; the other states are deploy's.
+    C2b: decision C (a healthy Permanent boot session) goes to the handover: P1 through `ask` (None = B5), rule S
+    (`tgd stop` once, marker first), then the wait for the goggles' own UI and rule P (after_stop, B9 at 60 s); then
+    owner tinkerglass (LOG_MARKER), returned as 'owner_tg'. Every refusal there is TgRefused (terminal); a later round
+    of the same run reads our marker (decide rule 3: owner_tg, or B4/B7/B7b) and never sends a second `tgd stop`."""
+    try:
+        out = adb.shell(tg_coexist.TG_STATE, timeout=30)
+    except Exception:  # noqa: BLE001 - no answer
+        out = ''
+    st = tg_coexist.parse_tg_state(out if isinstance(out, str) else '')
+    if 't1=' not in (out or ''):
+        raise RuntimeError(TG_NO_ANSWER)
+    SESSION['tg_installed'] = st['installed'] is not False      # doubt counts as installed (rule E)
+    SESSION['selinux_owner'] = None
+    paused = bool(SESSION.get('tg_paused'))     # this run sent `tgd stop`: no refusal says "Nothing was changed"
+
+    def refuse(code):
+        if not paused:      # round 2 major (a): zero writes in this run, so its stop hook sends nothing (stop_receiver)
+            SESSION['tg_refused'] = True
+        return tg_coexist.refusal(code, paused)
+    # adversary final 1 (major): a charger boot (bootmode not '0'; the e3t path can reach here) gets no write and no
+    # stop-hook `start dji_glasses`, with or without tinkerglass. Not read (older firmware): today's path (lead decides).
+    if st.get('bootmode') is not None and st['bootmode'] != '0':
+        log('      boot mode %s: not a normal power-on (switched on by charging); nothing is written' % st['bootmode'])
+        e = refuse('B11')
+        SESSION['charger_boot'] = st['bootmode']        # the stop hook's line names the charger boot, not Analog FPV
+        if kind == 'uninstall':
+            e = tg_coexist.TgRefused('B11', tg_coexist.TEXTS['B11_u'] if not paused else e.text)
+        raise e
+    if st['installed'] is False:
+        # D13 (14.12 (3)): the goggles' own state at Start is the main guard. /vendor/tinkerglass gone but an analog
+        # process still in memory: the power-cycle text, nothing written. A failed read counts as in memory only on
+        # a PC whose panel ever saw the analog (fail closed there), else today's path. Start path only.
+        mem = analog_in_memory(st, out if isinstance(out, str) else '') if kind == 'deploy' else False
+        if mem or (mem is None and ANALOG_SEEN()):
+            log('      Analog FPV (tinkerglass) is removed but %s: nothing is written' % (
+                'still runs from this power-on' if mem else 'the check of its processes could not be read'))
+            if not paused:
+                SESSION['tg_refused'] = True
+            raise tg_coexist.TgRefused('analog_in_memory', ANALOG_IN_MEMORY_TEXT)
+        return 'today'
+    if not tg_coexist.LOCK.held:            # a caller without main()'s lock L (mac backend; Windows until C1f)
+        log('      tinkerglass found; this run holds no analog lock: B6n')
+        e = refuse('B6n')
+        if kind == 'uninstall':     # the same refusal; its text names the removal, not the PC screen
+            e = tg_coexist.TgRefused('B6n', tg_coexist.TEXTS['B6n_u'] if not paused else e.text)
+        raise e
+    d = tg_coexist.decide(st, wd_sha, ram=lambda: tg_coexist.tg_status_ram(adb, st))
+    log('      tinkerglass found: decision %s (session %s, %s)' % (
+        d, st['session'].get('mode', '-') if st['session_ok'] else ('stale' if st['stale'] else 'none'),
+        st['sel'] or 'SELinux unread'))
+    if kind == 'uninstall' and d in UNINSTALL_OWNER_TG:
+        d = 'owner_tg'
+    if d == 'C':
+        _tg_handover(adb, st, log=log, ask=ask)
+        SESSION['selinux_owner'] = 'tinkerglass'
+        SESSION['owner_log'] = tg_coexist.TEXTS['LOG_MARKER']      # permissive since our pause in this power-on
+        return 'owner_tg'
+    if d not in COEXIST_GO:
+        raise refuse(d if d in tg_coexist.REFUSALS else 'B3')
+    if d == 'owner_tg':
+        SESSION['selinux_owner'] = 'tinkerglass'
+        ours = (st.get('marker') or '').split()[:1] == [st.get('boot_id')]     # rule 3: our pause this power-on
+        SESSION['owner_log'] = tg_coexist.TEXTS['LOG_MARKER' if ours else 'LOG_BOOT']
+    return d
+
+
+def _tg_handover(adb, st, log=print, ask=None):
+    """C2b: the C order for deploy (design section 3, steps 1-6): tg_coexist.handover then after_stop, before
+    take_guard and any remount. SESSION['tg_paused'] and DONE_TG_PAUSED follow handover's on_pause. A refusal here
+    (B5, P1_no, the shell's REFUSED_*, B3, B4, B9) sets 'tg_refused': no receiver of this run started, so the stop hook
+    sends nothing (no stop request, no `start dji_glasses` beside a UI it cannot see)."""
+    try:
+        tg_coexist.handover(adb, st, log=log, ask=ask, session=SESSION, on_pause=_tg_on_pause)
+        tg_coexist.after_stop(adb, log=log, session=SESSION)
+    except tg_coexist.TgRefused:
+        SESSION['tg_refused'] = True
+        raise
+
+
+def _vendor_rw(adb, log=print):
+    """`remount,rw /vendor`. With tinkerglass installed or in doubt (rule V, C1e) behind the T10 check in the same shell
+    (tg_coexist.VENDOR_RW): a /vendor lock (their install, update or session switch) or a check that cannot read is
+    B10 and nothing is remounted. Without tinkerglass today's command. Something of this run may be done already
+    (watchdog, SELinux, a stopped receiver), so the B10 text never says "Nothing was changed"."""
+    if not SESSION.get('tg_installed'):
+        adb.shell('mount -o remount,rw /vendor')
+        return
+    out = adb.shell(tg_coexist.VENDOR_RW, timeout=30)
+    if tg_coexist.vendor_rw_refused(out if isinstance(out, str) else ''):
+        log('      /vendor is locked by Analog FPV (tinkerglass) or its lock could not be read: B10, not remounted')
+        raise tg_coexist.refusal('B10', bool(SESSION.get('tg_paused')), changed=True)
+
+
+def deploy(adb, log=print, warn=None, buttons=False, ask=None):
     """Install and start the receiver. buttons=True (launcher --goggles-buttons, experimental in 1.3.1) starts
     the bridge with -b: it grabs the goggles buttons and ends on Back; the default starts it as 1.3.0 did,
-    without -b, buttons left to the goggles. Order of device commands: read-only model and /vendor checks
+    without -b, buttons left to the goggles. ask (171 coexist C2b): P1 for an Analog FPV (Permanent) session,
+    `ask(text) -> bool`, asked by coexist_gate after its reads; None = B5 (`--cli` without `--pause-analog`).
+    Order of device commands: read-only model and /vendor checks
     (rules 2 and 5), end the old watchdog and start this session's one (adversary review: the goggles
     are guarded before anything changes), then the one SELinux write (the restore file for the watchdog
     is written at once), then the read-only check that the watchdog left adbd's group (p132-a D7), then
@@ -1188,7 +1402,17 @@ def deploy(adb, log=print, warn=None, buttons=False):
     model_gate(adb)
     need = payload_kb()
     vendor_gate(adb, need, log=log)
+    # 171 coexist C2b (Unwind): this round's step list starts before the handover; a pause of an earlier round of this
+    # run stays in it (DONE_TG_PAUSED), so no later line of the run says "nothing was changed"
     _STEP_DONE[:] = []
+    if SESSION.get('tg_paused'):
+        _done(DONE_TG_PAUSED)
+    try:     # read-only, or (decision C) the handover: P1, rule S, the wait for the goggles' own UI; before any write
+        coexist_gate(adb, log=log, wd_sha=sums['natartos_watchdog.sh'], ask=ask)
+    except BaseException as e:
+        if isinstance(e, KeyboardInterrupt) and DONE_TG_PAUSED in _STEP_DONE:
+            log('      ' + stopped_before_selinux_line(False))    # E1 follows from the launcher's end lines
+        raise
     _LAST['silent'] = False          # C5: only this round's SELinux step may set it
     first = take_guard(adb, sums['natartos_watchdog.sh'], log=log, warn=warn) == 'selinux_first'
     if not first:
@@ -1205,6 +1429,9 @@ def deploy(adb, log=print, warn=None, buttons=False):
         # watchdog left adbd's group (up to 10 s); every round, it started a new watchdog
         watchdog_cgroup(adb, log=log, warn=warn)
         st = ui_state(adb)
+        if st.get('foreign'):    # round 2 major (a): tinkerglass' UI runs (a session started after the gate's read)
+            log("      Analog FPV's dji_glasses runs on the goggles: inject.sh is never started beside it")
+            raise tg_coexist.refusal('B3', bool(SESSION.get('tg_paused')), changed=True)
         if st['loop'] or st['ours']:     # an earlier run's receiver: its mapped files would keep /vendor rw
             log('      an earlier receiver still runs; stopping it first')
             adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
@@ -1214,7 +1441,7 @@ def deploy(adb, log=print, warn=None, buttons=False):
             log('      the earlier receiver has ended')
         log('[2/6] remount /vendor rw + dirs...')
         _done(DONE_VENDOR_RW)
-        adb.shell('mount -o remount,rw /vendor')
+        _vendor_rw(adb, log=log)        # rule V (C1e): behind the /vendor lock check while tinkerglass is installed
         try:
             mode = SESSION.get('tmp_mode')
             if mode is None:        # fix-tmp-order: a mode that could not be read is never changed
@@ -1378,8 +1605,9 @@ INJECT_PID = TMP + '/natartos_inject.pid'
 # toybox grep finds nothing in /proc/<pid>/cmdline (seen live 2026-12-01), so a shell `case` reads it.
 UI_STATE = ('echo svc=$(getprop init.svc.dji_glasses); for p in $(pidof sh); do [ "$p" != "$$" ] && '
             'case "$(cat /proc/$p/cmdline 2>/dev/null)" in *natartos/injec[t].sh*) echo loop=$p;; esac; done; '
-            'for p in $(pidof dji_glasses); do grep -q natartos /proc/$p/maps 2>/dev/null && echo ours=$p '
-            '|| echo stock=$p; done')
+            'for p in $(pidof dji_glasses); do if grep -q natartos /proc/$p/maps 2>/dev/null; then echo ours=$p; '
+            'elif grep -q /vendor/tinkerglass /proc/$p/maps 2>/dev/null; then echo foreign=$p; '
+            'else echo stock=$p; fi; done')
 
 
 def _recovery(log, warn, text):
@@ -1391,8 +1619,9 @@ def _recovery(log, warn, text):
 
 
 def ui_state(adb):
-    """{'svc': init.svc.dji_glasses, 'loop': [pid], 'ours': [pid], 'stock': [pid]}. Read-only."""
-    st = {'svc': '', 'loop': [], 'ours': [], 'stock': []}
+    """{'svc': init.svc.dji_glasses, 'loop': [pid], 'ours': [pid], 'stock': [pid], 'foreign': [pid]}. Read-only.
+    'foreign' (171 coexist): a dji_glasses that maps /vendor/tinkerglass, tinkerglass' own UI."""
+    st = {'svc': '', 'loop': [], 'ours': [], 'stock': [], 'foreign': []}
     for ln in adb.shell(UI_STATE).split():
         k, _, v = ln.partition('=')
         if k == 'svc':
@@ -1403,7 +1632,8 @@ def ui_state(adb):
 
 
 def _stock_ok(st):
-    return st['svc'] == 'running' and st['stock'] and not st['ours'] and not st['loop']
+    return (st['svc'] == 'running' and st['stock'] and not st['ours'] and not st['loop']
+            and not st.get('foreign'))
 
 
 # Rule E (defect E, live 02.12): under enforcing the PC's root shell (u:r:su:s0) cannot see processes of
@@ -1428,7 +1658,8 @@ BLIND_UNKNOWN = ('The goggles report their screen service running; this PC could
 
 def _nothing_visible(st):
     """Service running and no dji_glasses (ours or theirs) and no inject loop visible to the PC's shell."""
-    return st['svc'] == 'running' and not st['stock'] and not st['ours'] and not st['loop']
+    return (st['svc'] == 'running' and not st['stock'] and not st['ours'] and not st['loop']
+            and not st.get('foreign'))
 
 
 def _shell_blind(adb):
@@ -1475,6 +1706,35 @@ def _blind_verdict(adb, log, warn):
     return False
 
 
+# Round 2 major (a): tinkerglass' UI runs in u:r:dji_services:s0 (tg boot.rc:11-12), which the PC's su shell cannot see
+# under enforcing, so 'foreign' never shows there. Before a `start dji_glasses` the markers decide (_tg_ui_possible).
+TG_UI_UNKNOWN = ("This PC cannot see which screen program runs on the goggles (their protection is on), so it did not "
+                 "start the goggles' own one beside a possible Analog FPV (tinkerglass) screen.")
+# review minor 4: the reason follows; "installed" only when the read shows T1 installed
+TG_UI_INSTALLED = ' Analog FPV is installed on them.'
+TG_UI_UNCHECKED = ' Whether Analog FPV is on them could not be checked.'
+
+
+def _tg_ui_possible(adb, log, ours_seen):
+    """The RECOVERY text (truthy) when a tinkerglass UI may run beside a `start dji_glasses`: TG_UI_UNKNOWN, then
+    TG_UI_INSTALLED only when the read shows T1 installed, else TG_UI_UNCHECKED. This run read no tinkerglass, or the shell
+    sees (permissive: 'foreign' shows it): False, today's commands. Blind with tinkerglass installed or not known: one
+    read-only TG_STATE, then tg_coexist.tg_ui_doubt decides from the markers the su shell can read."""
+    if SESSION.get('tg_installed') is False or not _shell_blind(adb):
+        return False
+    try:
+        out = adb.shell(tg_coexist.TG_STATE, timeout=30)
+    except Exception:  # noqa: BLE001 - no answer is doubt
+        out = ''
+    st = tg_coexist.parse_tg_state(out if isinstance(out, str) else '')
+    why = tg_coexist.tg_ui_doubt(st, ours_seen)
+    if why:
+        log("      the PC cannot see the goggles' processes (enforcing) and " + why)
+    if not why:
+        return ''
+    return TG_UI_UNKNOWN + (TG_UI_INSTALLED if st['installed'] is True else TG_UI_UNCHECKED)    # RECOVERY text
+
+
 def restore_stock_ui(adb, log=print, warn=None):
     """Bring the goggles' own dji_glasses back without a reboot (see the Stage 7 note): kill -9 our
     inject loop (so it cannot respawn) and drop its pid file, end the dji_glasses that has our files
@@ -1485,6 +1745,7 @@ def restore_stock_ui(adb, log=print, warn=None):
     decides at once (_blind_verdict), no wait."""
     try:
         st = ui_state(adb)
+        ours_seen = bool(st['ours'] or st['loop'])
         if _stock_ok(st):
             adb.shell(f'rm -f {INJECT_PID}')
             return True
@@ -1502,7 +1763,14 @@ def restore_stock_ui(adb, log=print, warn=None):
                 adb.shell('kill -9 ' + ' '.join(st['ours']))
                 time.sleep(1)
         st = ui_state(adb)
+        if st.get('foreign'):   # 171 coexist (C1d): tinkerglass' UI runs; never a start or a kill beside it
+            log("      Analog FPV's dji_glasses runs on the goggles (nothing of ours loaded); no start")
+            return not st['ours'] and not st['loop']
         if st['svc'] != 'running':
+            why = _tg_ui_possible(adb, log, ours_seen)
+            if why:
+                _recovery(log, warn, why)
+                return False
             adb.shell('start dji_glasses')
         for _ in range(10):
             time.sleep(1)
@@ -1523,6 +1791,10 @@ def restore_stock_ui(adb, log=print, warn=None):
 
 class UninstallFailed(SystemExit):
     """--uninstall finished its commands but `ls` still shows some of our files."""
+
+
+E2_KEPT = ('SELinux stays permissive until you switch the goggles off and on: this program made it permissive in an '
+           'earlier run while Analog FPV was installed, and it does not switch it back.')
 
 
 def restore_enforcing(adb, log=print, warn=None):
@@ -1551,6 +1823,12 @@ def restore_enforcing(adb, log=print, warn=None):
                 warn(SILENT_BLOCK_TEXT)
             return False
         _recovery(log, warn, 'SELinux: an earlier write did not read back; nothing written.')
+        return False
+    if _rule_e():
+        # 171 coexist rule E: tinkerglass is installed, so SELinux stays permissive until power-off (text E2); no
+        # read, no write, no wait, no RECOVERY. Adversary final minor: a later run that read no tinkerglass keeps only
+        # this process's earlier rule-E write (selinux_kept), so its line never says "Analog FPV is installed"
+        log('      ' + (tg_coexist.TEXTS['E2'] if SESSION.get('tg_installed') is not False else E2_KEPT))
         return False
     word = _devmem_read(adb, addr, 32)
     if word == SELINUX_ENFORCING:
@@ -1621,7 +1899,7 @@ def write_restore(adb):
     watchdog must read before its one write; removed when this session owes no restore (the watchdog
     then writes nothing). Called by deploy the moment the restore becomes owed."""
     addr = SESSION['selinux_addr']
-    if SESSION['selinux_wrote'] and addr is not None and not SESSION['blocked']:
+    if SESSION['selinux_wrote'] and addr is not None and not SESSION['blocked'] and not _rule_e():
         adb.shell(f"echo '{_hex(addr)} {_hex(addr + 1)} {_hex(SELINUX_PERMISSIVE, 8)}' > {WD_RESTORE}")
     else:
         adb.shell(f'rm -f {WD_RESTORE}')
@@ -1826,8 +2104,10 @@ def tmp_probe(adb):
     out = out if isinstance(out, str) else ''
     mode = _mode_of(out)
     # adversary r3 A2: permissive already (an earlier run died before its watchdog watched): the write passes
-    # for that reason alone and the stop ends under enforcing, so the closed order
-    permissive = any(ln.strip() in ('Permissive', '0') for ln in out.splitlines())
+    # for that reason alone and the stop ends under enforcing, so the closed order. 171 coexist: owner tinkerglass
+    # keeps it permissive until power-off (no stop of ours ends under enforcing), so Permissive is ignored there
+    permissive = (SESSION.get('selinux_owner') != 'tinkerglass'
+                  and any(ln.strip() in ('Permissive', '0') for ln in out.splitlines()))
     return (permissive or 'tmp_write=refused' in out
             or (mode is None and bool(TMP_PROBE_DENIED.search(out)))), mode
 
@@ -1916,6 +2196,11 @@ def _closed_watchdog_stop(adb, log=print, wait_s=WD_FINISH_S):
     uninstall kind removes its state file before its SELinux step) and anything else can come before the one
     write that only the watchdog makes (rule A), and a WD_STOP then would cut it off half way."""
     addr = SESSION['selinux_addr']
+    if _rule_e():
+        # 171 coexist rule E: the watchdog has no restore file and never writes enforcing while tinkerglass is
+        # installed, so there is nothing to wait for; the PC did the visible steps (_closed_stop), WD_STOP ends it
+        log('      SELinux stays permissive (Analog FPV is installed): the PC does not wait for the watchdog')
+        return 'kept'
 
     def wd_state():
         return adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip()
@@ -1947,8 +2232,11 @@ def _closed_stop(adb, log=print, warn=None):
     Returns False when the watchdog was left running (round 2, F1: SELinux did not read enforcing within
     WD_FINISH_S and a living watchdog may still be about to write it; ending it would leave nobody), else True."""
     addr = SESSION['selinux_addr']
-    seen = bool(SESSION['selinux_wrote'] and addr is not None
-                and _devmem_read(adb, addr, 32) == SELINUX_PERMISSIVE)
+    if _rule_e():       # 171 coexist rule E: SELinux stays permissive, so the PC sees; read-only, no devmem
+        seen = _selinux_is_permissive(adb)
+    else:
+        seen = bool(SESSION['selinux_wrote'] and addr is not None
+                    and _devmem_read(adb, addr, 32) == SELINUX_PERMISSIVE)
     if seen:
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         if not report_bridge_left(adb, log=log, warn=warn):
@@ -2102,6 +2390,14 @@ def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     return False
 
 
+TG_REFUSED_STOP_LINE = ('      the PC screen did not start because of Analog FPV, and this run changed nothing on the '
+                        'goggles, so the stop sends nothing to them')
+BOOT_REFUSED_STOP_LINE = ('      the PC screen did not start: the goggles were switched on by charging, and this run '
+                          'changed nothing on them, so the stop sends nothing to them')
+TG_PAUSED_STOP_LINE = ('      the PC screen did not start; %s (%s), so the stop sends nothing more to them'
+                       % (DONE_TG_PAUSED, TG_PAUSED_TAIL))
+
+
 def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True):
     """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first). The watchdog does the stop
     (stop_by_watchdog) while it still guards the goggles, whether or not it acted already on its own timer;
@@ -2114,6 +2410,13 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     'ended' when this stop already ended the watchdog (nobody restores: power cycle), else 'left' (it
     stopped before ending the watchdog, which keeps its files and acts on its own timers)."""
     finished = 'left'
+    if SESSION.get('tg_refused') and not SESSION.get('receiver_started'):
+        # round 2 major (a): this run's coexist gate refused before any write; an earlier run's flags ('selinux_wrote'
+        # survives new_run) must not send a stop request, a kill or `start dji_glasses` beside tinkerglass' UI.
+        # Review minor 1: after this run's `tgd stop` (B4, B9) the line never says "changed nothing"
+        log(TG_PAUSED_STOP_LINE if SESSION.get('tg_paused') else
+            BOOT_REFUSED_STOP_LINE if SESSION.get('charger_boot') else TG_REFUSED_STOP_LINE)
+        return finished
     try:
         model_gate(adb)
         if restore_selinux and SESSION.get('closed_tmp'):
@@ -2134,6 +2437,9 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
             restore_enforcing(adb, log=log, warn=warn)
         SESSION['receiver_started'] = False
         if not (restore_selinux and SESSION['selinux_wrote']):
+            finished = 'finished'
+        elif finished == 'ended' and _rule_e() and not SESSION['blocked']:
+            # C1e: rule E keeps the permissive write on purpose (text E2): nothing is owed, so the stop is finished
             finished = 'finished'
     except VendorRefused as e:
         SESSION['receiver_started'] = False      # not a Goggles 3: nothing of ours to stop there
@@ -2167,6 +2473,9 @@ def uninstall(adb, log=print):
     vendor_gate(adb, 0, log=log)
     if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
+    # 171 coexist (C1e): read-only, before any write; deploy's refusals, rule E (today_e), or the PC-alone removal
+    if coexist_gate(adb, log=log, wd_sha=sums['natartos_watchdog.sh'], kind='uninstall') == 'owner_tg':
+        return _uninstall_owner_tg(adb, log=log)
     wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
     first = take_guard(adb, sums['natartos_watchdog.sh'], log=log) == 'selinux_first'
     tmp_left = []
@@ -2180,7 +2489,7 @@ def uninstall(adb, log=print):
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         report_bridge_left(adb, log=log)
         restore_stock_ui(adb, log=log)
-        adb.shell('mount -o remount,rw /vendor')
+        _vendor_rw(adb, log=log)        # rule V (C1e): behind the /vendor lock check while tinkerglass is installed
         try:
             adb.shell('rm -rf /vendor/natartos')
             adb.shell(f'cd {TMP} && rm -f {" ".join(n for n in OUR_TMP_FILES if n not in wd_files)}')
@@ -2219,6 +2528,36 @@ def uninstall(adb, log=print):
         left = _ours_left(adb, OUR_TMP_FILES)
         if left:
             raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
+    log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
+    log(STAYS_ON)
+
+
+UNINSTALL_OWNER_TG_LINE = ("      Analog FPV (tinkerglass) set SELinux on these goggles: this PC removes the receiver files "
+                           "alone (no watchdog is started, SELinux is not touched, Analog FPV's files stay)")
+
+
+def _uninstall_owner_tg(adb, log=print):
+    """C1e (design: "Uninstall with owner tinkerglass"): tinkerglass made SELinux permissive at power-on (a live boot
+    session, or our own pause earlier in this power-on), so the PC sees every process. No take_guard watchdog and no
+    SELinux step (that watchdog's stop would start init's UI beside tgd's and write enforcing). The PC alone: end a
+    watchdog of ours that may still run (our hash, else the gate said B8), stop the bridge, end our loop and UI
+    (restore_stock_ui: no start beside a 'foreign' UI), rule V remount rw, rm, ro, check. Our pause marker stays
+    (rule 3: never a second `tgd stop` in this power-on); tinkerglass' files and session are never touched."""
+    log(UNINSTALL_OWNER_TG_LINE)
+    stop_watchdog(adb)
+    adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+    report_bridge_left(adb, log=log)
+    restore_stock_ui(adb, log=log)     # as today's uninstall: its own RECOVERY line, the removal goes on
+    _vendor_rw(adb, log=log)
+    try:
+        adb.shell('rm -rf /vendor/natartos')
+        adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
+        adb.shell('sync')
+    finally:
+        vendor_readonly(adb, log=log)
+    left = _ours_left(adb, OUR_TMP_FILES)
+    if left:
+        raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
     log(STAYS_ON)
 

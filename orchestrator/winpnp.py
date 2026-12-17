@@ -12,6 +12,7 @@ C:\\Windows\\INF\\winusb.inf, which is part of Windows.
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import ctypes as C
+import ntpath
 import os
 import subprocess
 import sys
@@ -679,11 +680,49 @@ def run_elevated(args, wait_s=120):
 # ---------------------------------------------------------------------------------------------
 # Programs that keep the goggles' USB link to themselves (DJI Assistant 2)
 # ---------------------------------------------------------------------------------------------
+# DJI Assistant 2 also updates the goggles' firmware, and an update that is cut off can leave them unusable. So it is
+# never closed without the person's yes, and a program of it that has a window is never ended (13.12.2026: this file
+# ended it five seconds after asking it to close, in the middle of an update).
 
 DJI_PROCESS_NAMES = ('dji assistant 2.exe', 'djiservice.exe', 'djiservicecore.exe', 'djibrowser.exe')
+ASSISTANT_MAIN = 'dji assistant 2.exe'     # its own program: never ended, with or without a window that shows
+# lead decision A2 (14.12.2026): every program that can show the DJI Assistant 2 window is never ended by this program,
+# visible or hidden (a firmware update is started from and shown in that window); "End it?" only for DJIService alone
+ASSISTANT_WINDOW_PROGRAMS = (ASSISTANT_MAIN, 'djibrowser.exe')
+ASSISTANT_SERVICE = 'djiservice.exe'
 
 
-def _processes():
+class AssistantUnknown(Exception):
+    """Lead decision A1 (14.12.2026): the PC's process list could not be read, twice, so whether DJI Assistant 2 runs
+    is unknown. Every path that reaches the goggles handles it like "it runs": nothing is sent, nothing is ended."""
+
+
+def _processes(fail_closed=False):
+    """[(pid, exe name)] of the programs of this PC. A failed snapshot is read once more; when that fails too it is
+    AssistantUnknown with `fail_closed` (the DJI Assistant 2 check), else [] as before (adb.exe lookups, reports)."""
+    if not hasattr(C, 'WinDLL'):
+        return []                   # DJI Assistant 2 and this check are Windows things
+    for attempt in (1, 2):
+        try:
+            out = _snapshot()
+        except Exception:  # noqa: BLE001 - any failure of the read is a failed snapshot
+            out = None
+        if out is not None:
+            return out
+        if attempt == 1:
+            time.sleep(0.2)
+    if fail_closed:
+        raise AssistantUnknown('the process list of this PC could not be read (twice)')
+    return []
+
+
+ERROR_NO_MORE_FILES = 18       # Process32NextW's "the list has ended"; any other failure cuts the list short
+
+
+def _snapshot():
+    """One read of the process list: [(pid, exe name)], or None when Windows gives no snapshot or no first entry (a
+    list without a single program is not true: this one runs), or when the walk fails before Windows says the list
+    has ended (lead decision A4: a list cut short may miss DJI Assistant 2, so it is not a list)."""
     class PROCESSENTRY32W(C.Structure):
         _fields_ = [('dwSize', W.DWORD), ('cntUsage', W.DWORD), ('th32ProcessID', W.DWORD),
                     ('th32DefaultHeapID', C.c_void_p), ('th32ModuleID', W.DWORD), ('cntThreads', W.DWORD),
@@ -696,16 +735,20 @@ def _processes():
     k32.CloseHandle.argtypes = [C.c_void_p]
     snap = k32.CreateToolhelp32Snapshot(2, 0)
     if not snap or snap == INVALID_HANDLE:
-        return []
+        return None
     out = []
     pe = PROCESSENTRY32W()
     pe.dwSize = C.sizeof(pe)
     ok = k32.Process32FirstW(snap, C.byref(pe))
+    if not ok:
+        k32.CloseHandle(snap)
+        return None
     while ok:
         out.append((int(pe.th32ProcessID), pe.szExeFile))
         ok = k32.Process32NextW(snap, C.byref(pe))
+    error = C.get_last_error()                  # of the failed Process32NextW (use_last_error), before CloseHandle
     k32.CloseHandle(snap)
-    return out
+    return out if error == ERROR_NO_MORE_FILES else None
 
 
 def _process_path(pid):
@@ -725,69 +768,177 @@ def _process_path(pid):
 
 
 def dji_assistant_processes():
-    """[(pid, name, path)] of running DJI Assistant 2 programs (any edition)."""
+    """[(pid, name, path)] of running DJI Assistant 2 programs (any edition). AssistantUnknown when the process list
+    cannot be read: the caller sends nothing to the goggles and ends nothing.
+    Lead decision A5 (14.12.2026): DJI Assistant 2.exe and DJIBrowser.exe (they can show the Assistant window) count
+    from ANY folder, by name; a false positive only refuses a start. DJIService.exe / DJIServiceCore.exe count only
+    when their folder says "assistant" or cannot be read."""
     out = []
-    for pid, name in _processes():
+    for pid, name in _processes(fail_closed=True):
         if name.lower() in DJI_PROCESS_NAMES:
             path = _process_path(pid)
-            if name.lower() == 'dji assistant 2.exe' or 'assistant' in path.lower() or not path:
+            if name.lower() in ASSISTANT_WINDOW_PROGRAMS or 'assistant' in path.lower() or not path:
                 out.append((pid, name, path))
     return out
 
 
-def _post_wm_close(pids):
-    """Post WM_CLOSE to every top-level window of `pids` (a polite "please close"). Returns the count."""
+def program_names(procs):
+    """The file names of `procs` ([(pid, name, ...)]), once each, for a text the person sees: never their folder
+    (lead decision A5; a folder may hold the user's name)."""
+    names = {}
+    for p in procs:
+        name = ntpath.basename(str(p[1]))
+        names.setdefault(name.lower(), name)
+    return tuple(names[k] for k in sorted(names))
+
+
+def dji_named_processes():
+    """[(pid, name)] of every program of this PC with a DJI Assistant 2 program name (DJI_PROCESS_NAMES), from ANY
+    folder. AssistantUnknown when the process list cannot be read.
+    Adversary round 4 (lead decision A2): whether a program that can show the Assistant window still runs, and whether
+    DJIService.exe is the only DJI program left, is decided by name over this list, not over dji_assistant_processes()
+    (that one keeps a DJIBrowser.exe / DJIServiceCore.exe only when its folder says "assistant"). A wrong 'window' or
+    'kept' only keeps a program running; a wrong 'background' would end DJIService next to a window program."""
+    return [(pid, name) for pid, name in _processes(fail_closed=True) if name.lower() in DJI_PROCESS_NAMES]
+
+
+def _windows_of(pids):
+    """The top-level windows of `pids` that show on the screen (minimised ones count)."""
     u32 = C.WinDLL('user32', use_last_error=True)
     proto = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
     u32.EnumWindows.argtypes = [proto, W.LPARAM]
     u32.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
-    u32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+    u32.IsWindowVisible.argtypes = [W.HWND]
     want = set(pids)
-    sent = [0]
+    found = []
 
     def each(hwnd, _lp):
         pid = W.DWORD(0)
         u32.GetWindowThreadProcessId(hwnd, C.byref(pid))
-        if pid.value in want and u32.PostMessageW(hwnd, 0x0010, 0, 0):     # WM_CLOSE
-            sent[0] += 1
+        if pid.value in want and u32.IsWindowVisible(hwnd):
+            found.append(hwnd)
         return True
 
     u32.EnumWindows(proto(each), 0)
-    return sent[0]
+    return found
 
 
-def _terminate(pid):
+def _post_wm_close(pids):
+    """Press the close button of every window of `pids` that shows (WM_CLOSE). A program may refuse or ask first.
+    Lead decision A7: each pid is opened with PROCESS_QUERY_LIMITED_INFORMATION and the image path read on that handle
+    must lie in the DJI Assistant 2 folder (in_assistant_folder); a pid reused since the list was read, or whose folder
+    cannot be read, gets nothing. The handles stay open while the messages are posted and are closed in `finally`.
+    Returns the count."""
     k32 = C.WinDLL('kernel32', use_last_error=True)
     k32.OpenProcess.restype = C.c_void_p
     k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+    k32.QueryFullProcessImageNameW.argtypes = [C.c_void_p, W.DWORD, C.c_wchar_p, C.POINTER(W.DWORD)]
+    k32.CloseHandle.argtypes = [C.c_void_p]
+    u32 = C.WinDLL('user32', use_last_error=True)
+    u32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+    handles, ours = [], []
+    try:
+        for pid in pids:
+            h = k32.OpenProcess(0x1000, False, pid)         # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                continue
+            handles.append(h)
+            buf = C.create_unicode_buffer(1024)
+            n = W.DWORD(1024)
+            if k32.QueryFullProcessImageNameW(h, 0, buf, C.byref(n)) and in_assistant_folder(buf.value):
+                ours.append(pid)
+        if not ours:
+            return 0
+        return sum(1 for hwnd in _windows_of(ours) if u32.PostMessageW(hwnd, 0x0010, 0, 0))     # WM_CLOSE
+    finally:
+        for h in handles:
+            k32.CloseHandle(h)
+
+
+ASSISTANT_FOLDER_PREFIX = 'dji assistant 2'
+
+
+def in_assistant_folder(path):
+    """Lead decision A6 (14.12.2026): True only when the folder of `path` was read and lies in the DJI Assistant 2
+    folder: one folder of the path starts with 'DJI Assistant 2' (any edition, e.g. 'DJI Assistant 2 For Mavic').
+    The text 'assistant' elsewhere does not count (a user named so, 'VoiceAssistant', 'Assistant-backup'): this decides
+    what gets closed or ended, so it must not match too much (dji_assistant_processes keeps its broad match: it only
+    refuses a start). The file name does not count ('DJI Assistant 2.exe' in a temp folder is not the Assistant's);
+    an unreadable one ('') is never in it."""
+    if not path:
+        return False
+    folders = ntpath.dirname(str(path).replace('/', '\\')).split('\\')
+    return any(f.strip().lower().startswith(ASSISTANT_FOLDER_PREFIX) for f in folders)
+
+
+def _terminate(pid):
+    """Ends DJIService.exe of the Assistant folder only (lead decision A6, round-5 minors 1 and 2): the process is opened
+    once, and the name and folder are read from that same handle, so a pid that was reused since the list was read is
+    never ended. Anything else, or an unreadable folder: False, nothing ended."""
+    k32 = C.WinDLL('kernel32', use_last_error=True)
+    k32.OpenProcess.restype = C.c_void_p
+    k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+    k32.QueryFullProcessImageNameW.argtypes = [C.c_void_p, W.DWORD, C.c_wchar_p, C.POINTER(W.DWORD)]
     k32.TerminateProcess.argtypes = [C.c_void_p, W.UINT]
     k32.CloseHandle.argtypes = [C.c_void_p]
-    h = k32.OpenProcess(0x0001, False, pid)    # PROCESS_TERMINATE
+    h = k32.OpenProcess(0x0001 | 0x1000, False, pid)    # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
     if not h:
         return False
-    ok = bool(k32.TerminateProcess(h, 0))
-    k32.CloseHandle(h)
-    return ok
+    try:
+        buf = C.create_unicode_buffer(1024)
+        n = W.DWORD(1024)
+        if not k32.QueryFullProcessImageNameW(h, 0, buf, C.byref(n)):
+            return False
+        path = buf.value
+        if ntpath.basename(path).lower() != ASSISTANT_SERVICE or not in_assistant_folder(path):
+            return False
+        return bool(k32.TerminateProcess(h, 0))
+    finally:
+        k32.CloseHandle(h)
 
 
-def close_dji_assistant(log=print, wait_s=5.0):
-    """Ask DJI Assistant 2 to close (WM_CLOSE), wait up to `wait_s`, and only then end what is
-    still running, so it lets go of the goggles. Returns (closed, still_running)."""
+def close_dji_assistant(end_background=False, wait_s=10.0):
+    """Only after the person said yes (launcher.assistant_gate, the window's question). Returns:
+
+      'closed'      no program of DJI Assistant 2 is left
+      'window'      it still has a window, or a program that can show its window (DJI Assistant 2.exe, DJIBrowser.exe)
+                    still runs: it may be asking something or updating; nothing is ever ended then
+      'kept'        no such program and no window, but not DJIService.exe alone (DJIServiceCore.exe ...): nothing is
+                    ended and "End it?" is never offered (lead decision A2)
+      'background'  DJIService.exe is the only program left; `end_background=True` (a second yes) ends it
+
+    DJI Assistant 2.exe and DJIBrowser.exe are never ended: their window may not show (in the tray, or hidden by its
+    own close handler while an update finishes), and _windows_of() sees only windows that show. 'window' and 'kept'
+    are decided by program name over every DJI-named program of the PC, any folder (dji_named_processes); only the
+    DJIService.exe of DJI Assistant 2 itself (dji_assistant_processes) is ever ended, and only when it is alone.
+    Without `end_background` it only presses the windows' close button and waits up to `wait_s`."""
     procs = dji_assistant_processes()
+    if procs and not end_background:
+        # lead decision A6: the close button only for programs whose folder is read and is the Assistant folder; any
+        # other DJIBrowser.exe / DJI Assistant 2.exe is only named in the refusal
+        ours = [pid for pid, _n, path in procs if in_assistant_folder(path)]
+        if ours:
+            _post_wm_close(ours)
+        end = time.monotonic() + wait_s
+        while ours and procs and time.monotonic() < end:
+            time.sleep(0.5)
+            procs = dji_assistant_processes()
     if not procs:
-        return 0, 0
-    _post_wm_close([pid for pid, _n, _p in procs])
-    end = time.monotonic() + wait_s
-    left = procs
-    while left and time.monotonic() < end:
-        time.sleep(0.5)
-        left = dji_assistant_processes()
-    closed = len(procs) - len(left)
-    if left:
-        log(f'DJI Assistant did not close within {wait_s:.0f} s; ending it')
-        closed += sum(1 for pid, _n, _p in left if _terminate(pid))
-        time.sleep(1.5)
-    return closed, len(dji_assistant_processes())
+        return 'closed'
+    pids = [pid for pid, _n, _p in procs]
+    every = dji_named_processes()               # any folder: a DJIBrowser.exe elsewhere can show the window too
+    names = {name.lower() for _pid, name, _p in procs} | {name.lower() for _pid, name in every}
+    if names & set(ASSISTANT_WINDOW_PROGRAMS) or _windows_of(list(dict.fromkeys(pids + [p for p, _n in every]))):
+        return 'window'
+    if names != {ASSISTANT_SERVICE}:
+        return 'kept'
+    if not end_background:
+        return 'background'
+    for pid, name, path in procs:               # DJI Assistant 2's own DJIService.exe only, never one of another folder
+        if name.lower() == ASSISTANT_SERVICE and in_assistant_folder(path):
+            _terminate(pid)
+    time.sleep(1.5)
+    return 'closed' if not dji_assistant_processes() else 'background'
 
 
 def pci_vendor_id(device_id):

@@ -66,7 +66,7 @@ Las gafas DJI no tienen entrada HDMI, así que normalmente no puedes mostrar un 
 | --- | --- | --- |
 | Windows 10/11, 64 bits | Sí | |
 | Tarjeta gráfica | Cualquiera | probado en orden: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), y luego el procesador (`libx264`, 60 fps). Probado en vivo: NVIDIA y solo procesador; AMD e Intel aún no probados en hardware real |
-| DJI Assistant 2 | No | funciona con su controlador antiguo (`libusb0_dji`), el nuevo (`libusb0_device`, Assistant de agosto de 2023 en adelante) y sin él: entonces el controlador WinUSB de Windows se vincula a las gafas en la primera ejecución. Un DJI Assistant 2 abierto se cierra automáticamente, porque mantiene las gafas ocupadas |
+| DJI Assistant 2 | No | funciona con su controlador antiguo (`libusb0_dji`), el nuevo (`libusb0_device`, Assistant de agosto de 2023 en adelante) y sin él: entonces el controlador WinUSB de Windows se vincula a las gafas en la primera ejecución. Ciérralo antes de empezar: mantiene las gafas ocupadas. En la versión posterior a la 1.7.0, el programa no toca las gafas mientras está abierto: pregunta antes de cerrarlo y nunca cierra a la fuerza una ventana abierta de Assistant. **Las versiones hasta la 1.7.0 incluida lo cierran a la fuerza: no las inicies mientras Assistant esté actualizando el firmware de las gafas** |
 | **DJI Goggles 3** | **Verificado** | las únicas gafas probadas funcionando en vivo hoy |
 | DJI Goggles Integra | Compatibles (1.6.1) | solo imagen, sin seguimiento de cabeza; abre primero *More > DJI Virtual Flight* en las gafas; se vio el firmware 01.09.00.00 |
 | DJI Goggles 2 | Experimental | el mismo camino, no comprobado por nosotros; se vio el firmware 01.13.00.00, sin afirmación para otros |

@@ -34,6 +34,8 @@ class Watch:
 
 def _home(monkeypatch, nodes):
     monkeypatch.setattr(winpnp, 'list_goggles', lambda bus_name=None: nodes)
+    # 1.7.1 e3t: Home counts the DJI devices on USB for the e3t with the shared layout (device_profiles.asks_model)
+    monkeypatch.setattr(winpnp, 'usb_nodes', lambda present=True: nodes)
     s = FakeSession()
     api = home.HomeApi(s, Bus())
     api._devices = Watch(nodes)
@@ -60,8 +62,10 @@ def test_home_start_on_a_goggles2_still_goes_to_the_risk_box(monkeypatch):
 
 def test_integra_ready_line_is_a_before_start_step_not_a_refusal(monkeypatch):
     monkeypatch.setattr(winpnp, 'list_goggles', lambda bus_name=None: integra_nodes())
+    monkeypatch.setattr(winpnp, 'usb_nodes', lambda present=True: integra_nodes())
     p = home.listing_payload(home.goggles_on_usb())
-    assert p['device'] == 'DJI Goggles Integra' and p['risk'] is False
+    # 1.7.1 e3t: the Integra's e3t-<serial> with the shared layout may be a Goggles 3 too: Home names both
+    assert p['device'] == home.E3T_DEVICE and p['risk'] is False and p['path'] == 'bridge'
     assert p['before'].startswith('Before Start:') and 'experimental' not in p['text'] + p['device']
 
 
@@ -158,7 +162,9 @@ def test_a_launcher_refusal_is_written_to_the_run_log(monkeypatch):
 def test_integra_row_is_supported_and_goggles2_row_is_experimental():
     (row,) = gg.device_rows(winpnp.dji_devices(integra_nodes()))
     assert (row['model'], row['supported'], row['experimental'], row['risk']) == \
-        ('DJI Goggles Integra', True, False, False)
+        (gg.E3T_MODEL, True, False, False)        # 1.7.1 e3t: the one e3t with the shared layout names both models
+    devs = winpnp.dji_devices(two_devices())
+    assert gg.INTEGRA_MODEL in [r['model'] for r in gg.device_rows(devs)]     # two DJI devices: as before
     (row,) = gg.device_rows(winpnp.dji_devices(integra_nodes(bus=G2_BUS)))
     assert (row['supported'], row['experimental'], row['risk']) == (False, True, True)
 

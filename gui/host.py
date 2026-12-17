@@ -153,7 +153,7 @@ class GoneWindowFilter(logging.Filter):
 # an id twice and runs a start only with the current token (then rotates it): a replayed or re-sent POST, or a
 # POST that did not come from the page's own call, starts nothing.
 START_METHODS = ('home.start', 'home.uninstall', 'home.restore_usb', 'goggles.watch_web360', 'goggles.play360',
-                 'goggles.start_bridge', 'goggles.n3_report')
+                 'goggles.start_bridge', 'goggles.n3_report', 'home.close_assistant', 'goggles.n3_stream')
 STALE_START_TEXT = ('This start was not a new click in the window (it came twice or from elsewhere): nothing was '
                     'started. Click the button again.')
 CALLS_KEPT = 512                       # ids remembered (a replay comes within seconds)
@@ -565,9 +565,12 @@ class Program:
             else:
                 self.session.clean_stop(reason)
         finally:
-            wait = getattr(self.session, 'wait_ended', None)
-            if wait is not None:
-                wait()
+            try:
+                wait = getattr(self.session, 'wait_ended', None)
+                if wait is not None:
+                    wait()
+            finally:
+                analog_closing()
 
     def on_gone(self, why):
         """Fallback: the page was closed (beacon) or stopped polling: the same as the window close."""
@@ -616,6 +619,16 @@ def install_signals(program):
             pass
 
 
+def analog_panel(bus):
+    """Lane 171-analog: the Analog FPV panel (jsapi namespace `analog`) with its production parts; Desktop makes it the
+    window's active panel. None when it cannot load: the PC screen's gate then reads only the analog journal."""
+    try:
+        from gui import analog
+        return analog.window_api(emit=bus.emit)
+    except Exception:  # noqa: BLE001 - a broken panel never stops the window
+        return None
+
+
 def build(argv, guard=None, core=None):
     """The objects of one window process (no window yet)."""
     from gui import home as home_mod
@@ -636,7 +649,7 @@ def build(argv, guard=None, core=None):
     community = lane_handler('community', 'CommunityApi', session, bus)    # lane D: Community tab
     update = lane_handler('update', 'UpdateApi', session, bus)              # lane gui-andrey: update notice
     desktop = js.Desktop(home, goggles, report, session, version=version, sim=sim, community=community,
-                         update=update)
+                         update=update, analog=analog_panel(bus))
     program = Program(session, desktop, bus)
     program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
     home._devices = lambda: program.devices   # U5: Home's Start reads this watch's listing (None: no listing)
@@ -667,12 +680,69 @@ def start_version_stats(argv, begin=None):
         return None
 
 
+def analog_closing():
+    """1.7.1 lead item 4: every exit waits for an analog step (gui/analog.py closing: during a Try one Stop, during a
+    write verb no Stop; never a kill). Never raises."""
+    try:
+        from gui import analog
+        return analog.closing()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class ShutdownBlock:
+    """ShutdownBlockReasonCreate/Destroy for the analog runner's write verbs (spec A0 Runner, lead item 4). Windows
+    takes them only from the thread that made the window: `on_window_thread(fn)` runs `fn(hwnd)` there."""
+
+    def __init__(self, on_window_thread, user32=None):
+        self._call, self._user32 = on_window_thread, user32
+
+    def _u32(self):
+        if self._user32 is None:
+            import ctypes
+            from ctypes import wintypes
+            u = ctypes.WinDLL('user32')
+            u.ShutdownBlockReasonCreate.argtypes = (wintypes.HWND, wintypes.LPCWSTR)
+            u.ShutdownBlockReasonDestroy.argtypes = (wintypes.HWND,)
+            self._user32 = u
+        return self._user32
+
+    def create(self, reason):
+        self._call(lambda hwnd: self._u32().ShutdownBlockReasonCreate(hwnd, str(reason)))
+
+    def destroy(self):
+        self._call(lambda hwnd: self._u32().ShutdownBlockReasonDestroy(hwnd))
+
+
+def winforms_caller(window):
+    """`fn(hwnd)` on the pywebview window's own thread (WinForms: Form.Invoke); nothing without a native form."""
+    def call(fn):
+        form = getattr(window, 'native', None)
+        if form is None:
+            return
+        from System import Action  # pythonnet, pywebview's WinForms backend
+        form.Invoke(Action(lambda: fn(int(form.Handle.ToInt64()))))
+    return call
+
+
+def wire_analog_shutdown(on_window_thread):
+    """The analog runner's PowerBlock gets this window's shutdown block hooks (gui/analog.py set_shutdown_hooks)."""
+    try:
+        from gui import analog
+        block = ShutdownBlock(on_window_thread)
+        analog.set_shutdown_hooks(block.create, block.destroy)
+        return block
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def run_window(program, server):
     import webview
     logging.getLogger('pywebview').addFilter(GoneWindowFilter())
     w = webview.create_window('Shramko Goggles Link', server.url, js_api=program.desktop,
                               width=WINDOW_SIZE[0], height=WINDOW_SIZE[1], background_color='#0e1116')
     program.window = w
+    wire_analog_shutdown(winforms_caller(w))
     sink = WindowSink(w)
     program.bus.sinks.append(sink)
     w.events.closing += program.on_closing

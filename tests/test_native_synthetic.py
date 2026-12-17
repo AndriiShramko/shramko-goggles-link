@@ -448,6 +448,36 @@ def test_the_helper_checks_its_warm_up_option(args, ok):
     assert r.returncode == (0 if ok else 2), r.stderr.decode('utf-8', 'replace')[-300:]
 
 
+# A synthetic run makes its pictures as NV12 (no conversion) and writes its times to --trace (no STAT lines):
+# these options would change nothing there, so the helper refuses them, as it refuses --control and --pan.
+UNUSED_BY_SYNTHETIC = [
+    (['--synthetic', '--chroma-shift', '2.25,0.5'], False),
+    (['--synthetic', '--chroma-shift', '0,0'], True),                        # the plain position: nothing ignored
+    (['--synthetic', '--convert', 'vp'], False),
+    (['--synthetic', '--convert', 'shader'], False),
+    (['--synthetic', '--convert', 'auto'], True),
+    (['--synthetic', '--stats-ms', '500'], False),
+    (['--chroma-shift', '2.25,0.5', '--convert', 'shader', '--stats-ms', '500'], True),     # a session
+]
+
+
+def test_the_source_refuses_what_a_synthetic_run_would_not_use():
+    cpp = (ROOT / 'windows-native' / 'sgl-capture-win.cpp').read_text(encoding='utf-8')
+    checks = cpp[cpp.index('    if (o.synthetic) {'):cpp.index('    } else if (!o.trace.empty() || o.warmup_slots) {')]
+    assert 'if (o.chroma_dx != 0 || o.chroma_dy != 0 || o.convert != "auto" || o.stats_ms) {' in checks
+    assert '--synthetic takes no --chroma-shift, --convert or --stats-ms' in checks
+    readme = (ROOT / 'windows-native' / 'README.md').read_text(encoding='utf-8')
+    row = next(ln for ln in readme.splitlines() if ln.startswith('| `--synthetic` |'))
+    assert all(name in row for name in ('`--chroma-shift`', '`--convert`', '`--stats-ms`'))
+
+
+@pytest.mark.skipif(not _helper(), reason='needs the built sgl-capture-win.exe')
+@pytest.mark.parametrize('args, ok', UNUSED_BY_SYNTHETIC)
+def test_the_helper_refuses_what_a_synthetic_run_would_not_use(args, ok):
+    r = subprocess.run([_helper(), '--check-options'] + args, capture_output=True, timeout=30)
+    assert r.returncode == (0 if ok else 2), r.stderr.decode('utf-8', 'replace')[-300:]
+
+
 @pytest.mark.skipif(not (_helper() and FFMPEG), reason='needs the built sgl-capture-win.exe and ffmpeg')
 @pytest.mark.parametrize('extra', [[], ['--ref-every', '2', '--keyint', '30']])
 def test_the_helper_synthetic_run_passes_its_check(tmp_path, extra):

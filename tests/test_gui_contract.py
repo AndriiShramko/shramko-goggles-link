@@ -19,16 +19,23 @@ PLANNED = {
              'environment': '(self)', 'monitors': '(self)', 'get_settings': '(self)',
              'set_settings': '(self, values)', 'about': '(self)', 'uninstall': '(self)',
              'restore_usb': '(self)', 'open_logs': '(self)',
-             'quality_plan': '(self, preset)'},                                    # u161-quality B1 item 1 (lead 28)
+             'quality_plan': '(self, preset)',                                     # u161-quality B1 item 1 (lead 28)
+             'close_assistant': '(self, end_background)',                          # 13.12: only after the person's yes
+             'pause_analog': '(self, consent)'},                                   # 172-keep-screen: the yes to P1
     'goggles': {'devices': '(self)', 'select': '(self, bus_name)', 'watch_web360': '(self, target, fov)',
                 'play360': '(self, path)', 'pose': '(self)', 'start_bridge': '(self, risk_ack)',
-                'n3_report': '(self, risk_ack)'},
+                'n3_report': '(self, risk_ack)', 'n3_stream': '(self, risk_ack)'},   # 172-n3
     'report': {'build': '(self, trigger)', 'toggle': '(self, group)', 'set_note': '(self, text, contact)',
                'preview': '(self)', 'send': '(self)'},
     'sim': {'links': '(self)', 'open': '(self, kind)', 'state': '(self)'},          # lane D (lead 25)
     'community': {'feed': '(self)', 'open': '(self, url)',                          # lane D (lead 25)
                   'build_with_us': '(self, problem)'},                             # u161-ux S2 item 9
     'update': {'state': '(self)', 'open': '(self, where)'},                         # lane gui-andrey (lead 26)
+    'analog': {'open': '(self, goggles=None)', 'check': '(self, goggles=None)', 'start': '(self, version=None, consent=False)',  # 171-analog
+               'install': '(self, consent=False)', 'update': '(self, consent=False)', 'cancel': '(self)',
+               'stop': '(self)', 'remove': '(self)', 'boot': '(self, on, consent=False)', 'usb_off': '(self)',
+               'clean_up': '(self)', 'retry_restore': '(self)', 'more': '(self)', 'report_context': '(self)',
+               'snapshot': '(self)'},
 }
 SESSION = {'run_session': '(self, kind, options)', 'clean_stop': '(self, reason)', 'busy': '(self)'}
 

@@ -185,6 +185,18 @@ class ReachServiceMode(unittest.TestCase):
 
         self.assertEqual((ctx.exception.code, goggles.enabled), ('not_goggles3', 0))
 
+    def test_mac_refusal_of_an_integra_says_the_experimental_path_is_windows_only(self):
+        import device_profiles
+        why = device_profiles.PROFILES['zv901'].why
+        goggles = FakeGoggles(answers=[dict(model='DJI Goggles Integra', refused=True, why=why)])
+        deps, _, _ = make_deps(open_results=[goggles])
+
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.reach_service_mode(deps, FakeAdb(online_after=99), Recorder().emitter)
+
+        self.assertIn('the Windows program has an experimental path', str(ctx.exception))
+        self.assertEqual(str(ctx.exception).count('Goggles Integra'), 1)     # review 3 m2: the model name once
+
     def test_goggles_that_refuse_service_mode_end_the_session(self):
         deps, _, _ = make_deps(open_results=[FakeGoggles(enable_ok=False)])
 

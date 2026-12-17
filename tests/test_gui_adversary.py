@@ -39,10 +39,32 @@ FUZZ = (None, True, False, 1, 0, 'true', 'yes', '', 'deovr', sl.BRIDGE_FLAG, sl.
 SKIP = {'report.send'}      # the hub upload (network); it builds no session
 
 
+def fake_analog_panel(base, spawned):
+    """Lane 171-analog: the window's analog panel on fakes for the sweep (no USB bus, no network, no adb); a spawn of
+    the analog CLI is recorded in `spawned` instead of run."""
+    from gui import analog as analog_mod
+    from gui import analog_channel as ch
+    from gui import analog_runner as ar
+
+    def popen(argv, **_k):
+        spawned.append(list(argv))
+        raise OSError('the sweep never runs the analog CLI')
+
+    def build(bus):
+        runner = ar.Runner(base / 'analog', program=['analog'], popen=popen, lock_path=base / 'analog.lock')
+        return analog_mod.AnalogApi(runner=runner, packages=ch.PackageStore(base / 'packages'), channel=lambda: None,
+                                    usb_nodes=lambda: [], guard=lambda: False, assistant=lambda: [],
+                                    adb_path=base / 'adb.exe', adb_version=lambda path: None, emit=bus.emit)
+    return build
+
+
 @pytest.fixture
-def exposed(monkeypatch):
+def exposed(monkeypatch, tmp_path):
     """(desktop, sessions, exposed {name: fn}) with Session's start / stop recorded instead of run."""
     sessions = []
+    analog_spawns = []
+    monkeypatch.setattr(host, 'analog_panel', fake_analog_panel(tmp_path, analog_spawns))
+    monkeypatch.setattr('gui.analog.ACTIVE', None)
 
     def run_session(self, kind, options):
         sessions.append((kind, [str(o) for o in options]))

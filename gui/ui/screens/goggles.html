@@ -109,13 +109,28 @@
   <div class="prog" id="gg-n3prog" hidden></div>
   <div class="msg" id="gg-n3msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
 </div>
+
+<div class="card" id="gg-n3streambox" hidden>
+  <h3><svg class="i warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="goggles.n3_picture_experimental">N3 picture &middot; experimental</span></h3>
+  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="goggles.the_n3_is_not_officially_supported">The DJI Goggles N3 is not officially supported. The community has got the live PC picture into the N3 on some firmware (tested on 01.00.0400 and 01.00.0900); on other firmware DJI has closed the way in and nothing is sent to the goggles. See the firmware page.</span></div>
+  <div class="note"><svg class="i warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="goggles.this_turns_on_root_adb_on_the_n3">This turns on root ADB on the goggles and sends your PC screen to them. Stop brings the DJI screen back, but root ADB stays on until you switch the goggles off and on. Start this only with an N3 as the one DJI device on USB.</span></div>
+  <fieldset class="lock" data-lock>
+  <label class="checkbox lockable"><input type="checkbox" id="gg-n3streamack"><span data-i18n="goggles.i_understand_this_is_experimental_n3">I understand this is experimental and I am using an N3. Show my PC screen on it.</span></label>
+  <div class="bar lockable">
+    <button class="go" type="button" id="gg-n3stream" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="goggles.show_my_screen_on_the_n3">Show my screen on the N3 (experimental)</span></button>
+  </div>
+  <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="goggles.stop_the_stream_to_change_these">Stop the stream to change these.</span></p>
+  </fieldset>
+  <div class="prog" id="gg-n3streamprog" hidden></div>
+  <div class="msg" id="gg-n3streammsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
+</div>
 <script>
 (function(){
   'use strict';
   const $ = id => document.getElementById(id);
   const sec = $('scr-goggles') || document.querySelector('[data-screen="goggles"]');
   const IDLE = ['checking', 'nogoggles', 'ready', 'ended', 'error'];   // no session: the table and the boxes
-  const MINE = ['bridge', 'n3_report'];
+  const MINE = ['bridge', 'n3_report', 'n3_stream'];
   const N3 = 'zv300';
   const CONSENT = 'goggles2_needs_consent';      // = gui/texts.CONSENT_CODE
   const WAIT_S = 20;          // the start's own progress gives way to the status progress, at the latest after this
@@ -182,6 +197,7 @@
     $('gg-notice').hidden = !boxed; $('gg-risklabel').hidden = !boxed;
     $('gg-bstart').textContent = boxed ? ggl.t('goggles.start_goggles_2') : ggl.t('goggles.start');
     $('gg-n3box').hidden = !(cur && cur.code === N3);
+    $('gg-n3streambox').hidden = !(cur && cur.code === N3);   // 172-n3: the experimental N3 picture
     $('gg-g3box').hidden = !(cur && cur.path === 'receiver');
     $('gg-nobox').hidden = !(cur && cur.path === 'refused' && cur.code !== N3);
     if (cur && cur.path === 'receiver') $('gg-g3text').textContent = cur.supported ? ggl.t('goggles.start_the_picture_on_home') : ggl.t('goggles.start_on_home_the_model_is');
@@ -193,6 +209,7 @@
     const boxed = !(cur && cur.path === 'bridge' && cur.risk === false);
     $('gg-bridge').disabled = (boxed && !$('gg-risk').checked) || !idle;
     $('gg-n3').disabled = !$('gg-n3ack').checked || !idle;
+    $('gg-n3stream').disabled = !$('gg-n3streamack').checked || !idle;
   }
   function refresh(){ return api ? Promise.resolve(api.goggles.devices()).then(render, e => say('gg-listmsg', String(e), true)) : Promise.resolve(); }
   function choose(tr, name){
@@ -257,6 +274,7 @@
   ggl.on('screen', id => { if (id === 'goggles') refresh(); });
   $('gg-risk').addEventListener('change', buttons);
   $('gg-n3ack').addEventListener('change', buttons);
+  $('gg-n3streamack').addEventListener('change', buttons);
   ggl.ready.then(a => {
     api = a;
     refresh();
@@ -265,6 +283,8 @@
       () => api.goggles.start_bridge($('gg-risk').checked === true), 'gg-msg'));
     $('gg-n3').addEventListener('click', e => begin(e.currentTarget, 'gg-n3prog', ggl.t('goggles.reading_the_n3'),
       () => api.goggles.n3_report($('gg-n3ack').checked === true), 'gg-n3msg'));
+    $('gg-n3stream').addEventListener('click', e => begin(e.currentTarget, 'gg-n3streamprog', ggl.t('goggles.starting_the_n3_picture'),
+      () => api.goggles.n3_stream($('gg-n3streamack').checked === true), 'gg-n3streammsg'));
     $('gg-cancel').addEventListener('click', e => stop(e.currentTarget));
     $('gg-stop').addEventListener('click', e => stop(e.currentTarget));
     // the table follows plugging and unplugging while this screen is open and no session runs (PnP list only)

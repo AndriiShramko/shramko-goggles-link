@@ -24,7 +24,11 @@ NOT_READY = 'This part of the window comes in the next step.'
 DEVICE_EVERY_S = 2.0          # task limit: the PnP listing at most every 2 s, and only while no session runs
 IDLE_STATES = ('idle', 'nogoggles', 'ready')   # an 'ended' / 'error' result stays on Home until the next Start
 RESULT_STATES = ('ended', 'error')            # R1: listed too (DeviceWatch.seen), but no status replaces the result
-NOGOGGLES_TEXT = 'Connect the DJI Goggles 3 to this PC with a USB cable and switch them on.'
+NOGOGGLES_TEMPLATE = ('Connect your DJI goggles to this PC with a USB cable and switch them on. '
+                      'Works with {supported}; {experimental} is experimental.')
+import shramko_goggles_link  # noqa: E402,F401 - puts orchestrator/ on sys.path
+import device_profiles  # noqa: E402,I001
+NOGOGGLES_TEXT = device_profiles.supported_sentence(NOGOGGLES_TEMPLATE)   # English, models from PROFILES
 READY_TEXT = '%s connected.'
 TWO_TEXT = 'Two or more goggles are connected: choose one on the Goggles screen.'
 # U5 (lead 26, G8 B: the Integra showed as "e3t connected." and Start failed with the console's refusal): a device the
@@ -39,10 +43,35 @@ BRIDGE_SCREEN = 'goggles'
 # "before Start" line, not a refusal (only the bridge's own "no answer to the simulator-mode request" says it is
 # closed). A Goggles 2 keeps the Goggles screen with its risk box (gui/goggles.RISK_CODES).
 INTEGRA_DEVICE = 'DJI Goggles Integra'
+# 1.7.1 field finding: a Goggles 3 switched on by charging can show as e3t-<serial> with the Integra's USB layout
+E3T_DEVICE = 'DJI Goggles 3 or Goggles Integra'
+E3T_TEXT = ('DJI goggles connected ({name}): a Goggles 3 or a Goggles Integra, their USB name does not say which. '
+            'Start asks them for their model first.')
+E3T_NODRIVER_TEXT = ('DJI goggles found ({name}): a Goggles 3 or a Goggles Integra, their USB name does not say which. '
+                     'Windows has no working USB driver for them, so their model cannot be read; nothing was sent to '
+                     'them. DJI Goggles 3 that were switched on by charging can show like this: switch them on with the '
+                     'power button and connect them again. A Goggles Integra needs the USB driver of DJI Assistant 2.')
+# 172-n3 (Andrey 14.12: "В программе я вижу только Google 3 и Integra… Почему там нету упоминаний, что N3 тоже
+# работает?"). An N3 (code zv300) is its own Home state: never the Goggles-3 "ready + Start" path (the launcher
+# refuses zv300 for the receiver anyway, but Home must not look like it would stream to it). It gets a truthful
+# line and the way to the Goggles screen, where the experimental N3 picture (gui/goggles.n3_stream) lives.
+N3_DEVICE = 'DJI Goggles N3'
+N3_CODE = 'zv300'
+N3_HOME_TEXT = ('DJI Goggles N3 found. N3 support is experimental and community-tested on some firmware. Open '
+                'the Goggles screen to try the experimental N3 picture.')
+N3_SCREEN = 'goggles'
 # u161-ux S2 item 4: only the steps that really matter, per detected model (gui/texts.py, diag-a.md section 9)
 from gui.texts import BEFORE_START_BRIDGE as BEFORE_START_VF  # noqa: E402
 from gui.texts import BEFORE_START_G3  # noqa: E402
 STEP_KEYS = ('step', 'step_id', 'step_n', 'steps_total', 'since', 'device', 'path')
+
+
+def nogoggles_text():
+    """The first-screen line with nothing on USB: models named from PROFILES, in the window's language."""
+    import shramko_goggles_link  # noqa: F401,F811 - puts orchestrator/ on sys.path
+    import device_profiles
+    return device_profiles.supported_sentence(i18n.tr('py.home.nogoggles', NOGOGGLES_TEMPLATE),
+                                               i18n.tr('py.home.joiner', ' and '))
 
 
 def goggles_on_usb(bus_name=None):
@@ -50,7 +79,7 @@ def goggles_on_usb(bus_name=None):
     SetupAPI enumeration, read-only; no adb, no USB write). Raises where there is no listing (not Windows).
     A Goggles 2 / Integra (by its USB name, or the Integra's e3t-<serial> with the Goggles 2 / Integra USB layout)
     gives ('ready', BRIDGE_HINT, BRIDGE_DEVICE, 'bridge'). `bus_name`: the device `--goggles <name>` takes (R2)."""
-    import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
+    import shramko_goggles_link  # noqa: F401,F811 - puts orchestrator/ on sys.path
     import device_profiles
     import winpnp
     try:
@@ -58,11 +87,21 @@ def goggles_on_usb(bus_name=None):
     except device_profiles.TwoGoggles:
         return 'ready', i18n.tr('py.home.two', TWO_TEXT), None
     if not nodes:
-        return 'nogoggles', i18n.tr('py.home.nogoggles', NOGOGGLES_TEXT), None
+        return 'nogoggles', nogoggles_text(), None
     bus = winpnp.goggles_name(nodes)
     layout = {n['mi']: winpnp.iface_tag(n) for n in nodes if n.get('mi') is not None}
     code, verdict = device_profiles.classify_usb(bus, layout) if (bus or layout) else (None, 'unknown')
-    if device_profiles.dispatch(code, verdict, experimental=True) == 'bridge':
+    route = device_profiles.dispatch(code, verdict, experimental=True)
+    if code == N3_CODE:
+        # 172-n3, the one N3 path (it replaces 1.7.1's 'nogoggles'/'found' N3 line; zv300 is the only support='no'
+        # profile, and dispatch still refuses it before any packet): never the Goggles-3 Start, its own 'n3' path
+        return 'ready', i18n.tr('py.home.n3', N3_HOME_TEXT), N3_DEVICE, 'n3', {'risk': True}
+    if route == 'bridge' and code is None and bus.lower() == device_profiles.E3T_NAME \
+            and layout == device_profiles.SHARED_LAYOUT:
+        e3t = e3t_on_usb(nodes)
+        if e3t:
+            return e3t
+    if route == 'bridge':
         from gui.goggles import bridge_risk
         # review 28 M1: the full USB name (with the serial) names THIS device for the Goggles 2 marks (with_marks)
         full = next((n.get('bus_name') for n in nodes if n.get('mi') is None and n.get('bus_name')), '') or ''
@@ -74,12 +113,37 @@ def goggles_on_usb(bus_name=None):
     return 'ready', i18n.tr('py.home.ready', READY_TEXT.replace('%s', '{name}'), name=name), name
 
 
+def e3t_on_usb(nodes):
+    """1.7.1 field finding: Home for the one e3t device with the layout Goggles 3 and Integra share, as the console
+    treats it (device_profiles.asks_model). No usable driver: the console refuses, so no Start here either. DJI's driver
+    (libusb0_device): Start runs the bridge session, which asks the model first (Integra: its picture; Goggles 3: handed
+    over to the Goggles 3 path). Another usable driver (WinUSB): Start runs the Goggles 3 session, which asks the model
+    first and refuses anything but a Goggles 3, as the console does. None: not that device (two DJI devices, ...)."""
+    import device_profiles
+    import winpnp
+    devs = winpnp.dji_devices()
+    if len(devs) != 1 or not device_profiles.asks_model(devs[0], devs):
+        return None
+    full = devs[0].get('bus_name') or ''
+    short = full.split('-')[0]
+    if not device_profiles.driver_bound(nodes):
+        return 'nogoggles', i18n.tr('py.home.e3t_nodriver', E3T_NODRIVER_TEXT, name=short), None, 'found'
+    text = i18n.tr('py.home.e3t', E3T_TEXT, name=short)
+    control = next((n for n in nodes if n.get('mi') == device_profiles.CONTROL_MI), {})
+    if (control.get('service') or '').lower() == 'libusb0_device':      # bridge_goggles2.DRIVER_SERVICE
+        return 'ready', text, E3T_DEVICE, 'bridge', {'risk': False, 'bus_name': full,
+                                                     'before': texts.localize(BEFORE_START_VF)}
+    return 'ready', text, E3T_DEVICE
+
+
 def listing_payload(result):
     """goggles_on_usb()'s (state, text, device[, path]) as a status payload; 'path': 'bridge' only for a Goggles 2 /
     Integra (Home shows BRIDGE_HINT and the Goggles button)."""
     state, text, device, *path = result
     payload = {'state': state, 'kind': None, 'text': text, 'device': device}
-    if path and path[0]:
+    if path and path[0] == 'found':
+        payload['found'] = True
+    elif path and path[0]:
         payload['path'] = path[0]
         if len(path) > 1 and isinstance(path[1], dict):
             payload.update(path[1])   # S1: 'risk' (Goggles 2: the Goggles screen's box), 'before' (Integra)
@@ -127,7 +191,7 @@ class DeviceWatch:
         except Exception:  # noqa: BLE001 - no listing here: Home keeps its state
             return None
         self.seen = payload
-        if payload.get('state') == 'nogoggles':
+        if payload.get('state') == 'nogoggles' and not payload.get('found'):
             from gui.goggles import marks_for
             marks_for(self.bus).keep(())   # review 28 m4: nothing on USB, so no device keeps a Goggles 2 mark
         if result:
@@ -351,7 +415,7 @@ def pc_encoders(analysis=None, autotune=None):
     """The Goggles 3 encoders this PC has (autotune.candidates: its graphics cards, then x264), None if unknown."""
     try:
         if autotune is None:
-            import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+            import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
             import autotune
         out = []
         for p in autotune.candidates(analysis if analysis is not None else autotune.analyse()):
@@ -485,7 +549,7 @@ def option_value(options, flag):
 def encoder_words(encoder, plan_words):
     """M1 (review 29): the words the sender really passes to `encoder` for the plan's `encoder_preset` entry
     (eyepiece_pc.encoder_words, the helper its `_encoder_args` uses), never the plan's raw words."""
-    import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+    import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
     import eyepiece_pc
     return eyepiece_pc.encoder_words(encoder, plan_words or '')
 
@@ -516,7 +580,7 @@ def sender_ffmpeg():
     """m5 (review 29): the ffmpeg the sender resolves (eyepiece_pc.find_ffmpeg, the bundled one first), so the plan
     shown here reads the same tuning-cache entry the sender reads. None when there is none."""
     try:
-        import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+        import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
         import eyepiece_pc
         return eyepiece_pc.find_ffmpeg(None)
     except (SystemExit, Exception):  # noqa: BLE001 - no ffmpeg: autotune.plan's own lookup, as the sender's
@@ -553,7 +617,7 @@ def receiver_plan(base=(), analysis=None, autotune=None):
     'hybrid' (Intel draws the screen, a second GPU without one: autotune.default_preset), 'one_gpu' (one GPU draws the
     screen and runs games), 'default'."""
     if autotune is None:
-        import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+        import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
         import autotune
     if analysis is None:
         analysis = autotune.analyse()
@@ -664,7 +728,7 @@ class HomeApi(js.HomeApi):
                 return dict(js.fail('bridge', texts.localize(texts.BOX_START_TEXT)), screen=BRIDGE_SCREEN)
             # S1 item 1: an Integra starts here, the same session as the Goggles screen's start_bridge: only the
             # bridge flag and the table's choice (A1: Home's base options never reach the bridge)
-            import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
+            import shramko_goggles_link  # noqa: F401,F811 - puts orchestrator/ on sys.path
             import device_profiles
             chosen =str((opts or {}).get('goggles') or '').strip()
             # B1 item 3 + A (review 29, lead): the chip's flags only together with `--goggles <bus name>` of this
@@ -709,7 +773,7 @@ class HomeApi(js.HomeApi):
     def monitors(self):
         # u162-res: the --list-monitors data from autotune.analyse(), no goggles contact
         try:
-            import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+            import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
             import autotune
             return js.ok(monitors=monitor_rows(autotune.analyse()))
         except Exception as e:  # noqa: BLE001 - an answer, never an exception out of the API
@@ -844,6 +908,45 @@ class HomeApi(js.HomeApi):
 
     def restore_usb(self):
         return self._session.run_session('restore_usb', ['--restore-usb'])
+
+    def close_assistant(self, end_background):
+        """Only after the person's yes in the window's DJI Assistant 2 question. `end_background` True only after the
+        second yes (its window is gone, a program of it still runs). A window of Assistant is never forced."""
+        if self._session.busy():
+            return js.fail('busy', i18n.tr('py.home.settings_busy', 'Settings cannot change while a session runs. Press Stop first.'))
+        import shramko_goggles_link as sl       # puts orchestrator/ on sys.path
+        import winpnp
+        try:
+            state = winpnp.close_dji_assistant(end_background=end_background is True)
+        except winpnp.AssistantUnknown:          # lead decision A1: the process list could not be read: nothing ended
+            sl.log_only('window: DJI Assistant 2: the process list could not be read, nothing was ended')
+            return js.fail('assistant_unknown', texts.localize(texts.ASSISTANT_OPEN_TEXT))
+        sl.log_only('window: DJI Assistant 2 after the person asked to close it (end_background=%s): %s'
+                    % (end_background is True, state))
+        if state == 'closed':
+            return js.ok(closed=True)
+        if state == 'background' and end_background is True:     # lead decision A7: the second yes ended nothing
+            return js.fail('assistant_not_ended', texts.localize(texts.ASSISTANT_NOT_ENDED_TEXT))
+        if state == 'background':
+            return js.fail('assistant_background', texts.localize(texts.ASSISTANT_BACKGROUND_TEXT))
+        if state == 'kept':                     # lead decision A2: no "End it" dialog; its window is gone: no "look"
+            return js.fail('assistant_kept', texts.localize(texts.ASSISTANT_OPEN_TEXT))
+        return js.fail('assistant_window', texts.localize(texts.ASSISTANT_STAYS_TEXT))
+
+    def pause_analog(self, consent):
+        """Only from the window's P1 question (shell.html analogPause): Continue = True, Cancel = False. Logged; the
+        yes holds for one start (gui/stream.py Session.allow_pause)."""
+        yes = consent is True
+        try:
+            import shramko_goggles_link as sl   # puts orchestrator/ on sys.path
+            sl.log_only('window: P1 (pause Analog FPV until the goggles are switched off and on): %s'
+                        % ('Continue pressed, for the next start only' if yes else 'Cancel'))
+        except Exception:  # noqa: BLE001 - the log is a record, never a reason not to answer
+            pass
+        allow = getattr(self._session, 'allow_pause', None)
+        if not callable(allow):
+            return js.ok(armed=False)
+        return allow(yes)
 
     def open_logs(self):
         try:

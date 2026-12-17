@@ -183,6 +183,13 @@ LOST_TEXT = ('The connection to the goggles ended (%s). For the picture again: c
              'them on and start again.')
 
 
+def _tg_refused(deploy):
+    """171 coexist (rule L): this backend never takes the analog lock L, so on goggles with tinkerglass' Analog FPV
+    deploy's (and uninstall's) coexist_gate refuses B6n before any write (TgRefused, a RuntimeError). () when the
+    deploy module has none."""
+    return getattr(deploy, 'TgRefused', ())
+
+
 def _deploy(deps, adb, events):
     """Install and start the receiver. Every failure ends the session; none of them is tried again."""
     deploy = deps.deploy
@@ -193,6 +200,8 @@ def _deploy(deps, adb, events):
         raise Fatal('deploy_safety_stop', 'Setting up the receiver stopped for safety: %s' % e) from e
     except deploy.TmpRefused as e:
         raise Fatal('deploy_refused', 'Setting up the receiver stopped: %s' % e) from e
+    except _tg_refused(deploy) as e:    # before RuntimeError: its own text, never "Setting up ... failed"
+        raise Fatal('tinkerglass', str(e)) from e
     except (RuntimeError, SystemExit) as e:
         if not adb.find_goggles():
             raise Fatal('goggles_lost', LOST_TEXT % 'they went away while the receiver was being set up') from e
@@ -256,6 +265,8 @@ def run_uninstall(deps, adb, events):
         raise Fatal('deploy_safety_stop', 'Uninstall stopped for safety: %s' % e) from e
     except deps.deploy.TmpRefused as e:
         raise Fatal('uninstall_failed', deps.deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary)) from e
+    except _tg_refused(deps.deploy) as e:      # rule L: B6n, nothing removed and nothing written
+        raise Fatal('tinkerglass', str(e)) from e
     except (RuntimeError, SystemExit) as e:     # UninstallFailed, VendorRefused, a failed upload: not "Setup failed"
         raise Fatal('uninstall_failed', str(getattr(e, 'code', None) or e)) from e
     events.state('done')

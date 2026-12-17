@@ -189,6 +189,18 @@ class BusyClaim(Refused):
     waiting loop, no attempt counted, nothing written."""
 
 
+class AssistantRefused(Refused):
+    """DJI Assistant 2 runs (it may be updating these goggles' firmware): checked before every open, a reconnect
+    included; nothing is opened and the run ends (the launcher says its ASSISTANT_OPEN_TEXT)."""
+
+
+class AssistantUnknownRefused(AssistantRefused):
+    """Lead decision A1: the check for DJI Assistant 2 failed (the process list could not be read): handled as if it
+    ran, nothing is opened and the run ends (the launcher says its ASSISTANT_UNKNOWN_TEXT)."""
+
+
+ASSISTANT_RUNS_TEXT = 'DJI Assistant 2 is running: nothing more is sent to the goggles.'
+ASSISTANT_UNKNOWN_RUNS_TEXT = 'Could not check whether DJI Assistant 2 is running: nothing more is sent to the goggles.'
 BUSY_TEXT = ("Another program holds the goggles' USB link, most likely DJI Assistant 2. Close DJI Assistant 2, "
              'then start again.\n  Nothing was sent to the goggles.')
 LIBUSB_ERROR_BUSY = -6                            # libusb1 code
@@ -570,7 +582,7 @@ def probe_identity(inner, seq, *, clock=time.monotonic):
     return None
 
 
-def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic):
+def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic, choice=''):
     """1.6.7 F3: one identity request before the encoder test, so that the run knows which goggles it has even on a PC
     whose video card cannot encode for this path. The same request in the same form as at every later open
     (transport_factory): the one-device rule first, then open, the stage-1 guard, probe_identity, close.
@@ -578,8 +590,8 @@ def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic
     ZV900, ZV901, silence, no device or a failed open: the run goes on as it always did, with all of the engine's
     PROBE_ATTEMPTS (review of F3: goggles still starting up at this request keep their three tries after the encoder
     test). Refused when there is another DJI device or a busy claim; IdentityRefused for any other model
-    (Goggles3Answered for ZV902)."""
-    if check_one_device(pnp, dev.get('bus_name') or '', dev.get('port') or '') is False:
+    (Goggles3Answered for ZV902). `choice`: as for transport_factory (several DJI devices, lane 171-multi)."""
+    if check_pick(pnp, dev.get('bus_name') or '', dev.get('port') or '', choice, open_inner) is False:
         return                            # gone from USB: the engine waits for it, as before
     try:
         inner = open_inner(dll)
@@ -1774,13 +1786,25 @@ def is_control_node(node):
         return True
 
 
-def device_selector(up):
-    """select_control_device that refuses (DeviceRefused) when upstream's backend list holds more than one
-    2ca3:0020 MI_04 node; with one, the list goes to upstream's own selector unchanged. Nothing is opened."""
+def device_selector(up, bus_name=''):
+    """select_control_device for upstream's ControlUsb. Nothing is opened, claimed or written here.
+
+    Without `bus_name` (one DJI device on USB, D5): refused (DeviceRefused) when upstream's backend list holds more
+    than one 2ca3:0020 MI_04 node; with one, the list goes to upstream's own selector unchanged.
+    With `bus_name` (several DJI devices on USB and this one chosen, lane 171-multi): only the MI_04 node whose
+    device reports that bus name goes to upstream's selector (by_bus_name); no other node is opened by upstream."""
     base = up.usb.select_control_device
 
     def select(devices):
         devices = list(devices)
+        if bus_name:
+            picked = by_bus_name([d for d in devices if is_control_node(d)], bus_name)
+            try:
+                return base(picked)
+            except BaseException:         # LinkSpeedError, RuntimeError: the name request's handle is let go (R2)
+                for node in picked:
+                    let_go(node)
+                raise
         n = sum(1 for d in devices if is_control_node(d))
         if n > 1:
             raise DeviceRefused(two_devices_text('%d control interfaces of DJI devices on the DJI driver' % n))
@@ -1788,14 +1812,66 @@ def device_selector(up):
     return select
 
 
-def control_opener(up, write_size=16384):
-    """dll -> upstream ControlUsb, refused when the backend shows more than one DJI control interface
-    (nothing is written by opening); a busy claim of interface 4 raises BusyClaim (D17)."""
-    def open_inner(dll):
-        real = up.usb.select_control_device
-        up.usb.select_control_device = device_selector(up)
+def let_go(node):
+    """Close whatever PyUSB holds open on one backend node (a string request opens a handle); never a claim."""
+    try:
+        import usb.util
+        usb.util.dispose_resources(node)
+    except Exception:  # noqa: BLE001 - nothing was claimed on it: nothing to undo
+        pass
+
+
+def by_bus_name(nodes, bus_name):
+    """[the one MI_04 node of `nodes` whose device reports `bus_name` in full], or [] when every node answered with
+    another name (the chosen device has no control link now: upstream's selector then says it waits).
+
+    The name test is goggles_usb's libusb0 matcher (_node_bus_name): standard GET_DESCRIPTOR string requests only (no
+    DUML, no bulk transfer, no claim), bounded by goggles_usb.SCAN_S for all nodes; every node not taken is let go
+    at once. Two nodes reporting the name, or any node whose name could not be read (even beside one that reports
+    it: the mute one may carry the same name, as a Goggles 3 in its charger boot calls itself e3t-<serial> and the
+    Goggles 3 and the Integra can share the serial): DeviceRefused, every node let go, nothing was claimed."""
+    import goggles_usb
+    deadline = goggles_usb._clock() + goggles_usb.SCAN_S
+    hits, unread = [], 0
+    for node in nodes:
         try:
-            return up.usb.ControlUsb(dll, write_size=write_size)
+            hit = goggles_usb._node_bus_name(node, bus_name, deadline)
+        except Exception:  # noqa: BLE001 - a node that cannot be asked is a doubt
+            hit = None
+        if hit is True:
+            hits.append(node)
+            continue
+        unread += hit is None
+        let_go(node)
+    if len(hits) > 1 or unread:           # ambiguity of any kind (A1): refused before upstream claims a node
+        for node in hits:
+            let_go(node)
+        if len(hits) > 1:
+            raise DeviceRefused(same_name_text(bus_name, '%d control interfaces on the DJI driver' % len(hits)))
+        raise DeviceRefused(unread_name_text(bus_name))
+    return hits
+
+
+class ControlOpener:
+    """dll -> upstream ControlUsb (the default open_inner); nothing is written by opening; a busy claim of interface 4
+    raises BusyClaim (D17). `bus_name` is the launcher's pick. `by_name` is set by check_pick() before every open:
+    False with one DJI device on USB (device_selector without a name, D5: more than one DJI control interface in the
+    backend refuses), True with several and this one chosen (only the control interface that reports `bus_name`)."""
+
+    def __init__(self, up, write_size=16384, bus_name=''):
+        self.up, self.write_size, self.bus_name, self.by_name = up, write_size, bus_name or '', False
+
+    def __call__(self, dll):
+        usb_api = self.up.usb
+        real = usb_api.select_control_device
+        if self.by_name:
+            if not self.bus_name.strip():
+                raise DeviceRefused(no_pick_text(self.bus_name))
+            usb_api.select_control_device = device_selector(self.up, self.bus_name)
+        else:
+            usb_api.select_control_device = device_selector(self.up)
+        try:
+            return usb_api.ControlUsb(dll, write_size=self.write_size)
         except Refused:
             raise
         except Exception as e:
@@ -1803,8 +1879,11 @@ def control_opener(up, write_size=16384):
                 raise BusyClaim(BUSY_TEXT) from e
             raise
         finally:
-            up.usb.select_control_device = real
-    return open_inner
+            usb_api.select_control_device = real
+
+
+def control_opener(up, write_size=16384, bus_name=''):
+    return ControlOpener(up, write_size, bus_name)
 
 
 def two_devices_text(what):
@@ -1812,29 +1891,96 @@ def two_devices_text(what):
             'again.\n  Nothing was sent to them.' % what)
 
 
-def check_one_device(pnp, bus_name, port):
-    """The one-device rule (D5) from PnP data: `pnp()` lists the DJI devices (winpnp.dji_devices). None when
-    exactly one is there and it is the launcher's pick (same bus name and port); False when none is there
-    (gone, no attempt); DeviceRefused when there are more, or the one is another device. Sends nothing."""
+def choose_text(what):
+    """Several DJI devices and no choice: the launcher's choose words (the window says "choose them on the Goggles
+    screen" instead, gui/texts.py)."""
+    return ('More than one DJI device is on USB (%s): choose one with --goggles <name>, or unplug the other DJI '
+            'device (or switch it off) and run again.\n  Nothing was sent to them.' % what)
+
+
+def same_name_text(name, what):
+    return ('More than one DJI device on USB answers to the name "%s" (%s), so this program cannot tell which one '
+            'you chose. Unplug the other DJI device (or switch it off) and run again.\n  Nothing was sent to them.'
+            % (name, what))
+
+
+def unread_name_text(name):
+    return ('Several DJI devices are on USB and the USB name of one of them could not be read, so this program '
+            'cannot tell which one is "%s". Unplug the other DJI device (or switch it off) and run again.\n'
+            '  Nothing was sent to them.' % name)
+
+
+def no_pick_text(name):
+    return ('Several DJI devices are on USB and this run cannot open "%s" by its USB name. Unplug the other DJI '
+            'device (or switch it off) and run again.\n  Nothing was sent to them.' % name)
+
+
+CHOSEN = 'chosen'                                 # check_one_device: several DJI devices, the pick is the chosen one
+
+
+def goggles_choice(argv):
+    """The user's choice of DJI device, as winpnp.pick_device reads it: --goggles <name> in `argv` (the window passes
+    the selected row's bus name), else winpnp.SELECT, else SHRAMKO_GOGGLES (main() sets it from --goggles); ''."""
+    args = [str(a) for a in (argv or [])]
+    if '--goggles' in args[:-1]:
+        return args[args.index('--goggles') + 1].strip()
+    winpnp = sys.modules.get('winpnp')
+    picked = (getattr(winpnp, 'SELECT', None) or {}).get('bus_name') if winpnp is not None else None
+    return str(picked or os.environ.get('SHRAMKO_GOGGLES') or '').strip()
+
+
+def check_one_device(pnp, bus_name, port, choice=''):
+    """The device rule from PnP data before every open: `pnp()` lists the DJI devices (winpnp.dji_devices). Sends
+    nothing. None there: False (gone, no attempt).
+
+    One device (D5): None when it is the launcher's pick (same bus name and port), else DeviceRefused.
+    Several (lane 171-multi): without `choice` (--goggles, the window's selected row) DeviceRefused with choose_text.
+    With it, exactly one of them must answer to the choice (its full bus name or the part before '-', as
+    winpnp.pick_device) and be the pick: then CHOSEN (the opener takes only that device, by its bus name). None
+    answers: False (the chosen one is gone: no attempt). Two or more: DeviceRefused (Goggles 3 and Integra share a
+    serial, and a Goggles 3 in its charger boot calls itself e3t-<serial> too)."""
     devices = list(pnp() or [])
     if not devices:
         return False
-    if len(devices) > 1:
-        raise DeviceRefused(two_devices_text(', '.join(str(d.get('bus_name') or d.get('instance_id') or '?')
-                                                       for d in devices)))
-    got = devices[0]
 
     def norm(text):
         return (text or '').strip().lower()
+    seen = None
+    if len(devices) > 1:
+        names = ', '.join(str(d.get('bus_name') or d.get('instance_id') or '?') for d in devices)
+        want = norm(choice)
+        if not want:
+            raise DeviceRefused(choose_text(names))
+        named = [d for d in devices if want in (norm(d.get('bus_name')), norm(d.get('bus_name')).split('-')[0])]
+        if not named:
+            return False
+        if len(named) > 1:
+            raise DeviceRefused(same_name_text(choice.strip(), ', '.join(
+                '%s at %s' % (d.get('bus_name') or '?', d.get('port') or '?') for d in named)))
+        devices, seen = named, CHOSEN
+    got = devices[0]
     if (norm(got.get('bus_name')), norm(got.get('port'))) != (norm(bus_name), norm(port)):
         raise DeviceRefused('Another DJI device is on USB now ("%s" at %s, not "%s" at %s). Run again with the '
                             'goggles only.\n  Nothing was sent to it.'
                             % (got.get('bus_name') or '', got.get('port') or '', bus_name or '', port or ''))
+    return seen
+
+
+def check_pick(pnp, bus_name, port, choice, open_inner):
+    """check_one_device, then tell the opener how to open: False (no device: no attempt), else None. With several
+    DJI devices (CHOSEN) an opener that cannot pick by bus name (no `by_name`) is refused: fail closed."""
+    seen = check_one_device(pnp, bus_name, port, choice)
+    if seen is False:
+        return False
+    if seen == CHOSEN and not hasattr(open_inner, 'by_name'):
+        raise DeviceRefused(no_pick_text(bus_name))
+    if hasattr(open_inner, 'by_name'):
+        open_inner.by_name = seen == CHOSEN
     return None
 
 
 def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, open_inner=None,
-                      clock=time.monotonic, goggles2_consent=False, on_frame=None):
+                      clock=time.monotonic, goggles2_consent=False, on_frame=None, assistant=None, choice=''):
     """BridgeEngine transport_factory: the chosen device only, behind GuardedTransport, after the identity probe.
 
     Every call first checks the one-device rule from PnP data (`pnp`, winpnp.dji_devices): more than one DJI
@@ -1851,8 +1997,13 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
     closes the link and raises ConsentRefused (GOGGLES2_CONSENT_TEXT; event 'refused' with code
     GOGGLES2_CONSENT_CODE); a ZV901 (Integra) never needs it.
     factory.state: failed (int), refused (message or None), refused_as (the Refused type), identity (the last
-    accepted Identity)."""
-    open_inner = open_inner or control_opener(up, write_size)
+    accepted Identity). Lane 171-multi: with several DJI devices on USB the `choice` (goggles_choice) must name
+    exactly the pick, and the default opener then takes only the control interface that reports `bus_name`
+    (check_pick, by_bus_name); the identity reply still decides as above."""
+    open_inner = open_inner or control_opener(up, write_size, bus_name)
+    if assistant is None:                 # [(pid, name, path)] of running DJI Assistant 2 programs
+        import winpnp
+        assistant = winpnp.dji_assistant_processes
     retry = getattr(getattr(up, 'usb', None), 'UsbTransportError', BridgeError)
     state = dict(failed=0, refused=None, refused_as=IdentityRefused, identity=None)
 
@@ -1864,8 +2015,14 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
         if state['refused']:
             raise state['refused_as'](state['refused'])
         try:
-            if check_one_device(pnp, bus_name, port) is False:
-                raise retry('no DJI device on USB')       # gone: no attempt, the engine waits and retries
+            running = assistant()
+        except Exception:  # noqa: BLE001 - winpnp.AssistantUnknown, or any failure of the check: fail closed (A1)
+            refuse(ASSISTANT_UNKNOWN_RUNS_TEXT, AssistantUnknownRefused)
+        if running:                       # opened after the start (to update these goggles?): nothing is opened
+            refuse(ASSISTANT_RUNS_TEXT, AssistantRefused)
+        try:
+            if check_pick(pnp, bus_name, port, choice, open_inner) is False:
+                raise retry('DJI device "%s" not on USB' % bus_name)   # gone: no attempt, the engine retries
             inner = open_inner(dll)
         except Refused as e:              # DeviceRefused, BusyClaim: before any write, no attempt counted
             refuse(str(e), type(e))
@@ -2013,15 +2170,16 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             raise BridgeError(problem)
         dll = dll or up.usb.find_dll()
     bus_name, port = dev.get('bus_name') or '', dev.get('port') or ''
-    open_inner = transport or control_opener(up)
+    choice = goggles_choice(argv)          # lane 171-multi: several DJI devices on USB need it (check_one_device)
+    open_inner = transport or control_opener(up, bus_name=bus_name)
     if opts['probe']:
-        if check_one_device(pnp, bus_name, port) is False:
-            raise BridgeError('No DJI device on USB any more. Nothing was sent.')
+        if check_pick(pnp, bus_name, port, choice, open_inner) is False:
+            raise BridgeError('The DJI device "%s" is not on USB any more. Nothing was sent.' % bus_name)
         return run_probe(open_inner, dll or 'simulated.dll', say)
     # F3: which goggles these are, before this PC's video card is judged
     identity = None
     if not simulated if identity_first is None else identity_first:
-        identity = ask_model_first(dev, pnp, open_inner, dll or 'simulated.dll', log_only)
+        identity = ask_model_first(dev, pnp, open_inner, dll or 'simulated.dll', log_only, choice=choice)
     if not simulated:
         if _paths.frozen():                # the bundled ffmpeg.exe first (h264_nvenc + ddagrab), not the caller's
             ffmpeg = find_ffmpeg() or ffmpeg
@@ -2104,7 +2262,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             jlog('encoder_spawn', popen_ms=round((time.perf_counter() - t0) * 1000, 1), spawn_in_process=spawn,
                  ffmpeg=cmd[0], ffmpeg_age_s=file_age_s(cmd[0]), since_ready_ms=since_ready_ms())
     factory = transport_factory(up, bus_name, port, lambda event, **fields: reporter(dict(event=event, **fields)),
-                                pnp=pnp, open_inner=open_inner, goggles2_consent=consent, on_frame=on_frame)
+                                pnp=pnp, open_inner=open_inner, goggles2_consent=consent, on_frame=on_frame,
+                                choice=choice)
 
     def engine_factory(dll):
         try:

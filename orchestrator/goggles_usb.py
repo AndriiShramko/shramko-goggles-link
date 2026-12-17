@@ -56,11 +56,16 @@ class NoDriver(RuntimeError):
 
 class NotGoggles3(RuntimeError):
     """The only DJI device on USB is known from PnP data as another model: it is not opened, no
-    packet and no driver change goes to it (device-safety rule 2)."""
+    packet and no driver change goes to it (device-safety rule 2).
 
-    def __init__(self, bus_name, code):
-        RuntimeError.__init__(self, 'DJI device %s is not a Goggles 3' % (bus_name or '2CA3:0020'))
-        self.bus_name, self.code = bus_name, code
+    `unread` (1.7.1): 'no driver' for the one e3t device with the layout Goggles 3 and Integra share
+    (device_profiles.asks_model) when no usable driver is bound: its model could not be read, nothing was sent."""
+
+    def __init__(self, bus_name, code, unread=None):
+        name = bus_name or '2CA3:0020'
+        RuntimeError.__init__(self, 'DJI device %s: its model could not be read (%s)' % (name, unread) if unread else
+                              'DJI device %s is not a Goggles 3' % name)
+        self.bus_name, self.code, self.unread = bus_name, code, unread
 
 
 class UsbBusy(RuntimeError):
@@ -477,6 +482,8 @@ class Goggles:
         self.adb_mode = adb_mode
         self.driver = driver                # human-readable: which driver/DLL carries the link
         self.devices = [None] * n_devices
+        self.asked = False                  # 1.7.1: the e3t device of device_profiles.asks_model (Windows only)
+        self.pnp_device = None              # its winpnp.dji_devices() entry
 
     @staticmethod
     def _mark(links, code, verdict, bus_name):
@@ -521,19 +528,27 @@ class Goggles:
         devices = winpnp.dji_devices(all_nodes)
         n_dji = len(devices)
         handed = hand_over.is_this(dev, devices)
-        if dev['verdict'] == 'not_zv902' and not handed:
+        # 1.7.1: the one e3t device with the layout Goggles 3 and Integra share is asked (00/ff only, then the Goggles 3
+        # path only after ZV902), and only through a driver already bound: never a driver setup for it.
+        asked = not handed and device_profiles.asks_model(dev, devices)
+        if dev['verdict'] == 'not_zv902' and not handed and not asked:
             raise NotGoggles3(dev['bus_name'], dev['code'])
+        if asked and not device_profiles.driver_bound(nodes):
+            raise NotGoggles3(dev['bus_name'], None, unread='no driver')
         if winpnp.mode(nodes) == 'adb':
             return cls([], adb_mode=True, driver='adb', n_devices=1)
         try:
             g = cls._open_windows(nodes, wanted, dev['bus_name'], n_dji > 1)
         except NoDriver as e:
+            if asked:
+                raise NotGoggles3(dev['bus_name'], None, unread='no driver') from None
             e.verdict = hand_over.VERDICT if handed else dev['verdict']
             raise
-        cls._mark(g.links, dev['code'], 'unknown' if handed else dev['verdict'], dev['bus_name'])
-        if hand_over.active() and dev['verdict'] != 'zv902':    # also one Windows has not listed whole yet ('unknown')
+        cls._mark(g.links, dev['code'], 'unknown' if handed or asked else dev['verdict'], dev['bus_name'])
+        if asked or (hand_over.active() and dev['verdict'] != 'zv902'):   # also one Windows has not listed whole yet
             for link in g.links:
-                link.ask_every_open = True
+                link.ask_every_open = True     # ZV902 counts only by the rule of the first answer
+        g.asked, g.pnp_device = asked, dev
         return g
 
     @classmethod
@@ -724,7 +739,7 @@ class Goggles:
             return dict(model=None, device_id=None, firmware=None, adb=True,
                         note='ADB already enabled (Android interface present)')
         last = dict(model=None, device_id=None, firmware=None, adb=False, note=None)
-        refused = None
+        refused, sent = None, False
         for link in self._each_open_link():
             try:
                 self._drain(link)
@@ -733,6 +748,7 @@ class Goggles:
                     if code:
                         refused = self._refused(link, code)
                     continue
+                sent = True          # 1.7.1 review e3t M1: the result says the Goggles 3 handshake went out
                 blob = self._handshake(link, plan)
             except (UsbGone, UsbTimeout):
                 continue
@@ -745,6 +761,8 @@ class Goggles:
                     return last
         if refused and not last.get('handshake_ok'):
             return refused
+        if sent:
+            last['handshake_sent'] = True
         return last
 
     def enable(self, log=print):

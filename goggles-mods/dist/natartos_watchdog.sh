@@ -39,6 +39,8 @@ CLOSED=${WD_CLOSED:-}
 TMPMODE=${WD_TMPMODE:-}
 PROC=${WD_PROC:-/proc}
 KILL=${WD_KILL:-kill}
+# 171 coexist: tinkerglass (Analog FPV) lives here; WD_TG only for tests (rule E, the foreign UI below)
+TG=${WD_TG:-/vendor/tinkerglass}
 NOCLIENT=${WD_NOCLIENT:-20}
 GRACE=${WD_GRACE:-90}
 STALL=${WD_STALL:-60}
@@ -103,9 +105,18 @@ ours_glasses() {
     done
 }
 
+# 171 coexist: tinkerglass' own UI (a dji_glasses that maps /vendor/tinkerglass), started by tgd, not by init
+foreign_glasses() {
+    for p in $(pidof dji_glasses); do
+        grep -q natartos "$PROC/$p/maps" 2>/dev/null && continue
+        grep -q /vendor/tinkerglass "$PROC/$p/maps" 2>/dev/null && echo "$p"
+    done
+}
+
 stock_glasses() {
     for p in $(pidof dji_glasses); do
-        grep -q natartos "$PROC/$p/maps" 2>/dev/null || echo "$p"
+        grep -q natartos "$PROC/$p/maps" 2>/dev/null && continue
+        grep -q /vendor/tinkerglass "$PROC/$p/maps" 2>/dev/null || echo "$p"
     done
 }
 
@@ -136,6 +147,11 @@ restore_stock_ui() {
             $KILL -9 $ours 2>/dev/null
             sleep 1
         fi
+    fi
+    if [ -n "$(foreign_glasses)" ]; then
+        # 171 coexist: never init's dji_glasses beside tinkerglass' UI (two UIs on one screen)
+        log "tinkerglass' dji_glasses runs: the goggles' own one is not started beside it"
+        return 0
     fi
     [ "$(getprop init.svc.dji_glasses)" = running ] || start dji_glasses
     i=0
@@ -179,6 +195,11 @@ restore_selinux() {
     if [ "$w" != "$PERMISSIVE_WORD" ]; then
         log "SELinux report (nothing written): address=$addr read=$w, expected $PERMISSIVE_WORD"
         return 1
+    fi
+    if [ -e "$TG" ]; then
+        # 171 coexist rule E, right before the write: enforcing mid-session can make tgd forget ANALOG
+        log "SELinux: Analog FPV (tinkerglass) is installed, so it stays permissive until power-off: nothing written"
+        return 0
     fi
     busybox devmem "$byte" 8 0x01
     b=$(busybox devmem "$byte" 8 2>/dev/null)

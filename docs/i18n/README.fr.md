@@ -53,7 +53,7 @@ Les lunettes DJI n'ont pas d'entrée HDMI ; vous ne pouvez donc normalement pas 
 |---|---|---|
 | Windows 10/11, 64 bits | Oui | |
 | Carte graphique | N'importe laquelle | essayées dans l'ordre : NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), puis le processeur (`libx264`, 60 fps). Testé en conditions réelles : NVIDIA et processeur seul ; AMD et Intel pas encore essayés sur du vrai matériel |
-| DJI Assistant 2 | Non | fonctionne avec son ancien pilote (`libusb0_dji`), son nouveau pilote (`libusb0_device`, Assistant à partir d'août 2023) et sans lui : le pilote WinUSB propre à Windows est alors associé aux lunettes au premier lancement. Un DJI Assistant 2 ouvert est fermé automatiquement, car il garde les lunettes pour lui seul |
+| DJI Assistant 2 | Non | fonctionne avec son ancien pilote (`libusb0_dji`), son nouveau pilote (`libusb0_device`, Assistant à partir d'août 2023) et sans lui : le pilote WinUSB propre à Windows est alors associé aux lunettes au premier lancement. Fermez-le avant de démarrer : il garde les lunettes pour lui seul. Dans la version qui suit la 1.7.0, le programme ne touche pas aux lunettes tant qu'il est ouvert : il demande avant de le fermer et ne force jamais la fermeture d'une fenêtre d'Assistant restée ouverte. **Les versions jusqu'à la 1.7.0 incluse le ferment de force : ne les lancez jamais pendant qu'Assistant met à jour le firmware des lunettes** |
 | **DJI Goggles 3** | **Vérifiées** | les seules lunettes testées et fonctionnelles en conditions réelles aujourd'hui |
 | DJI Goggles Integra | Prises en charge (1.6.1) | image seulement, sans suivi de tête ; ouvrez d'abord *More > DJI Virtual Flight* dans les lunettes |
 | DJI Goggles 2 | Expérimentales | même voie, non vérifiée par nous |

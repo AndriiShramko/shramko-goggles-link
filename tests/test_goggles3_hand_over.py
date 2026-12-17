@@ -37,6 +37,7 @@ G3, INTEGRA, G2, N3 = 'E3T ZV902 AC SIM', 'E3T ZV901 AC SIM', 'E3T ZV900 AC SIM'
 ASK = (0x00, 0xFF)
 E3T, PORT, INST = 'e3t-987654321ABCDEF', 'Port_#0004.Hub_#0002', 'USB\\VID_2CA3&PID_0020\\987654321ABCDEF'
 OTHER_INST = 'USB\\VID_2CA3&PID_0020\\5&1F10FE4B&0&1'
+REAL_REACH = sl.reach_service_mode
 
 
 class Done(Exception):
@@ -166,8 +167,8 @@ class Rig:
     def bridge(self, *argv):
         return sl.bridge_path([FLAG, *argv])
 
-    def goggles3(self):
-        """The Goggles 3 path after it, for at most `rounds` rounds."""
+    def goggles3(self, bridge_run=False):
+        """The Goggles 3 path after it, for at most `rounds` rounds. `bridge_run` as main() passes it (review 3 M1)."""
         def find():
             self.adb_rounds.append(1)
             if len(self.adb_rounds) > self.rounds:
@@ -178,7 +179,8 @@ class Rig:
         with self.mp.context() as m:
             m.setattr(sl.time, 'sleep', sleep)
             m.setattr(sl.time, 'monotonic', lambda: self.clock)
-            sl.reach_service_mode(types.SimpleNamespace(find_goggles=find, kill_server=lambda: None, seen=None))
+            REAL_REACH(types.SimpleNamespace(find_goggles=find, kill_server=lambda: None, seen=None),
+                       bridge_run=bridge_run)
 
     def both(self):
         """bridge_path(), then the Goggles 3 path if the launcher goes on to it. 'handshake' when the device would now
@@ -186,7 +188,7 @@ class Rig:
         try:
             if self.bridge():
                 return 'bridge'
-            self.goggles3()
+            self.goggles3(bridge_run=True)       # main() runs bridge_path() only when bridge_run_of(argv) is True
         except Done:
             return 'handshake' if self.handshakes else 'waits'
         except sl.Fatal as e:
@@ -315,6 +317,8 @@ def test_the_probe_flag_never_hands_over(rig):
 
 
 def test_without_the_flag_e3t_is_refused_with_nothing_sent(rig):
+    # 1.7.1: with a driver bound the one e3t is asked first (tests/test_e3t_goggles3.py); without one, nothing is sent
+    rig.nodes = pnp_nodes(driver='')
     rig.device = Device(G3)
     with pytest.raises(sl.Fatal, match='Nothing was sent to them'):
         rig.goggles3()
@@ -328,7 +332,12 @@ def test_the_answer_changes_to_another_model(rig, second):
     """ZV902, then ZV901: e.g. an Integra with the same serial on the same port."""
     rig.device = Device(G3, second)
     out = rig.both()
-    assert 'It is not supported yet, so this program left it as it is' in out and 'no service mode' in out
+    if second == N3:
+        assert 'It is not supported yet, so this program left it as it is' in out and 'no service mode' in out
+    else:       # review 3 M2 (lead): the bridge refusal of lane first-screen, the run carries the flag
+        assert 'This program did not use service mode on it and changed nothing on the device' in out
+        assert 'unplug them, plug them in' in out and 'Start Goggles 2 / Integra' not in out
+        assert 'not supported' not in out
     assert only_asked(rig, 2)
 
 
@@ -400,7 +409,8 @@ def test_the_device_disappears_between_the_requests(rig):
 def test_another_device_comes_back_instead(rig, back):
     """Another port, instance id or name is not the device that answered: nothing more is sent."""
     rig.device = Device(G3)
-    rig.on_hand_over = lambda: setattr(rig, 'nodes', pnp_nodes(**back))
+    # 1.7.1: a device with a driver bound would be asked for itself (tests/test_e3t_goggles3.py); this one has none
+    rig.on_hand_over = lambda: setattr(rig, 'nodes', pnp_nodes(driver='', **back))
     out = rig.both()
     assert 'Nothing was sent to them' in out and only_asked(rig, 1)
 
@@ -532,6 +542,7 @@ def test_main_forgets_and_leaves_the_bridge_options_out(monkeypatch):
         monkeypatch.setattr(sl, name, lambda arg: None)
     monkeypatch.setattr(sl, 'say', lambda text='': None)
     monkeypatch.setattr(sl.os, 'name', 'nt')
+    monkeypatch.setattr(sl, 'take_analog_lock', lambda: None)  # lock L (rule L, 171) is pinned in test_tg_coexist_final_fix.py; here it would build a WindowsPath on Linux
 
     def bridge_path(argv):
         seen['forgotten'] = not hand_over.active()
@@ -549,3 +560,105 @@ def test_main_forgets_and_leaves_the_bridge_options_out(monkeypatch):
             sl.main(list(argv))
         assert seen['forgotten'] and seen['options'] == want, seen
     hand_over.forget()
+
+
+# ---- review 3 M1: the program window's flag is in main()'s options, not in sys.argv ----------------------------
+
+class WindowHooks:
+    """The three hooks of gui/stream.py WindowHooks, minimal: main()'s own rounds, its own argv."""
+
+    def instance_guard(self, argv):
+        return None
+
+    def stream(self, argv, adb, args, deploy_, eyepiece_pc):
+        return sl.stream_rounds(argv, adb, args, deploy_, eyepiece_pc, hooks=self)
+
+    def park(self):
+        pass
+
+    def ask(self, prompt):
+        raise AssertionError(prompt)
+
+
+def window_main(rig, options, sys_argv=()):
+    """sl.main(options, hooks) as gui/stream.py runs it: in-process, sys.argv the window's own and not swapped. The steps
+    before the goggles are fakes; bridge_path() and reach_service_mode() are the real ones over the rig, the latter
+    with the bridge_run that the real stream_rounds() passes."""
+    import deadman
+    m = rig.mp
+    m.setattr(sys, 'argv', ['ShramkoGogglesLink.exe', *sys_argv])
+    m.setattr(sl.os, 'name', 'nt')
+    m.setattr(sl, 'take_analog_lock', lambda: None)  # lock L (rule L, 171) is pinned in test_tg_coexist_final_fix.py; here it would build a WindowsPath on Linux
+    # the analog gate (review 7f) is pinned in test_stream_gate_order.py and test_analog_keep_per_goggles.py; here it
+    # would read the real analog folder (%LOCALAPPDATA%, else the home folder), on Linux through os.name 'nt'
+    m.setattr(sl, 'analog_gate', lambda bus=None: None)
+    m.setattr(sl, 'FB', dict(sl.FB))
+    m.setattr(deploy, 'SESSION', {})
+    for name in ('start_log', 'show_start_notice', 'feedback_start', 'bridge_import_stop', 'sampler_start',
+                 'sampler_stop', 'quick_edit_off', 'update_check_at_start', 'display_check_at_start', 'sim_cap_leftover',
+                 'monitor_option', 'watch_screen'):
+        m.setattr(sl, name, lambda *a, **k: None)
+    m.setattr(sl, 'sender_args', lambda argv, options: types.SimpleNamespace())
+    m.setattr(sl, 'play360_option', lambda parsed: None)
+    m.setattr(sl, 'tune_before_goggles', lambda options: options)
+    m.setattr(deploy, 'find_adb', lambda: 'adb')
+    m.setattr(deploy, 'Adb', lambda path: object())
+    m.setattr(deadman, 'install', lambda *a, **k: None)
+    passed = []
+    m.setattr(sl, 'reach_service_mode',
+              lambda adb, first=True, bridge_run=False: passed.append(bridge_run) or rig.goggles3(bridge_run))
+    try:
+        sl.main(list(options), WindowHooks())
+        out = 'returned'
+    except Done:
+        out = 'handshake' if rig.handshakes else 'waits'
+    except sl.Fatal as e:
+        out = str(e)
+    return out, passed
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='window_main runs the program window\'s in-process start '
+                    '(gui/stream.py), which exists only on Windows; on Linux the flagged start never reaches the '
+                    'service-mode step under the os.name patch (CI ubuntu b4197d3). Runs in the windows-2022 job.')
+def test_window_flag_in_options_only_gives_the_flagged_refusal(rig):
+    """Start Goggles 2 / Integra (gui/goggles.py, gui/home.py) puts the flag in options only; ZV902, then ZV901."""
+    rig.device = Device(G3, INTEGRA)
+    out, passed = window_main(rig, [FLAG])
+    assert passed == [True]
+    assert 'This program did not use service mode on it' in out
+    assert 'unplug them, plug them in' in out and 'Start Goggles 2 / Integra' not in out and FLAG not in out
+    assert only_asked(rig, 2)
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='window_main runs the program window\'s in-process start '
+                    '(gui/stream.py), which exists only on Windows; on Linux the flagged start never reaches the '
+                    'service-mode step under the os.name patch (CI ubuntu b4197d3). Runs in the windows-2022 job.')
+def test_window_flag_in_options_only_flags_the_layout_refusal_too(rig):
+    """not_goggles3_text after a hand-over (an Integra plugged in next to it), from main() with the flag in options."""
+    a, b = pnp_nodes(), pnp_nodes(port='Port_#0007.Hub_#0002', inst=OTHER_INST)
+    rig.device = Device(G3)
+    rig.on_hand_over = lambda: setattr(rig, 'nodes', a + b)
+    out, passed = window_main(rig, [FLAG])
+    assert passed == [True] and 'Nothing was sent to them' in out
+    assert 'unplug them, plug them in' in out and 'Start Goggles 2 / Integra' not in out
+
+
+def test_flag_in_sys_argv_only_gives_the_plain_text(rig):
+    """A window started with --experimental-bridge keeps it in sys.argv; Home's Start strips it from options."""
+    rig.nodes = pnp_nodes(driver='')       # 1.7.1: with a driver bound the e3t would be asked first (test_e3t_goggles3)
+    rig.device = Device(G3)
+    out, passed = window_main(rig, [], sys_argv=[FLAG])
+    assert passed == [False] and 'Nothing was sent to them' in out
+    assert 'Start Goggles 2 / Integra' in out and 'unplug them, plug them in' not in out
+    assert rig.device.got_kinds() == []
+
+
+@pytest.mark.parametrize('dev', ['zv901', 'zv900'])
+def test_the_two_refusals_never_read_sys_argv(monkeypatch, dev):
+    monkeypatch.setattr(sys, 'argv', ['ShramkoGogglesLink.exe', FLAG])
+    with pytest.raises(sl.Fatal) as e:
+        sl.refuse_service_mode({'refused': True, 'device_id': dev})
+    assert 'Start Goggles 2 / Integra' in str(e.value) and 'unplug them' not in str(e.value)
+    assert 'Start Goggles 2 / Integra' in sl.not_goggles3_text('e3t-FAKE', dev)
+    flagged = sl.not_goggles3_text('e3t-FAKE', dev, True)
+    assert 'unplug them, plug them in' in flagged and 'Start Goggles 2 / Integra' not in flagged

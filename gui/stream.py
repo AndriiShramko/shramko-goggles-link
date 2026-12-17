@@ -21,6 +21,7 @@ SIGTERM and interpreter exit all call `Session.clean_stop(reason)`, which does w
 The stop is idempotent: a second caller while it runs waits for the same result; with no session it returns at once.
 A second start while a session runs or stops is refused with `busy` and starts nothing.
 """
+import contextlib
 import os
 import re
 import sys
@@ -70,6 +71,55 @@ STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their 
 ENDED_TEXT = 'The session ended.'
 # FA2-2a (G8 A2, lead 26): the program's exit never ends the process while a session thread still runs.
 CLOSING_TEXT = 'The program is closing: nothing new is started.'
+ANALOG_BUSY_TEXT = 'The Analog FPV panel is using the goggles. Start again when it is done.'
+ANALOG_AFTER_TRY_TEXT = ('Analog FPV may still run on the goggles. Switch the goggles off and on (or press End in '
+                         'Analog FPV), then press Check my goggles and start again.')
+ANALOG_KEEP_TEXT = ('Analog FPV (Keep) is installed on goggles used with this PC. To use the PC screen, press Start again'
+                    ' and agree to pause Analog FPV until you switch the goggles off. Or open Analog FPV, press Remove, then switch the goggles off and on.')
+ANALOG_POWER_CYCLE_TEXT = ('Analog FPV may still run on the goggles until they are switched off. Switch the goggles '
+                           'off and on, then press Check my goggles and start again.')
+ANALOG_GATE_TEXTS = {'after_try': ANALOG_AFTER_TRY_TEXT, 'keep': ANALOG_KEEP_TEXT,
+                     'power_cycle': ANALOG_POWER_CYCLE_TEXT}   # gui/analog.py pc_screen_gate(); else ANALOG_BUSY_TEXT
+# 172-keep-screen: a PC screen start on goggles with Analog FPV (Keep) asks P1 (orchestrator/tg_coexist.py TEXTS['P1'],
+# the same words; tests/test_gui_keep_screen_172.py pins them) instead of the Remove text. The page (shell.html
+# analogPause) shows it with Continue / Cancel; Continue = home.pause_analog(True), then the same start again.
+ANALOG_PAUSE_TEXT = ("These goggles have Analog FPV (Permanent). The PC screen pauses it: ANALOG leaves the goggles' "
+                     'menu until you switch the goggles off and on. Continue?')
+ANALOG_PAUSE_CODE = 'analog_pause'
+# 172-c m5: the end card of a session that ended at P1 states what happened (the question lives only in the dialog, so
+# after Cancel no "Continue?" stays on the card without a button)
+ANALOG_PAUSE_END_TEXT = ('These goggles have Analog FPV (Permanent). It was left running, so the PC screen did not '
+                         'start.')
+PAUSE_KINDS = ('picture', 'web360', 'play360')     # the Goggles 3 PC screen sessions (the launcher's coexist path C)
+PAUSE_YES_S = 120.0     # the person's yes holds for the next start within this time, and for that one start only
+# 172 item 1: goggles with Analog FPV (Permanent) this PC's panel never saw (put on by another PC: no Keep fact) pass the
+# gate; deploy asks P1 through WindowHooks.ask_pause, which says no (nobody was asked) and marks the end
+# ANALOG_PAUSE_CODE. That end is the person's choice point, not a failure: clean, P1 text (never the console's P1_win
+# words with --cli), the page asks P1 on session_end and Continue (home.pause_analog(True)) runs the same start again.
+PAUSE_ANALOG_FLAG = '--pause-analog'   # shramko_goggles_link.PAUSE_ANALOG_FLAG: the console's yes; the window asks itself
+
+
+def _analog_gate(bus=None, pause_ok=False):
+    """gui/analog.py pc_screen_gate(bus): None, or why the PC screen must not start now. `bus`: this session's
+    --goggles bus name (D2 key), None when not chosen. `pause_ok`: the person's yes to P1 for this start. A build
+    without the panel has no analog run to wait for; a gate that fails otherwise keeps the goggles to the panel."""
+    try:
+        from gui import analog
+    except ImportError:
+        return None
+    try:
+        return analog.pc_screen_gate(bus, pause_ok=True) if pause_ok is True else analog.pc_screen_gate(bus)
+    except Exception:  # noqa: BLE001
+        return 'analog_busy'
+
+
+def _pause_scope(on):
+    """The session thread's P1 consent (gui/analog.py pause_consent): the launcher's own gate in main() sees it."""
+    try:
+        from gui import analog
+    except ImportError:
+        return contextlib.nullcontext()
+    return analog.pause_consent(on is True)
 EXIT_WAIT_TEXT = ('Stopping: the goggles finish their current step safely, then the program closes. '
                   'Keep the cable in.')
 EXIT_WAIT_SLICE_S = 0.5
@@ -166,7 +216,11 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', STEP_HINT['looking']: 'looking_hint',
           BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
           PROBLEM_TEXT: 'problem',
-          NOT_STARTED_TEXT: 'nothing_started'}
+          NOT_STARTED_TEXT: 'nothing_started',
+          ANALOG_BUSY_TEXT: 'analog_busy', ANALOG_AFTER_TRY_TEXT: 'analog_after_try',
+          ANALOG_KEEP_TEXT: 'analog_keep', ANALOG_POWER_CYCLE_TEXT: 'analog_power_cycle',   # lane 171-analog 6a item 1
+          ANALOG_PAUSE_TEXT: 'analog_pause',                                                  # 172-keep-screen
+          ANALOG_PAUSE_END_TEXT: 'analog_pause_end'}                                          # 172-c m5
 for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS)):
     for _sid, _row in _tbl.items():
         _KNOWN.setdefault(_row[3], _pre + _sid)
@@ -305,12 +359,15 @@ class Events:
 
     def __init__(self, session, kind):
         self._s, self.kind = session, kind
+        self.pause_ok = False              # 172: the person's yes to P1 for this one start (WindowHooks.ask_pause)
         self.checked = threading.Event()   # the launcher's own checks passed (it reached the instance guard)
         self.step_id = self.since = None
         self._slock = threading.Lock()
         self._gen = 0                # +1 per new step: a delayed check belongs to the step it was armed for
         self._closed = False         # the session ended (Session._ended / _stop): no status of it reaches the window
         self.end_code = None         # a code for the window on session_end / the end status (C1 consent refusal)
+        self.answered = False        # 172 item 1: run_session gave its answer (ok) to the page for this start
+        self.pause_refused = False   # 172 item 1: P1 said no before that answer: run_session's answer asks P1
         bridge = kind == BRIDGE_KIND
         self._steps = BRIDGE_STEPS if bridge else STEPS
         self._hints = BRIDGE_STEP_HINT if bridge else STEP_HINT
@@ -698,6 +755,27 @@ class Session(js.Session):
         self.last_options = []        # the options of the latest session (lane C records them in a report)
         self.stops = 0               # how many times the S1 sequence ran (tests; one per session)
         self._closing = False         # FA2-2a: the program is ending; run_session starts nothing from here
+        self._pause_yes = None        # 172: monotonic time of the person's yes to P1 (allow_pause), for one start
+        self._pause_redo = None       # 172 item 1: (kind, options) of a start that ended at P1 (ANALOG_PAUSE_CODE)
+
+    def allow_pause(self, yes):
+        """gui/home.py pause_analog: the person's answer in the window's P1 question. True: the next run_session (the
+        next start, within PAUSE_YES_S) carries the yes; it is used or dropped by that one start. Else: dropped.
+        172 item 1: after a session that ended at P1 (session_end code ANALOG_PAUSE_CODE) the yes also starts that
+        same session again (same kind and options) and answers its run_session result with armed and restarted.
+        Any answer forgets that session; the next run_session forgets it too."""
+        with self._lock:
+            self._pause_yes = time.monotonic() if yes is True else None
+            redo, self._pause_redo = self._pause_redo, None
+            armed = self._pause_yes is not None
+        if not (armed and redo):
+            return js.ok(armed=armed)
+        return dict(self.run_session(*redo), armed=True, restarted=True)
+
+    def _take_pause_yes(self, kind):
+        """Under self._lock: the yes for this start (a PC screen kind, given within PAUSE_YES_S); always used up."""
+        t, self._pause_yes = self._pause_yes, None
+        return t is not None and kind in PAUSE_KINDS and 0 <= time.monotonic() - t <= PAUSE_YES_S
 
     def emit(self, name, payload):
         """Push one gui/jsapi.EVENTS event to the window (the same `emit` lanes B and C get); never raises."""
@@ -729,12 +807,41 @@ class Session(js.Session):
         opts = [str(o) for o in (options or [])]
         if any(o in ('--gui', '--cli') for o in opts):
             return js.fail('refused', '--gui and --cli are not session options: nothing was started')
+        if any(o == PAUSE_ANALOG_FLAG or o.startswith(PAUSE_ANALOG_FLAG + '=') for o in opts):
+            with self._lock:
+                self._pause_yes = self._pause_redo = None
+            return js.fail('refused', '%s is not a session option (the window asks before it pauses Analog FPV): '
+                                      'nothing was started' % PAUSE_ANALOG_FLAG)
         with self._lock:
+            self._pause_redo = None                   # 172 item 1: a new start forgets the one that ended at P1
+            pause_ok = self._take_pause_yes(kind)     # 172: one start, whatever answers it
             if self._closing:
                 return js.fail('closing', shown(CLOSING_TEXT))
             if self._thread is not None:
                 return js.fail('busy', shown(STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT))
+            import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
+            import winpnp
+            try:
+                running = winpnp.dji_assistant_processes()
+            except winpnp.AssistantUnknown:        # lead decision A1: unknown is handled as open; no question to close
+                return js.fail('assistant_unknown', shown(texts.ASSISTANT_OPEN_TEXT))
+            if running:                            # every kind talks to the goggles; the page asks the person
+                names = ', '.join(winpnp.program_names(running))      # A5: file names only, no new i18n key
+                return js.fail('assistant_open', '%s\n  (%s)' % (shown(texts.ASSISTANT_OPEN_TEXT), names))
+            # 1.7.1 lead item 1: never while the Analog FPV panel uses the goggles (D2: keyed by --goggles)
+            bus = opts[opts.index('--goggles') + 1] if '--goggles' in opts[:-1] else None
+            gate = _analog_gate(bus, pause_ok=True) if pause_ok else _analog_gate(bus)
+            if gate == 'keep' and kind in PAUSE_KINDS and not pause_ok:
+                # 172-c m3: a yes would still meet a Try, a power-cycle fact or facts that cannot be read: that refusal
+                # now, with its own text, never the question first
+                gate = _analog_gate(bus, pause_ok=True)
+                if gate is None:
+                    # 172-keep-screen: Analog FPV (Keep) on these goggles: the P1 question, not the Remove text
+                    return js.fail(ANALOG_PAUSE_CODE, shown(ANALOG_PAUSE_TEXT))
+            if gate is not None:
+                return js.fail('analog_busy', shown(ANALOG_GATE_TEXTS.get(gate, ANALOG_BUSY_TEXT)))
             events = Events(self, kind)
+            events.pause_ok = pause_ok
             if kind == 'bridge':
                 events.bridge_chip(opts)   # m4 (review 29): the bridge's 'settings' event names the chip it started
             self.last_options = list(opts)
@@ -748,6 +855,11 @@ class Session(js.Session):
         while waited < self._start_wait_s and not events.checked.is_set() and not done.is_set():
             events.checked.wait(0.05)
             waited += 0.05
+        with self._lock:                 # 172 item 1: an end at P1 from here is the page's session_end question
+            events.answered = True
+            pause_refused = events.pause_refused
+        if pause_refused:                # it ended at P1 before this answer: the answer asks it (shell.html analogPause)
+            return js.fail(ANALOG_PAUSE_CODE, shown(ANALOG_PAUSE_TEXT))
         if done.is_set() and not events.checked.is_set():
             code, text = self._end or (1, '')
             return js.fail('refused', shown(text or NOT_STARTED_TEXT))
@@ -836,6 +948,8 @@ class Session(js.Session):
         if ev is not None:
             ev.close()                                  # nothing of this session follows its end (review 28 R1)
         extra = end_extra(ev, out)
+        if extra.get('code') == ANALOG_PAUSE_CODE:      # 172 item 1: the person pressed Stop: no P1 question after it
+            extra = {}
         self._emit('session_end', dict({'kind': kind, 'reason': str(reason), 'clean': clean, **shown_pair(out)}, **extra))
         # 'ended' (not 'idle'): the result stays on Home until the next Start (home.IDLE_STATES; G8 A, lead 26)
         self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
@@ -845,7 +959,8 @@ class Session(js.Session):
         code, text = 1, ''
         try:
             try:
-                code, text = self._core.run(options, events)
+                with _pause_scope(getattr(events, 'pause_ok', False)):
+                    code, text = self._core.run(options, events)
             except KeyboardInterrupt:
                 code, text = 0, stop_texts(kind)[1]
             except Exception as e:  # noqa: BLE001 - a session never takes the window down
@@ -860,18 +975,32 @@ class Session(js.Session):
             self._ended(kind, code, text, events)
 
     def _ended(self, kind, code, text, events=None):
+        # 172 item 1: P1 said no (WindowHooks.ask_pause: nobody was asked) and the launcher refused P1_win: the person's
+        # choice point, so a clean end with the P1 text; the page asks P1 (code) and Continue runs this start again
+        pause = kind in PAUSE_KINDS and getattr(events, 'end_code', None) == ANALOG_PAUSE_CODE
+        if pause:
+            code, text = 0, ANALOG_PAUSE_END_TEXT       # 172-c m5: a statement; the page's dialog asks the question
+        asked_by_answer = False
         with self._lock:
             self._end = (code, text)
             # a stop that gave up (STOP_LATE: clean_stop returned while this thread ran on) left the end to us
             stopping = self._stop_evt is not None and not self._stop_evt.is_set()
             if not stopping and self._thread is threading.current_thread():
                 self._thread = None
+            if pause and not stopping:
+                # the start answers (or answered) ok: checks passed, or the page has its answer: session_end asks P1
+                if getattr(events, 'answered', True) or events.checked.is_set():
+                    self._pause_redo = (kind, list(self.last_options))
+                else:                    # run_session still waits: its answer asks P1 (no restart kept here)
+                    events.pause_refused = asked_by_answer = True
         if not stopping:                 # ended by itself (an error, --once, Back) or after a stop that gave up
             if events is not None:
                 events.close()           # its pending 5-s check never follows this end (review 28 R1)
             clean = not code
             out = text or (ENDED_TEXT if clean else PROBLEM_TEXT)
             extra = end_extra(events, out)
+            if asked_by_answer:          # one question: run_session's answer carries the code, not this event
+                extra = {}
             self._emit('session_end', dict({'kind': kind, 'reason': 'ended', 'clean': clean, **shown_pair(out)}, **extra))
             self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
 
@@ -978,6 +1107,25 @@ class WindowHooks:
         answer = 'y' if self.events.kind == 'n3_report' else ''
         self.core._log('window answer to the question %r: %r' % (str(prompt)[:80], answer))
         return answer
+
+    def ask_pause(self, prompt):
+        """171 coexist C2b: P1 (pause Analog FPV Permanent until the next power-on), asked by deploy after its reads.
+        172-keep-screen: the window asks P1 before the start (a start on goggles with a Keep fact answers
+        'analog_pause'; Continue = home.pause_analog(True), then the same start): only a start that carries that yes
+        answers True here (`events.pause_ok`, this one session). Any other start was not asked: no, so deploy refuses
+        P1_win with zero writes and `tgd stop` is never sent without the person's yes."""
+        if getattr(self.events, 'pause_ok', False) is True:
+            self.core._log('window answer to P1 %r: yes (Continue pressed in the window before this start)'
+                           % (str(prompt)[:80],))
+            return True
+        self.core._log('window answer to P1 %r: no (not asked before this start; the window asks it now)'
+                       % (str(prompt)[:80],))
+        if getattr(self.events, 'kind', None) in PAUSE_KINDS:   # 172 item 1: only a start a yes can carry
+            self.events.end_code = ANALOG_PAUSE_CODE   # Session._ended turns this end into the P1 question
+        return False
+    # review minor 2: nobody was asked, so the refusal is P1_win (the window cannot pause it yet; --cli --pause-analog),
+    # not P1_no ("was left running"); tg_coexist.handover reads this mark
+    ask_pause.no_dialog = True
 
 
 class LauncherCore:
@@ -1115,6 +1263,9 @@ class LauncherCore:
             else:
                 code, text = 1, str(e.code)
                 self._problem_line(text)
+        except getattr(sl, 'AssistantUnchecked', ()):    # lead decision A1: the console's words have no i18n key
+            code, text = 1, texts.ASSISTANT_OPEN_TEXT
+            self._problem_line(text)
         except sl.Fatal as e:
             code, text = 1, str(e)
             self._problem_line(text)

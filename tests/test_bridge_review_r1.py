@@ -110,6 +110,7 @@ def main_rig(monkeypatch):
 
 def test_main_never_runs_the_goggles3_path_with_the_probe_flag(main_rig, monkeypatch):
     monkeypatch.setattr(sl.os, 'name', 'nt')
+    monkeypatch.setattr(sl, 'take_analog_lock', lambda: None)  # lock L (rule L, 171) is pinned in test_tg_coexist_final_fix.py; here it would build a WindowsPath on Linux
     monkeypatch.setattr(sl, 'bridge_path', lambda argv: False)       # whatever made the bridge path decline
     monkeypatch.setattr(sys, 'argv', ['sgl', FLAG, PROBE])
     with pytest.raises(sl.Fatal) as e:

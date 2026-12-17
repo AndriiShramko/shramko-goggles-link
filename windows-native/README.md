@@ -44,7 +44,7 @@ The sender looks for the helper in this order:
 3. `windows-native\sgl-capture-win.exe` in the repository.
 
 Before the session starts, the sender probes the helper on the chosen display: 10 pictures with `--probe`. With `--control`, the helper also takes commands from the sender:
-- an IDR when the queue breaks or the goggles send EP_NEEDKEY, so the pipeline isn't restarted;
+- an IDR when the queue breaks or the goggles send EP_NEEDKEY, so the pipeline isn't restarted, and one more when the IDR the sender waits for is dropped as late itself;
 - a picture budget derived from EP_CREDIT;
 - the head pose in pan mode.
 
@@ -52,12 +52,25 @@ The helper exits when its stdin closes, so it never outlives the sender.
 
 The sender passes `--chroma-shift 2.25,0.5` to the helper: Goggles 3 draw the colour 2.25 px and 0.5 px away from the brightness (see [Colours](#colours)). The numbers belong to Goggles 3 (`native_sender.CHROMA_SHIFTS`); a model that is not in that table gets no shift. `%SHRAMKO_NATIVE_CHROMA_SHIFT%` is a tester's switch: `off` for none, or other numbers as `X,Y`. The helper's start line in the session log ends with `, colour shift 2.25,0.5` when a shift is in use.
 
+Strong red and strong blue are off by default: `%SHRAMKO_NATIVE_RED_KNEE%` and `%SHRAMKO_NATIVE_BLUE_KNEE%` are testers' switches for the helper's `--red-knee` and `--blue-knee` (see [Strong red and blue](#strong-red-and-blue)). `on` gives the numbers measured on Goggles 3 (`native_sender.RED_KNEES` and `BLUE_KNEES`: `0.15,0.29` each; a model that is not in those tables gets none), other numbers go as `K,C`, and `off` or nothing means no knee. The start line then also ends with `, red knee 0.15,0.29, blue knee 0.15,0.29`.
+
 ### The picture rate, the log and automatic tuning
 
 The helper makes a picture when the desktop changes, at most `--fps` a second. On a still desktop it repeats the last picture every 100 ms. So the send rate of a native session follows the screen: about 10 a second on a still desktop, and the screen's rate of change (under the cap) otherwise. The ffmpeg pipelines grab on a fixed clock, so their rate does not depend on the screen. The two rates do not measure the same thing.
 
+Two rules set when a picture goes:
+- **The `--fps` cap is a fixed grid:** picture k may go at the start + k / fps, so one late wake-up does not delay every picture after it. Counted from the last picture's own start, the cap gave 48.2 to 49.6 pictures a second at `--fps 50` on a 60 Hz screen; on the grid 50.00.
+- **One picture per refresh of the screen,** when the screen's refresh rate is below `--fps`. Windows reports more changes than the screen shows (pointer moves, overlay planes), at uneven times. A change that comes sooner than 0.9 refresh periods after the last picture waits: it goes out with the next change after that, or one period after the last picture. The rate control then counts with the screen's rate, so each picture gets the bytes of the pictures the screen can really give (62.5 KB instead of 37.5 KB at 30 Mbit/s, `--fps 100`, 60 Hz). Not in pan mode; `--no-screen-rate` switches it off. After a mode change during the stream (a game that switches the refresh rate) the helper reads the rate again and says `screen now N Hz`. The sender counts its freshness limit (older than two frame periods is late) with the rate at the start of the session (`native_sender.fresh_fps`).
+
+| `--fps 100`, a 60 Hz screen with a 60 fps video and the pointer moving | Pictures a second | Gaps p05 / p50 / p95 | Bytes a picture | Capture to out |
+|---|---|---|---|---|
+| before | 98.3 | 8.9 / 10.1 / 11.5 ms | 16 KB | 6.0 ms |
+| one picture per refresh | 60.5 | 14.8 / 16.6 / 18.0 ms | 39 KB | 6.1 ms |
+
+(PC only, RTX 2060 SUPER, 2026-12-12.) Live on Goggles 3 (2026-12-06, a game and a video on a 60 Hz screen, the goggles in their 100 Hz mode): 62 to 81 pictures a second while the pointer moved, 10 late pictures and 4 `push_frame vop#0: -1001` in 100 s before; a steady 58.6 to 59.6 a second after, with 11 late pictures in 100 s while the sender still counted 10 ms periods, and 0 once it counted with the screen's 16.7 ms.
+
 The session log has the helper's own lines:
-- **Its start line,** once for each helper start (an autotune step starts a new helper): `sgl-capture-win: capture output 0 of <adapter>, 3840x2160 -> 1920x1080, nvenc, 100 fps cap, 30.0 Mbit/s, keyint 100, ref every 1`.
+- **Its start line,** once for each helper start (an autotune step starts a new helper): `sgl-capture-win: capture output 0 of <adapter>, 3840x2160 -> 1920x1080, nvenc, 100 fps cap, 30.0 Mbit/s, keyint 100, ref every 1, screen 60 Hz`. `screen 0 Hz`: the rate is not known (or `--no-screen-rate`), so the screen rule is off.
 - **Its RESULT line** when it stops (below). The sender tells the helper to quit and waits up to 1 s for the line before it kills the process. `screen` near 0 with `repeats` near 10 means that the desktop it captured did not change.
 - **Its last counters,** if it stopped without a RESULT line: `sgl-capture-win: no RESULT line; last counters, ...`.
 
@@ -65,7 +78,29 @@ Automatic tuning reads a send rate under 95 % of the target as load, and steps d
 - the send rate is under 95 % of the target;
 - the helper was busy: it spent 85 % or more of the window making pictures (`busy` in its STAT lines, below). Then it cannot make more pictures than it does, so the PC is the limit.
 
-A still desktop is not load, and it does not block a step back up. Without a reading (no STAT line in the window) a window is not low. The heat rule and the rule for pictures over 1 MiB are unchanged. A slow link is not in this signal: its pictures count as `late-dropped`, as before.
+A still desktop is not load, and it does not block a step back up. Nor is a screen slower than the stream: a 100 fps stream on a 60 Hz screen sends about 60 pictures a second, and the helper waits for the screen, it is not busy (24 % in the measurement above). Without a reading (no STAT line in the window) a window is not low. The heat rule and the rule for pictures over 1 MiB are unchanged. A slow link is not in this signal: its pictures count as `late-dropped`, as before.
+
+### Key pictures
+
+A native session has no key picture every second: on a still screen each one was a twitch in the goggles. The sender starts the helper with `--keyint 0 --key-ms 60000` and asks it for a key picture (`idr` on its stdin) when the goggles need one:
+- its own late drop and the end of a pause, and EP_NEEDKEY, as before;
+- a rise of the receiver's `dropped` counter in EP_FRAME;
+- the stock receiver's log line `waiting for next keyframe`;
+- no shown picture (EP_FRAME) for 0.3 s while pictures go out.
+
+At most one request a second (`native_sender.KeyRequests`): at the start the receiver says `waiting for next keyframe` several times in a row, and four large key pictures one after another made the pictures behind them late. `--keyframe-seconds` and `--keyframe-interval` do not apply to the native path (the log says so for `--keyframe-interval`).
+
+With a one-picture buffer (`--vbv-frames 1`, the window's manual buffer of 1 picture), NVENC's ultra-low-latency tuning gives a key picture the bytes of one ordinary picture, so it looks coarser than the pictures before it. The sender then passes `--key-bytes`: 450 KB at 50 fps, in proportion to the frame period at another rate, never over the 1 MiB rule of the encoder buffers. The helper sets NVENC's ratio of a key picture to an ordinary one from it (1 to 15; the driver ignores more). A ratio, not a hard limit. The Media Foundation encoder ignores it.
+
+| 50 fps, 30 Mbit/s, a 60 fps video on the screen (PC only, RTX 2060 SUPER, 2026-12-12) | Key pictures | Other pictures, median |
+|---|---|---|
+| `--keyint 50 --vbv-frames 1` | 70 KB, every second | 67 KB |
+| `--keyint 0 --key-ms 2000 --vbv-frames 1 --key-bytes 450000` | 278-280 KB, every 2 s | 52 KB |
+| the same with `--vbv-frames 2` (no budget) | 128 KB, every 2 s | 60 KB |
+
+Live on Goggles 3 (2026-12-06, on the base of #160 then, the goggles in their 100 Hz mode, a game and a video on a 60 Hz screen): 54 to 59 key pictures in 100 s before, 2 in the last run; with a fake receiver that injects the faults, a key picture 19 ms after the log line, 270 to 330 ms into a silence and 18 to 22 ms after the counter. The owner, wearing the goggles: no twitch each second.
+
+A picture that waited in the sender longer than two frame periods is late. On the ffmpeg pipelines it is dropped, and the pictures after it up to the next key picture with it (a late key picture still goes out when nothing newer is queued). With the native helper a late picture of any kind goes out when nothing newer is queued: it is the freshest picture there is, and dropping it would only break the chain and cost a key picture. Live on Goggles 3 this took the late drops from 11 in 100 s, each followed by a key picture, to 0.
 
 ## Run it by hand
 
@@ -82,11 +117,16 @@ python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\
 | `--adapter N --output N` | DXGI adapter and output, numbered as ffmpeg's ddagrab counts them. |
 | `--width W --height H` | Encoded size (default 1920x1080). The desktop is scaled and letterboxed into it. |
 | `--keyint N` | An IDR every N pictures (0 = only on request). |
+| `--key-ms MS` | An IDR when MS have passed since the last one (0 = never by time, the default). With `--keyint 0`: IDRs on request and this one. Not with `--synthetic`. |
+| `--key-bytes N` | NVENC with `--vbv-frames 1`: a key picture may take about N bytes (NVENC's ratio of a key picture to an ordinary one, 1 to 15), 0 to 1048576. 0 (default): the driver's ratio. |
 | `--ref-every N` | One reference picture in N, 1–16. The others are non-reference pictures that the goggles may drop without breaking the stream. NVENC only; see the note on POC type 2 below. |
 | `--repeat-ms MS` / `--no-repeat` | Re-send the last picture after MS without a change (default 100). |
+| `--no-screen-rate` | Off: at most one picture per refresh of the screen, and the rate control counting with the screen's rate, when that is below `--fps` (see [The picture rate](#the-picture-rate-the-log-and-automatic-tuning)). Not with `--synthetic`. |
 | `--encoder auto\|nvenc\|mf` | `auto` tries NVENC first (in a build with `-Headers`), then a Media Foundation hardware encoder on the same adapter. |
 | `--chroma-shift X,Y` | For a display that draws the colour X px left and Y px up of the brightness: each colour sample is taken from where it will be drawn. Each number within -8 to 8, fractions allowed. Default `0,0`: the 4:2:0 position of H.264. See [Colours](#colours). |
-| `--convert auto\|shader\|vp` | Who writes NV12. `shader`: the helper's shader (needed for `--chroma-shift`). `vp`: the D3D11 video processor, as before the shader. `auto` (default): the shader, and the video processor on an adapter that gives no views of an NV12 picture's planes. |
+| `--red-knee K,C` | For a display that boosts colour and clips strong red: Cr above K is pressed linearly into K to C, so pure red (Cr 0.5) goes out as C. 0 < K < C <= 0.5. Off unless given. Shader only; not with `--synthetic`. See [Strong red and blue](#strong-red-and-blue). |
+| `--blue-knee K,C` | The same for Cb: for a display that clips strong blue. Pure blue (Cb 0.5) goes out as C. |
+| `--convert auto\|shader\|vp` | Who writes NV12. `shader`: the helper's shader (needed for `--chroma-shift` and the knees). `vp`: the D3D11 video processor, as before the shader. `auto` (default): the shader, and the video processor on an adapter that gives no views of an NV12 picture's planes. |
 | `--frames N` / `--seconds S` | Stop after N pictures or S seconds. |
 | `--probe` | Encode 10 pictures, write nothing to stdout, exit 0 when it worked. |
 | `--control` | Commands on stdin (below). |
@@ -97,7 +137,7 @@ python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\
 | `--pan-shear-ms MS` | Pan mode: pre-shear the picture horizontally for a rolling scan-out of MS milliseconds while the head turns. |
 | `--check-options` | Check the options and exit. |
 | `--label TEXT` | Prefix of the RESULT line. |
-| `--synthetic` | No screen capture: generated pictures on a fixed clock (see below). 1920x1080 only; not with `--control`, `--pan` or `--margin`. |
+| `--synthetic` | No screen capture: generated pictures on a fixed clock (see below). 1920x1080 only; not with `--control`, `--pan` or `--margin`, nor with `--chroma-shift`, `--convert` or `--stats-ms`, which it would not use (its pictures are made as NV12, its times go to `--trace`). |
 | `--trace FILE` | With `--synthetic`: one JSON line per slot, and a summary. |
 | `--warmup-slots N` | With `--synthetic`: the trace names the first N slots as warm-up. The helper treats every slot the same; the check leaves the warm-up out of its times and bit rate. |
 
@@ -175,6 +215,52 @@ Also tried on the PC: a 1600x1080 and a 1280x720 stream from the 1920x1080 scree
 - Before the shift, the owner saw a white stripe on the right edge of a green field on black (grey on a red one), thin coloured lines as double lines, and small coloured text hard to read, on every path including 1.6.3 unchanged. Session 8 (not in the table: the ffmpeg copy chain with BT.709 and the colour planes moved 3 px by `chromashift`) gave K = 0 straight and those marks "far less noticeable".
 - A red digit (255,0,0) on (236,0,0) was readable in no session, also not with the matching matrix: red is not part of the evidence.
 - Not known: other firmware, other goggles, and whether the shift comes from the goggles' display for every video or from how the receiver hands the pictures over.
+
+### Strong red and blue
+
+The same Goggles 3 show every red above about R 180 as the same red, in every chain ([#199](https://github.com/AndriiShramko/shramko-goggles-link/issues/199)): six red fields (G = B = 0) at R 40 to 230, each with a digit 25 brighter, and the digits in the fields from R 200 up were read in no session, while every stream still carried them (decoded on the PC). Grey and green do not do this. A colour boost of about 1.5 times on R - Y followed by a clip fits what was seen; that model is ours.
+
+`--red-knee K,C` trades some red saturation for those steps: the shader presses Cr above K linearly into K to C. Brightness (Y), Cb and every Cr up to K stay as they are: grey, green, blue and weak red do not change, while strong red, orange and magenta lose some saturation. With `0.25,0.33`, pure red (255,0,0) goes out as about (187,20,0); with `0.15,0.29` (the numbers of `on` since the scale below), pure red (255,0,0) goes out as about (171,25,0), just under where the goggles cut it.
+
+`--blue-knee K,C` does the same for Cb: blue, violet and magenta lose some saturation, everything with Cb up to K stays. With `0.15,0.29`, pure blue (0,0,255) as about (0,10,156).
+
+Blind sessions on the goggles (2026-12-08, firmware 01.00.1400, the native helper with `--chroma-shift 2.25,0.5`, the owner reading digits without knowing the knee):
+
+| Knee | Red fields R 40 to 230, digit +25: digits read | Fine fields R 150 to 200, digit +20: digits read |
+|---|---|---|
+| none | 4 of 6 (up to field R 160, digit 185) | 3 of 6 (up to field R 170, digit 190) |
+| `0.25,0.33` | 6 of 6 | 6 of 6 |
+| `0.15,0.33` | 6 of 6, the brightest faint | 6 of 6 |
+
+Then in moving pictures and on a scale (2026-12-12, the same pair and firmware, blind, the owner not knowing which session had the knee):
+
+- A film-like test, one colour per 8 s scene (a lit sphere moving in a circle, moving cloth folds, shaded from dark to full colour): without a knee the owner called red flat (orange slightly), with `0.25,0.33` not. Magenta, blue and a fire scene were flat both ways.
+- A scale of ten touching patches per colour, 10 % to 100 % of the colour, four sessions in the order none, knee, knee, none, 40 s each. The answer is the patch from which a row looks the same. Before the sessions the helper's own stream of the chart was decoded both ways: every patch differs from its neighbour by at least 23 code values without a knee and 10 with it, so a merge is the goggles' display.
+
+| Row | none | `0.25,0.33` | `0.25,0.33` | none |
+|---|---|---|---|---|
+| red (255,0,0) | 7 | about 9.5 | about 9.5 | 7 |
+| magenta (255,0,153) | 7.5 | about 9.5 | about 9.5 | 7.5 |
+| blue (0,51,255) | 7.5 | 8 | 8 | 7.5 |
+| orange, green, yellow, cyan, skin, grey | all ten differ | all ten differ | all ten differ | all ten differ |
+
+Blue and the other rows below red get the same stream values both ways, so their answers show how much the answers move (half a patch). What fits all readings: the display cuts Cr and Cb above about 0.31 (red patch 7 and blue patch 8 are the first above it), and leaves negative Cb and Cr alone (green, yellow and cyan keep their steps up to 255). Hence C 0.29, for red and blue. K 0.15 is just above skin (Cr 0.13), which stays as it is; from there the knee keeps 0.4 of each step, so on the scale every patch still differs from its neighbour by about 10 code values or more (9 to 10 in deep blue). With K 0.25 deep blue kept steps of 4 and red of 6.
+
+Last, both knees at `0.15,0.29` against none, on twelve rows: `scale` of `tools/colour-tests` (red, orange, yellow, green, cyan, blue (0,51,255), deep blue (0,0,255), violet (128,0,255), magenta (255,0,255), pink (255,0,128), skin, grey). Four blind sessions in the order knees, none, none, knees, 2026-12-12. First on the PC (`tools/colour-tests/check_scale.py`, the helper's own stream): without the knees Cb or Cr passes 0.305 from patch 7 in red, deep blue, violet, magenta and pink and from patch 8 in blue; with them no patch passes it, and every patch differs from its neighbour by 10 code values or more. In the goggles:
+
+| Row | knees | none | none | knees |
+|---|---|---|---|---|
+| red | all ten differ | 7.5 | 8 | all ten differ |
+| blue | all ten differ | 7.5 | 7.5 | all ten differ |
+| deep blue | all ten differ | 7 | 7 | all ten differ |
+| violet | all ten differ | 8.5 | 8.5 | all ten differ |
+| magenta | all ten differ | 8 | 8 | all ten differ |
+| pink | all ten differ | 8 | 8 | all ten differ |
+| orange, yellow, green, cyan, skin, grey | all ten differ | all ten differ | all ten differ | all ten differ |
+
+The sessions of 2026-12-08 ran on an RTX 5060 Ti, those of 2026-12-12 on an RTX 2060 SUPER; red was cut at the same place on both, as expected of a cut in the goggles (the knees are in the helper's shader, the same arithmetic on any card).
+
+The knees are off by default because they are one pair's reading on one firmware. Not measured: other goggles and firmware.
 
 ## Synthetic input: checking the encoder's output
 
@@ -306,7 +392,7 @@ Not measured: AMD and Intel Media Foundation encoders, hybrid laptops (the deskt
 - **Desktop size change:** the helper exits with code 3. Like any capture that stops by itself, the sender starts it again after a second.
 - **Lost duplication:** after a mode change, UAC or a full-screen switch, the helper duplicates the desktop again and sends an IDR.
 - **Secure desktop:** while the secure desktop (UAC, Ctrl+Alt+Del) is up, no pictures come. If it stays up for more than 5 s, the helper exits and the sender starts it again.
-- **Display off:** while the display is off or asleep, Windows presents nothing. Desktop Duplication then gives no new frame, and the helper only repeats the last picture: 10 a second, with `screen 0` in its STAT and RESULT lines. The sender keeps the display awake while it streams (`KeepAwake`), but that call does not switch on a display that is already off (tested on the PC of the section above: `SetThreadExecutionState` with `ES_DISPLAY_REQUIRED`, 3 s after `SC_MONITORPOWER` switched the display off, changed nothing in 8 s).
+- **Display off:** while the display is off or asleep, Windows presents nothing. Desktop Duplication then gives no new frame, and the helper only repeats the last picture: 10 a second, with `screen 0` in its STAT and RESULT lines. The sender keeps the display awake while it streams (`KeepAwake`), but that call does not switch on a display that is already off (tested on the PC of the section above: `SetThreadExecutionState` with `ES_DISPLAY_REQUIRED`, 3 s after `SC_MONITORPOWER` switched the display off, changed nothing in 8 s). After 10 s without a new desktop frame the sender says so in the log (`native capture: no new desktop frame for 10 s ...`), once for each quiet stretch and at most once in 10 minutes: it cannot tell a still screen from a display that is off.
 - **One output per process.**
 
 ## License

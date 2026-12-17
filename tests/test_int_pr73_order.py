@@ -68,6 +68,7 @@ def rec(monkeypatch):
     monkeypatch.setattr(sl, 'log_only', lambda *a, **k: None)
     monkeypatch.setattr(sl, 'quick_edit_off', lambda *a: None)
     monkeypatch.setattr(sl.os, 'name', 'nt')
+    monkeypatch.setattr(sl, 'take_analog_lock', lambda: None)  # lock L (rule L, 171) is pinned in test_tg_coexist_final_fix.py; here it would build a WindowsPath on Linux
     return rig
 
 
@@ -150,7 +151,7 @@ def sc(monkeypatch, tmp_path):
     usb = types.SimpleNamespace(Goggles=Goggles, NoDriver=type('NoDriver', (Exception,), {}), libusb0_dlls=lambda: [])
     pnp = types.SimpleNamespace(dji_devices=lambda: rig['devs'], mode=lambda nodes: 'service' if nodes else 'absent',
                                 list_goggles=lambda: [n for d in rig['devs'] for n in d['nodes']],
-                                describe=lambda nodes: 'DESCRIBE')
+                                describe=lambda nodes: 'DESCRIBE', dji_assistant_processes=lambda: [])
     bridge = types.SimpleNamespace(
         selfcheck_lines=lambda d: (['INFO  BRIDGE LINE'] if device_profiles.dispatch(
             d['code'], d['verdict'], experimental=True) == 'bridge' else []),

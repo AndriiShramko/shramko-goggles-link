@@ -120,10 +120,13 @@ def test_two_dji_devices_unreadable_strings_refused(usb_world):
 
 def test_device_that_is_not_goggles3_is_refused_before_usb(usb_world):
     usb_world['pnp'] = _pnp('SERIALG3', INTEGRA_BUS, '1A2B3C', 'Port_#0002.Hub_#0001')
+    # 1.7.1: the one e3t with a driver bound is asked for its model (tests/test_e3t_goggles3.py); with no driver on
+    # MI_04 it is still refused before any USB access
+    next(n for n in usb_world['pnp'] if n['mi'] == 4).update(service='', problem=28)
     usb_world['libusb0'] = _device(INTEGRA_BUS)
-    with pytest.raises(goggles_usb.NotGoggles3):
+    with pytest.raises(goggles_usb.NotGoggles3) as e:
         goggles_usb.Goggles.open()
-    assert usb_world['enumerated'] == 0
+    assert usb_world['enumerated'] == 0 and e.value.unread == 'no driver'
 
 
 def test_node_of_another_device_gives_no_link(usb_world):

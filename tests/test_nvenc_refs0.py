@@ -1,12 +1,14 @@
 """Issue #300 (GTX 1650 laptop, 1.6.8): NVENC refused '-refs 1' with "Multiple reference frames are not supported by
 the device" and the sender fell back to the processor. Now, on exactly that error, the same encoder test runs once
-more with '-refs 0'; it is kept only inside what the goggles already decode every day (one active reference in every
-PPS and slice, every SPS max_num_ref_frames at most 2), else the fallback is as before. One run-log line says which and
-names both numbers.
+more with '-refs 0 -dpb_size 1'; it is kept only inside what the goggles already decode every day (one active
+reference in every PPS and slice, every SPS max_num_ref_frames at most 2), else the fallback is as before. One run-log
+line says which and names both numbers.
 
 Fakes only (a fake subprocess.run for ffmpeg and for its trace_headers dump). No GPU, no goggles. The traces are the
 lines measured 12.12.2026 on an RTX 4090 (driver 616.92, bundled gyan 9.1, 'p1 ull', read with the code's _TRACE_CMD):
 '-refs 1', the stream the goggles decode, has max_num_ref_frames 2 and 1 active reference; '-refs 0' has 3 and 3.
+#320: on an RTX 2060 SUPER (driver 621.47, gyan 9.1, the sender's NVENC flags, 1080p100, 300 pictures) '-refs 0' alone
+gave 3 and 3 too, and '-refs 0 -dpb_size 1' gave max_num_ref_frames 1 and 1 active reference in every PPS and slice.
 """
 import subprocess
 from pathlib import Path
@@ -41,6 +43,9 @@ SLICE_OVERRIDE2 = RTX4090_REFS1 + ('[trace_headers @ 01] 20          num_ref_idx
                                    '                              010 = 1\n')
 SECOND_SPS3 = ONE_REF + ('[trace_headers @ 01] 48          max_num_ref_frames'
                          '                                      00100 = 3\n')
+# #320, measured on the RTX 2060 SUPER: '-refs 0' alone gives the RTX 4090's lines, '-refs 0 -dpb_size 1' one reference
+RTX2060S_REFS0 = RTX4090_REFS0
+RTX2060S_REFS0_DPB1 = ONE_REF
 
 
 @pytest.fixture(autouse=True)
@@ -51,13 +56,15 @@ def _fresh(monkeypatch):
 
 
 def _fake(monkeypatch, refs1_err=REFS_ERROR, refs0_rc=0, trace=ONE_REF, refs1_rc=None):
+    """`trace`: the trace_headers lines of the -refs 0 test stream, or a function of that test's command."""
     calls = []
 
     def run(cmd, **kw):
         calls.append(list(cmd))
         if 'trace_headers' in cmd:
             assert kw.get('input') == b'H264', 'the trace reads the -refs 0 test stream'
-            return subprocess.CompletedProcess(cmd, 0, b'', trace.encode())
+            lines = trace(calls[-2]) if callable(trace) else trace
+            return subprocess.CompletedProcess(cmd, 0, b'', lines.encode())
         refs = cmd[cmd.index('-refs') + 1]
         if refs == '1':
             rc = (1 if refs1_err else 0) if refs1_rc is None else refs1_rc
@@ -81,6 +88,11 @@ def _refs(cmd):
     return cmd[cmd.index('-refs') + 1]
 
 
+def _refs0_args(cmd):
+    at = cmd.index('-refs')
+    return cmd[at:at + 4] == ['-refs', '0', '-dpb_size', '1'] and cmd.count('-dpb_size') == 1
+
+
 def _said():
     lines = []
     getattr(ep_pc, 'say_nvenc_refs', lambda log: None)(lines.append)   # absent on 1.6.9 (NEG control)
@@ -93,12 +105,14 @@ def test_gtx1650_refs_error_retries_with_refs0_and_keeps_one_reference_frame(mon
     ok, err = _probe()
     assert ok and err == ''
     assert len(calls) == 3 and [_refs(c) for c in calls[:2]] == ['1', '0']
+    assert '-dpb_size' not in calls[0] and _refs0_args(calls[1]), 'the retry is -refs 0 -dpb_size 1 (#320)'
     assert ep_pc.NVENC_REFS0[FF] == 'p1 ull'
     # the session runs with -refs 0 and the words that were checked, not the plan's other preset
     cmd = _session_cmd('p4')
     assert _refs(cmd) == '0' and cmd[cmd.index('-preset') + 1] == 'p1' and cmd[cmd.index('-tune') + 1] == 'ull'
+    assert _refs0_args(cmd), 'the session sends the arguments of the stream that was checked'
     lines = _said()
-    assert len(lines) == 1 and 'with -refs 0' in lines[0] and '1 reference frame' in lines[0], lines
+    assert len(lines) == 1 and 'with -refs 0 -dpb_size 1' in lines[0] and '1 reference frame' in lines[0], lines
     assert '(max_num_ref_frames %d)' % sps in lines[0], lines
     assert _said() == [], 'said once'
 
@@ -119,6 +133,16 @@ def test_refs0_stream_outside_what_the_goggles_decode_is_refused(monkeypatch, tr
     assert _probe()[0] is False
     assert len(calls) == 1, 'a refused ffmpeg is not tried with -refs 0 again'
     assert _said() == []
+
+
+def test_dpb_size_1_keeps_a_card_whose_driver_picks_three_references(monkeypatch):
+    # #320: the RTX 2060 SUPER's measured streams. With '-refs 0' alone the check refuses (3 and 3) and the card would
+    # stay on the processor; with '-dpb_size 1' the same card's stream has one reference frame and is kept.
+    calls = _fake(monkeypatch, trace=lambda retry: RTX2060S_REFS0_DPB1 if _refs0_args(retry) else RTX2060S_REFS0)
+    assert _probe() == (True, '')
+    assert len(calls) == 3 and _refs0_args(calls[1]) and ep_pc.NVENC_REFS0[FF] == 'p1 ull'
+    assert '(max_num_ref_frames 1)' in _said()[0]
+    assert _refs0_args(_session_cmd())
 
 
 def test_refs0_stream_with_three_active_references_is_refused(monkeypatch):
@@ -155,7 +179,9 @@ def test_a_card_that_opens_refs1_keeps_it(monkeypatch):
     calls = _fake(monkeypatch, refs1_err='')
     assert _probe() == (True, '')
     assert len(calls) == 1 and ep_pc.NVENC_REFS0 == {} and _said() == []
-    assert _refs(_session_cmd()) == '1'
+    assert '-dpb_size' not in calls[0]
+    cmd = _session_cmd()
+    assert _refs(cmd) == '1' and '-dpb_size' not in cmd
 
 
 def test_other_encoders_keep_refs1_after_nvenc_took_refs0(monkeypatch):
@@ -163,7 +189,7 @@ def test_other_encoders_keep_refs1_after_nvenc_took_refs0(monkeypatch):
     assert _probe()[0]
     for encoder in ('h264_amf', 'h264_qsv'):
         cmd = ep_pc.encoder_command(FF, 'test', 100, 30, 0, 1, encoder=encoder, capture='ddagrab')
-        assert _refs(cmd) == '1', encoder
+        assert _refs(cmd) == '1' and '-dpb_size' not in cmd, encoder
 
 
 def test_the_answer_is_kept_per_ffmpeg_path(monkeypatch):
@@ -172,7 +198,7 @@ def test_the_answer_is_kept_per_ffmpeg_path(monkeypatch):
     assert _probe()[0] and ep_pc.NVENC_REFS0 == {FF: 'p1 ull'}
     other = ep_pc.encoder_command('other-ffmpeg.exe', 'test', 100, 30, 0, 1, encoder='h264_nvenc', capture='ddagrab',
                                   encoder_preset='p4')
-    assert _refs(other) == '1' and other[other.index('-preset') + 1] == 'p4'
+    assert _refs(other) == '1' and '-dpb_size' not in other and other[other.index('-preset') + 1] == 'p4'
     assert _refs(_session_cmd('p4')) == '0'
 
 
@@ -210,7 +236,7 @@ def test_gpu_path_test_retries_too(monkeypatch):
     cmd = ep_pc.encoder_command(FF, 'test', 100, 20, 0, 1, frames=6, encoder='h264_nvenc', capture='ddagrab',
                                 out='null')
     assert ep_pc._probe_gpu_cmd(cmd) == (True, '')
-    assert len(calls) == 3 and ep_pc.NVENC_REFS0[FF] == 'p1 ull'
+    assert len(calls) == 3 and _refs0_args(calls[1]) and ep_pc.NVENC_REFS0[FF] == 'p1 ull'
 
 
 def test_architecture_states_the_measured_stream():

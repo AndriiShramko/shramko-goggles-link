@@ -385,6 +385,7 @@ def test_uninstall_exact_command_list(monkeypatch):
     assert calls == [
         'getprop ro.product.device',                                    # model_gate: first command
         'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
+        dg.tg_coexist.TG_STATE,                                         # 171 coexist C1e: read-only, before any write
         wd_state, dg.WD_STOP,                                           # take_guard: no old watchdog runs; end
         dg.TMP_PROBE,                                                   # fix-tmp-order: read-only probe
         wd_state,                                                       # not 'blocked' (rule B, round 6: after)

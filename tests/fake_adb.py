@@ -166,6 +166,8 @@ class FakeAdb:
             m = re.search(rx, cmd)
             if m:
                 return fn(m)
+        if cmd.startswith('D=/data/tinkerglass;'):     # tg_coexist.TG_STATE: no tinkerglass (171 coexist)
+            return 't1=0\nt1dir=0\ntg_check=done\n'
         wd = self._watchdog(cmd)
         if wd is not None:
             return wd

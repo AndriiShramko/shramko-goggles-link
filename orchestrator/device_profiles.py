@@ -24,19 +24,36 @@ ROADMAP = 'https://github.com/AndriiShramko/shramko-goggles-link/discussions/18'
 #       'bridge'   = goggles-bridge style path, no service mode (not supported yet);
 #       'refused'  = nothing is sent beyond identification.
 # why: one calm line for the person (where to follow the work); service mode is never used on
-# any of these, whatever the text says.
-Profile = namedtuple('Profile', 'code name path service_mode_allowed supported why')
+# any of these, whatever the text says. Readers print it after the model name (Mac: "... (DJI Goggles 2): <why>"),
+# so the bridge models' line does not repeat the name.
+# support: what the person is told, 'supported' | 'experimental' | 'no' (texts only; `supported` and `dispatch` above
+# gate the code paths and are not derived from it).
+Profile = namedtuple('Profile', 'code name path service_mode_allowed supported why support', defaults=('no',))
 
 PROFILES = {
-    'zv902': Profile('zv902', 'DJI Goggles 3', 'receiver', True, True, ''),
+    'zv902': Profile('zv902', 'DJI Goggles 3', 'receiver', True, True, '', 'supported'),
     'zv901': Profile('zv901', 'DJI Goggles Integra', 'bridge', False, False,
-                     'Support for Goggles Integra is being worked on; follow it here: ' + ROADMAP),
+                     'the Windows program has an experimental path for it; progress: ' + ROADMAP, 'supported'),
     'zv900': Profile('zv900', 'DJI Goggles 2', 'bridge', False, False,
-                     'Support for Goggles 2 is being worked on; follow it here: ' + ROADMAP),
+                     'the Windows program has an experimental path for it; progress: ' + ROADMAP, 'experimental'),
     'zv300': Profile('zv300', 'DJI Goggles N3', 'refused', False, False,
-                     'Goggles N3 is not supported; the research is here: ' + ISSUE_N3),
+                     'Goggles N3 is not supported; the research is here: ' + ISSUE_N3, 'no'),
 }
 
+def names_with(support):
+    """Marketing names of the profiles with this `support` value, in table order."""
+    return [p.name for p in PROFILES.values() if p.support == support]
+
+
+def supported_sentence(template, joiner=' and '):
+    """`template` with {supported} and {experimental} filled from PROFILES (model names are not translated; the
+    joiner is the language's "and"). Every other `{x}` stays as it is."""
+    return (template.replace('{supported}', joiner.join(names_with('supported')))
+            .replace('{experimental}', joiner.join(names_with('experimental'))))
+
+
+# Console refusal text, kept as in 1.4.0 on purpose (n3-a review 22; tests/test_n3_report.py pins it for the N3). The window's
+# first screen uses supported_sentence() instead; a bridge code (zv900/zv901) never gets this line, see refuse_service_mode.
 SUPPORTED_TEXT = 'This version works with DJI Goggles 3 (zv902) only.'
 
 # The experimental Goggles 2 / Integra path (orchestrator/bridge_goggles2.py). Only with this launcher flag
@@ -138,6 +155,32 @@ def classify_usb(bus_name, tags):
     if code:
         return code, 'not_zv902'
     return None, 'unknown'
+
+
+# 1.7.1 field finding (13.12.2026): a DJI Goggles 3 switched on by charging (tgd: "bootmode 1 is not a normal boot")
+# showed on USB as e3t-<serial>, the Integra's name, with exactly the interfaces it has as Goggles3-<serial>:
+# MI_00 RNDIS, MI_02 mass storage, MI_03..07 bulk on DJI's driver. Name and layout cannot tell it from the Integra.
+E3T_NAME = 'e3t'
+SHARED_LAYOUT = {0: 'rndis', 2: 'storage', 3: 'bulk', 4: 'bulk', 5: 'bulk', 6: 'bulk', 7: 'bulk'}
+CONTROL_MI = 4                     # the DUML interface (goggles_usb.DUML_MI)
+
+
+def asks_model(dev, devices):
+    """True for the one DJI device on USB (`devices`: winpnp.dji_devices()) whose USB name says no model (e3t-<serial>)
+    and whose interfaces are exactly SHARED_LAYOUT: a Goggles 3 and an Integra both show like this, so only the answer
+    to the identity request (00/ff, device-safety rule 2) can say which it is. Nothing else may be sent before it."""
+    ids = [d.get('instance_id') for d in devices or ()]
+    return (ids == [dev.get('instance_id')] and dev.get('code') is None and dev.get('verdict') == 'not_zv902'
+            and (dev.get('bus_name') or '').split('-')[0].strip().lower() == E3T_NAME
+            and dict(dev.get('layout') or {}) == SHARED_LAYOUT)
+
+
+def driver_bound(nodes):
+    """True when the control interface (MI_04) already has a driver the identity request can go through (DJI's
+    libusb0 or WinUSB) and no Device Manager problem. A device whose model is not known never gets a driver set up."""
+    node = next((n for n in nodes or () if n.get('mi') == CONTROL_MI), None)
+    service = ((node or {}).get('service') or '').lower()
+    return node is not None and not node.get('problem') and (service == 'winusb' or service.startswith('libusb0'))
 
 
 def model_names():

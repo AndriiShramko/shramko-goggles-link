@@ -50,7 +50,7 @@ hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggle
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a problem (orchestrator, eyepiece-pc)
-hiddenimports += ['tinkerglass_guard']   # the install path stops on goggles that run tinkerglass
+hiddenimports += ['tinkerglass_guard', 'tg_coexist']   # the install path stops on goggles that run tinkerglass
 hiddenimports += ['hand_over']   # 1.6.7 F3: goggles_usb's memory of a Goggles 3 that Windows calls e3t
 hiddenimports += ['simcaps', 'nvcap']   # --sim-cap (eyepiece-pc)
 hiddenimports += ['integra_native']   # 1.6.9: --experimental-integra-native-capture (orchestrator, imported inside bridge_goggles2)
@@ -80,6 +80,15 @@ hiddenimports += ['gui.report', 'gui.update', 'gui.links']
 hiddenimports += ['gui.stats']   # 1.6.9: optional anonymous version statistics (started by gui.host)
 hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
 hiddenimports += ['gui.i18n']    # u161-i18n: the window's languages (a package; its tables are gui/ui/i18n/*.json)
+# --- lane 171-analog: the Analog FPV panel ---
+hiddenimports += ['gui._ed25519', 'gui.analog', 'gui.analog_channel', 'gui.analog_runner']
+# The analog package's Python (analog_cli.py and its menu/orchestrator/*.py, v0.5.1-alpha 570d9d16) runs inside this
+# exe in the hidden --analog-run mode: every standard module it imports must be in the build (A8 q8; the same 20
+# names over all 7 .py files of that zip). tests/test_analog_release.py pins the list.
+ANALOG_STDLIB = ['argparse', 'collections', 'contextlib', 'ctypes', 'hashlib', 'io', 'json', 'ntpath', 'os', 'pathlib',
+                 're', 'shutil', 'struct', 'subprocess', 'sys', 'tempfile', 'threading', 'time', 'uuid', 'zipfile']
+hiddenimports += ANALOG_STDLIB
+# --- end lane 171-analog ---
 hiddenimports += collect_submodules('usb')
 # train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
 # Without it the build goes on and --gui says the window is not in this build.
@@ -112,6 +121,9 @@ try:
     BRIDGE_DATAS, _bridge_imports = _bridge.bundle_datas(os.environ.get(_bridge.UPSTREAM_ENV) or None)
 except _bridge.BridgeError as _e:
     raise SystemExit('build stopped: %s' % _e)
+# lane 171-analog: the built-in analog channel copy (serial floor and offline texts) and its signature
+ANALOG_DATAS = [(os.path.join(ROOT, 'gui', 'analog_channel_builtin.json'), 'gui'),
+                (os.path.join(ROOT, 'gui', 'analog_channel_builtin.json.sig'), 'gui')]
 
 
 def _importable(name):
@@ -134,7 +146,7 @@ a = Analysis(
         (os.path.join(ADB_DIR, 'AdbWinApi.dll'), '.'),
         (os.path.join(ADB_DIR, 'AdbWinUsbApi.dll'), '.'),
     ],
-    datas=[(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui'),        # train GUI: shell.html, manifest, screens
+    datas=ANALOG_DATAS + [(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui'),        # train GUI: shell.html, manifest, screens
            (os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3'), 'goggles-mods/dist-n3'),  # N3-only 0002 bridge, --experimental-n3-stream
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,

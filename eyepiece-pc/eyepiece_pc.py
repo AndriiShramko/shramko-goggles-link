@@ -610,8 +610,13 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     owner_scale='intel'|'nvidia'|'amd' (ddagrab only): the screen's owner scales, only 1080p nv12 is
     downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE)."""
     if capture == native_sender.NATIVE:
-        return native_sender.native_command(native_sender.helper_path(), display, fps, mbit, keyframe_s, frames=frames,
-                                     vbv_frames=vbv_frames or 2, **(native_opts or {}))
+        # keyframe_s does not apply: key pictures on request and one by time (native_sender.NATIVE_KEY_SAFETY_MS),
+        # none every second; with a one-picture buffer a key picture gets its own budget
+        vbv = vbv_frames or 2
+        return native_sender.native_command(native_sender.helper_path(), display, fps, mbit, 0, frames=frames,
+                                            vbv_frames=vbv, key_ms=native_sender.NATIVE_KEY_SAFETY_MS,
+                                            key_bytes=native_sender.key_picture_bytes(fps, vbv_cap_bytes())
+                                            if vbv == 1 else 0, **(native_opts or {}))
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
@@ -729,7 +734,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     args = _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads, preset=encoder_preset, vbv_frames=vbv_frames,
                          vbv_ms=vbv_ms, cap_steps=cap_steps)
     if refs0:
-        args[args.index('-refs') + 1] = '0'
+        nvenc_refs0(args)               # the arguments of the checked test stream, NVENC_REFS0_ARGS
     cmd += ['-fps_mode', 'vfr', '-an'] + args
     cmd += colour
     cmd += extra
@@ -966,17 +971,25 @@ def note_nvenc_driver(cmd, ok, err):
 # _TRACE_CMD): the '-refs 1' stream the goggles decode has max_num_ref_frames 2 and 1 active reference; '-refs 0'
 # gave max_num_ref_frames 3 and 3 active references (slices override to 1 and 2), so the check is needed and such a
 # stream is refused. More than 1 active reference or max_num_ref_frames over 2 was never shown on goggles.
+# '-dpb_size 1' goes with '-refs 0' (#320): nvenc.c writes it to maxNumRefFrames without asking the device for
+# anything (only '-refs' other than 0 needs multiple reference frames), and the encoder may then use one reference.
+# Measured 12.12.2026 on an RTX 2060 SUPER (driver 621.47, gyan 9.1, the sender's NVENC flags, 1080p100, 300
+# pictures): '-refs 0' alone gave max_num_ref_frames 3 and 3 active references, as on the RTX 4090, and the check
+# refused it; '-refs 0 -dpb_size 1' gave max_num_ref_frames 1 and 1 active reference in every PPS and slice, and
+# Goggles 3 played that stream (60 pictures a second, forced on that card). Without '-dpb_size 1', a card whose
+# driver also picks 3 fails the check and stays on the processor. The check stays: it still reads the stream.
 NVENC_REFS_ERROR = 'Multiple reference frames are not supported by the device'
 NVENC_REFS0_MAX_REF_FRAMES = 2     # the proven envelope: the RTX 4090 '-refs 1' stream above (docs/wip/170-l2.md)
+NVENC_REFS0_ARGS = ['-refs', '0', '-dpb_size', '1']    # what replaces '-refs 1' in the retry and its sessions
 NVENC_REFS0 = {}           # ffmpeg path -> the NVENC words whose '-refs 0' stream was checked ('' = checked, refused)
 _NVENC_REFS_SAID = []      # run-log lines waiting for the log of working_pipelines
 NVENC_REFS0_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); with -refs 0 '
-                    'its test stream uses 1 reference frame per picture (max_num_ref_frames %d), so NVENC encodes '
-                    'with -refs 0 and the words %s')
-NVENC_REFS0_NO_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); -refs 0 is '
-                       'not used (%s), so the next encoder is tried as before')
+                    '-dpb_size 1 its test stream uses 1 reference frame per picture (max_num_ref_frames %d), so NVENC '
+                    'encodes with -refs 0 -dpb_size 1 and the words %s')
+NVENC_REFS0_NO_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); -refs 0 '
+                       '-dpb_size 1 is not used (%s), so the next encoder is tried as before')
 # PR #304 (@flaviomartil): the line at every NVENC stream start in _stream_one while '-refs 0' is in use
-NVENC_REFS0_SESSION_LINE = ('NVENC encodes with -refs 0 and the words %s: this GPU refused -refs 1 '
+NVENC_REFS0_SESSION_LINE = ('NVENC encodes with -refs 0 -dpb_size 1 and the words %s: this GPU refused -refs 1 '
                             '(multiple reference frames are not supported by the device).')
 _TRACE_CMD = ['-nostdin', '-v', 'info', '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy', '-bsf:v', 'trace_headers',
               '-f', 'null', '-']
@@ -1001,19 +1014,25 @@ def one_reference_frame(trace):
     return ''
 
 
+def nvenc_refs0(args):
+    """Issue #300: the '-refs 1' of an NVENC argument list becomes NVENC_REFS0_ARGS, in place."""
+    at = args.index('-refs')
+    args[at:at + 2] = NVENC_REFS0_ARGS
+
+
 def nvenc_refs_retry(cmd, result):
     """Issue #300. `result` of an h264_nvenc test with '-refs 1' that failed with NVENC_REFS_ERROR: run the same test
-    once with '-refs 0' writing its H.264, read it with trace_headers, and return a passing result when it is inside the
-    proven envelope (one_reference_frame; NVENC_REFS0 tells encoder_command), else `result` unchanged: the fallback is
-    as before. Any other result is returned unchanged without a second run; a refused ffmpeg is not tried again in
-    this process."""
+    once with NVENC_REFS0_ARGS ('-refs 0 -dpb_size 1') writing its H.264, read it with trace_headers, and return a
+    passing result when it is inside the proven envelope (one_reference_frame; NVENC_REFS0 tells encoder_command),
+    else `result` unchanged: the fallback is as before. Any other result is returned unchanged without a second run; a
+    refused ffmpeg is not tried again in this process."""
     ffmpeg = cmd[0]
     if (result.returncode == 0 or 'h264_nvenc' not in cmd or '-refs' not in cmd or ffmpeg in NVENC_REFS0
             or cmd[cmd.index('-refs') + 1] != '1'
             or NVENC_REFS_ERROR not in (result.stderr or b'').decode('utf-8', 'replace')):
         return result
     retry = list(cmd)
-    retry[retry.index('-refs') + 1] = '0'
+    nvenc_refs0(retry)
     if retry[-3:] == ['-f', 'null', '-']:
         retry[-3:] = ['-f', 'h264', 'pipe:1']
     words = '%s %s' % (cmd[cmd.index('-preset') + 1], cmd[cmd.index('-tune') + 1])
@@ -1603,7 +1622,9 @@ class FreshQueue:
     picture breaks the reference chain (1 reference frame), so after a drop everything up to the
     next IDR is skipped. A late IDR is sent only when nothing newer is queued. If no IDR comes
     within 2 keyframe periods, counted both in time and in pictures (see need_restart), the pipeline
-    is restarted (a running ffmpeg cannot be asked for an IDR).
+    is restarted (a running ffmpeg cannot be asked for an IDR). The native helper can be asked
+    (on_need_idr): when a drop breaks the chain, and once more in that wait when the IDR the wait is
+    for is dropped as late itself.
     """
 
     END = object()
@@ -1628,9 +1649,14 @@ class FreshQueue:
         # stats line's `late-dropped` climbing ~fps a second in a dim read as a frozen sender (#159 live D1)
         self.held = 0
         self.wait_held = False          # the current IDR wait was started by a pause
+        self.asked_again = False        # the current IDR wait has asked the helper for a second IDR (see pick)
         self.last_put = clock()
         self.on_drop = None          # called for each dropped AU (native helper: credit accounting)
         self.on_need_idr = None      # called when a drop breaks the chain (native helper: ask for an IDR)
+        # Native helper: a late picture still goes out when nothing newer is queued, as a late IDR does. It is the
+        # freshest picture there is; dropping it only breaks the chain and costs a key picture (live on Goggles 3:
+        # 11 late drops in 100 s, each followed by a key picture; 0 with this). Agreed in the review of #160.
+        self.send_late_if_alone = False
 
     def put(self, item, key, t=None, disposable=False):
         """disposable: a non-reference picture (nal_ref_idc 0); dropping it leaves the chain whole."""
@@ -1661,8 +1687,8 @@ class FreshQueue:
             age = max(now - t, now - self.items[-1][2] + newer * self.period)
             del self.items[0]
             # a late IDR still goes out when nothing newer is queued: it is the freshest picture
-            # there is and it restores the reference chain
-            late = age > self.limit + 1e-9 and not (key and newer == 0)
+            # there is and it restores the reference chain (with the native helper any late picture does)
+            late = age > self.limit + 1e-9 and not ((key or self.send_late_if_alone) and newer == 0)
             if late or (self.need_idr and not key):
                 if self.need_idr and self.wait_held:
                     self.held += 1
@@ -1674,8 +1700,15 @@ class FreshQueue:
                     continue            # nothing refers to it: the pictures after it still decode
                 if not self.need_idr:
                     self.need_idr, self.idr_wait_since, self.idr_wait_puts = True, now, self.puts
+                    self.asked_again = False
                     if self.on_need_idr is not None:
                         self.on_need_idr()
+                elif key and not self.asked_again and self.on_need_idr is not None:
+                    # the IDR this wait is for came late with a newer picture behind it and is gone too. Nobody
+                    # asked for another, so nothing went out until the helper's next IDR by time. Once in a wait:
+                    # a sender that stays behind must not get an IDR for every one it throws away
+                    self.asked_again = True
+                    self.on_need_idr()
                 continue
             if key:
                 self.need_idr, self.idr_wait_since, self.wait_held = False, None, False
@@ -1690,6 +1723,7 @@ class FreshQueue:
             self.idr_wait_since = now
             self.idr_wait_puts = self.puts
             self.wait_held = held
+            self.asked_again = False
             self.need_idr = True
 
     def need_restart(self, now):
@@ -2093,7 +2127,10 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             elif mtype == ep.EP_FRAME:
                 fr = ep.parse_frame(payload)
                 stats['shown'] += 1
+                if fr['dropped'] > stats['dropped'] and stats.get('on_goggles_drop') is not None:
+                    stats['on_goggles_drop']()          # the receiver dropped pictures: it needs a key picture
                 stats['dropped'] = fr['dropped']
+                stats['frame_t'] = time.monotonic()     # the goggles confirmed a shown picture now
                 stats['decode_us'] = fr['decode_us']
                 stats['window'].add(time.monotonic(), fr['t_recv'], fr['t_shown'])
                 if join is not None:
@@ -2124,6 +2161,8 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             elif mtype == ep.EP_LOG:
                 line = payload.decode('utf-8', 'replace').rstrip()
                 stats['goggles_log'].append(line)
+                if 'waiting for next keyframe' in line and stats.get('on_goggles_drop') is not None:
+                    stats['on_goggles_drop']()          # the stock receiver says so only in its log
                 del stats['goggles_log'][:-200]
                 if on_log:
                     on_log(line)
@@ -2252,7 +2291,10 @@ def tester_encoder_line(args, fps, encoder=''):
     if kf is None and not ms:
         return None
     parts = []
-    if kf is not None:
+    if kf is not None and encoder == native_sender.NATIVE_ENCODER:
+        parts.append('--keyframe-interval does not apply to --capture native: a key picture when the goggles need '
+                     'one, and one every %g s' % (native_sender.NATIVE_KEY_SAFETY_MS / 1000.0))
+    elif kf is not None:
         parts.append('a keyframe every %g s (every %d pictures at %d fps; after a late picture the goggles wait up '
                      'to that long for the next one)' % (kf, max(1, int(round(fps * kf))), fps))
     if ms and encoder == 'h264_vaapi':
@@ -2600,7 +2642,8 @@ def session(args, ffmpeg, capture, encoder, fps):
         ref_every = int(getattr(args, 'ref_every', 0) or 0) or (2 if pacing else 1)
         # this sender's receiver runs in Goggles 3 only; another model gets its own measured entry
         o = dict(control=True, ref_every=ref_every, stats_ms=native_sender.STATS_MS,
-                 chroma_shift=native_sender.chroma_shift('goggles3'))
+                 chroma_shift=native_sender.chroma_shift('goggles3'), red_knee=native_sender.red_knee('goggles3'),
+                 blue_knee=native_sender.blue_knee('goggles3'))
         if native_pan:
             o.update(pan_ppd=args.pan_ppd, pan_invert_yaw=args.pan_invert_yaw,
                      pan_invert_pitch=args.pan_invert_pitch, margin=holder.get('margin'))
@@ -2691,7 +2734,10 @@ def session(args, ffmpeg, capture, encoder, fps):
             pts = RenderPts(player, pts)              # pts = the moment the view was rendered (contract 7)
             stats['capture_clock'] = RENDER_CLOCK
         stats['render_pts'] = pts if player is not None else None
-        q = FreshQueue(fps, args.keyframe_seconds)
+        # the native helper makes at most one picture per refresh of the screen: "late" counts with that spacing;
+        # not in pan mode (its screen rule and rc_fps are off there: pictures follow the head, up to --fps)
+        q = FreshQueue(native_sender.fresh_fps(fps, display_mode(display)) if is_native and not native_pan else fps,
+                       args.keyframe_seconds)
         if is_native:
             # the helper's stdin: an IDR when a drop broke the chain (no restart, no waiting for the
             # next keyframe), the picture budget from EP_CREDIT, the head pose in pan mode
@@ -2700,6 +2746,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             flow.new_helper(control)
             q.on_drop = flow.on_dropped
             q.on_need_idr = control.idr
+            q.send_late_if_alone = True
             stats['native_flow'] = flow
         threading.Thread(target=encoder_reader,
                          args=(p.stdout, q, PileUpGuard(), stats, pts),
@@ -2765,10 +2812,13 @@ def session(args, ffmpeg, capture, encoder, fps):
             if native_pan and control is not None:
                 control.pose(pose['yaw'], pose['pitch'])
 
+        # a key picture when the goggles need one, at most one request a second (native_sender.KeyRequests)
+        request_key = native_sender.KeyRequests(lambda: holder.get('control'), stats)
+
         def on_needkey():
-            control = holder.get('control')
-            if control is not None:
-                control.idr()
+            request_key()
+        stats['on_goggles_drop'] = request_key
+        stats['after_send'] = request_key.after_send
         stats['on_pose'] = on_pose
         stats['on_needkey'] = on_needkey
         stats['on_credit'] = flow.on_credit
@@ -2993,6 +3043,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                     stats['recorder'].sent(pts, t_send, len(au), key, au=au)
                 stats['sent'] += 1
                 stats['keys'] += key
+                if stats.get('after_send') is not None:
+                    stats['after_send']()               # native: silence from the goggles while pictures go out
                 stats['bytes'] += len(au)
             stats['stale_dropped'] = fq.dropped
             stats['pause_held'] = fq.held
@@ -3052,6 +3104,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                     # the native helper's own account of the window, from its STAT lines (None: none came)
                     stats['helper_window'] = holder['helper_lines'].window()
                     stats['helper_busy'] = (stats['helper_window'] or {}).get('busy')
+                    # no new desktop frame for a while: a still screen, or a display that is off (#160, offer 1)
+                    note = stats.setdefault('screen_watch', native_sender.ScreenWatch()).window(
+                        stats['helper_window'], now)
+                    if note:
+                        args.on_stats(note)
                 with stats['lat_lock']:
                     lat = stats['latency'].stats()
                     lat_line = stats['latency'].line(lat)
@@ -3960,12 +4017,15 @@ def parse_args(argv=None):
                    help='processor encoder (x264) only. 1 = one slice per frame, which the goggles want. '
                         'More threads are faster on a weak processor but make x264 cut each frame into '
                         'as many slices as threads; the goggles may then show nothing or a broken picture')
-    p.add_argument('--keyframe-seconds', type=int, default=1)
+    p.add_argument('--keyframe-seconds', type=int, default=1,
+                   help='seconds between keyframes (default 1; the plan\'s when it has one). Not with --capture '
+                        'native: there a key picture comes when the goggles need one, and one every %g s'
+                        % (native_sender.NATIVE_KEY_SAFETY_MS / 1000.0))
     # u164-q Q3c: tester options, defaults unchanged (not given = the plan's keyframe period and buffer)
     p.add_argument('--keyframe-interval', type=float, default=None, dest='keyframe_interval', metavar='SECONDS',
                    help='testers: a keyframe every SECONDS, %g to %g (default: the plan\'s, 1 s); after a late '
-                        'picture the goggles wait up to that long for the next keyframe'
-                        % KEYFRAME_INTERVAL_RANGE)
+                        'picture the goggles wait up to that long for the next keyframe. Not with --capture '
+                        'native (a key picture when the goggles need one)' % KEYFRAME_INTERVAL_RANGE)
     p.add_argument('--vbv-ms', type=float, default=None, dest='vbv_ms', metavar='MS',
                    help='testers: the encoder\'s rate buffer (VBV) as MS milliseconds of the bitrate, %g to %g '
                         '(default: the plan\'s, 2 pictures)' % VBV_MS_RANGE)
