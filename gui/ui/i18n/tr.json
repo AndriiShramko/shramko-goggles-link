@@ -81,6 +81,7 @@
  "home.low_fps_link": "Gözlüğe saniyede yalnızca {n} kare ulaşıyor: görüntülerin bir kısmı yolda kayboluyor. Başka bir USB bağlantı noktası veya kablo deneyin, hub olmadan.",
  "home.processor": "Bu görüntüyü ekran kartı değil, işlemci (x264) saniyede {n} kareyle kodluyor. Bir oyun ondan işlemci zamanı alır: görüntü takılırsa oyunun kare hızını sınırlayın veya Kalite > Elle yapılan ayarlar > Saniyedeki kare sayısı bölümünde 50 seçin.",
  "home.encoder_stall": "Kodlayıcı çalışmaya devam ederken art arda iki kez görüntü vermedi. Bir oyun çalışıyorsa kare hızını sınırlayın veya ekran kartını kullanan diğer programları kapatın; devam ederse bir rapor gönderin (\"Sorun bildir\").",
+ "home.phone_experimental":"Görüntü telefondan geliyor: deneysel, gözlüklerde henüz test edilmedi.",
  "home.fps": "fps",
  "home.latency_p95": "gecikme p95",
  "home.dropped": "atlanan kare",

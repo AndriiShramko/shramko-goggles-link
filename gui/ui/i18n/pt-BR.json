@@ -85,6 +85,7 @@
  "home.low_fps_link": "Só {n} quadros por segundo chegam aos óculos: imagens se perdem no caminho. Tente outra porta USB ou outro cabo, sem hub.",
  "home.processor": "O processador (x264) codifica esta imagem a {n} quadros por segundo, não a placa de vídeo. Um jogo tira tempo de processador dele: se a imagem travar, limite a taxa de quadros do jogo ou escolha 50 em Qualidade > Configurações manuais > Quadros por segundo.",
  "home.encoder_stall": "O codificador não deu imagem duas vezes seguidas enquanto continuava rodando. Se há um jogo rodando, limite a taxa de quadros dele ou feche outros programas que usam a placa de vídeo; se continuar acontecendo, envie um relatório (Relatar um problema).",
+ "home.phone_experimental":"A imagem vem de um celular: experimental, ainda não testada nos óculos.",
  "home.fps": "fps",
  "home.latency_p95": "atraso p95",
  "home.dropped": "perdidos",

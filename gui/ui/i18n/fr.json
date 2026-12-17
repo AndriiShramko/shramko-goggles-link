@@ -81,6 +81,7 @@
  "home.low_fps_link": "Seulement {n} images par seconde arrivent dans les lunettes : des images se perdent en route. Essayez un autre port USB ou un autre câble, sans hub.",
  "home.processor": "C'est le processeur (x264) qui encode cette image à {n} images par seconde, pas la carte graphique. Un jeu lui prend du temps de processeur : si l'image saccade, limitez les images par seconde du jeu ou choisissez 50 dans Qualité > Réglages manuels > Images par seconde.",
  "home.encoder_stall": "L'encodeur n'a donné aucune image deux fois de suite alors qu'il tournait encore. Si un jeu tourne, limitez ses images par seconde ou fermez les autres programmes qui utilisent la carte graphique ; si cela continue, envoyez un rapport (Signaler un problème).",
+ "home.phone_experimental":"L'image vient d'un téléphone : expérimental, pas encore testé sur les lunettes.",
  "home.fps": "fps",
  "home.latency_p95": "latence p95",
  "home.dropped": "perdues",

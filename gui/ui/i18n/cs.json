@@ -85,6 +85,7 @@
  "home.low_fps_link": "Do brýlí dorazí jen {n} snímků za sekundu: snímky se cestou ztrácejí. Zkuste jiný USB port nebo kabel, bez rozbočovače.",
  "home.processor": "Tento obraz kóduje procesor (x264) při {n} snímcích za sekundu, ne grafická karta. Hra bere procesoru čas: pokud obraz seká, omezte frame rate hry nebo zvolte 50 v Kvalita > Ruční nastavení > Snímky za sekundu.",
  "home.encoder_stall": "Enkodér dvakrát po sobě nedal žádný obraz, přestože běžel. Pokud běží hra, omezte její frame rate nebo zavřete jiné programy, které používají grafickou kartu; pokud se to opakuje, odešlete hlášení (Nahlásit problém).",
+ "home.phone_experimental":"Obraz pochází z telefonu: experimentální, zatím neotestováno na brýlích.",
  "home.fps": "fps",
  "home.latency_p95": "zpoždění p95",
  "home.dropped": "ztraceno",

@@ -85,6 +85,7 @@
  "home.low_fps_link": "Solo {n} fotogrammi al secondo arrivano agli occhiali: alcune immagini si perdono per strada. Prova un'altra porta USB o un altro cavo, senza hub.",
  "home.processor": "A codificare questa immagine è il processore (x264) a {n} fotogrammi al secondo, non la scheda grafica. Un gioco gli porta via tempo di processore: se l'immagine scatta, limita il frame rate del gioco o scegli 50 in Qualità > Impostazioni manuali > Fotogrammi al secondo.",
  "home.encoder_stall": "L'encoder non ha dato immagine due volte di seguito pur continuando a funzionare. Se c'è un gioco in esecuzione, limitane il frame rate o chiudi altri programmi che usano la scheda grafica; se succede di nuovo, invia una segnalazione (Segnala un problema).",
+ "home.phone_experimental":"L'immagine proviene da un telefono: sperimentale, non ancora testata su Goggles.",
  "home.fps": "fps",
  "home.latency_p95": "ritardo p95",
  "home.dropped": "persi",

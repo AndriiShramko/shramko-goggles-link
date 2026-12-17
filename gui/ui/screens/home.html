@@ -88,6 +88,7 @@
   <div class="muted" id="home-pic-lowfps" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-lowfps-text"></span></div>
   <div class="muted" id="home-pic-cpu" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-cpu-text"></span></div>
   <div class="muted" id="home-pic-stall" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-stall-text"></span></div>
+  <div class="muted" id="home-pic-phone" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-phone-text"></span></div>
   <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="home.if_the_goggles_still_show_the">If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
   <div class="stats">
     <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg><span data-i18n="home.fps">fps</span></div></div>
@@ -260,7 +261,8 @@
   // the processor encodes (said only when no driver notice already says why), the encoder stalled twice
   const NOTES = {nvenc_old_card: ['home-pic-oldcard', 'home.nvenc_old_card'], game_load: ['home-pic-gameload', 'home.game_load'],
                  processor: ['home-pic-cpu', 'home.processor'], encoder_stall: ['home-pic-stall', 'home.encoder_stall'],
-                 low_fps: ['home-pic-lowfps', 'home.low_fps_link']};
+                 low_fps: ['home-pic-lowfps', 'home.low_fps_link'],
+                 phone_experimental: ['home-pic-phone', 'home.phone_experimental']};
   // lane 182-b006: low_fps is said only for the measured cause, the link (gui/stream.py LOW_RATE_LINE)
   const notes = {};
   function showNotes(){

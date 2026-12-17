@@ -85,6 +85,7 @@
  "home.low_fps_link": "Hanya {n} frame per detik yang sampai ke kacamata: sebagian gambar hilang di jalan. Coba port USB atau kabel lain, tanpa hub.",
  "home.processor": "Prosesor (x264) meng-encode gambar ini pada {n} frame per detik, bukan kartu grafis. Game mengambil waktu prosesor darinya: jika gambar patah-patah, batasi frame rate game atau pilih 50 di Kualitas > Pengaturan manual > Frame per detik.",
  "home.encoder_stall": "Encoder tidak memberikan gambar dua kali berturut-turut padahal tetap berjalan. Jika ada game yang berjalan, batasi frame rate-nya atau tutup program lain yang memakai kartu grafis; jika terus terjadi, kirim laporan (Laporkan masalah).",
+ "home.phone_experimental":"Gambar berasal dari ponsel: eksperimental, belum diuji di kacamata.",
  "home.fps": "fps",
  "home.latency_p95": "latensi p95",
  "home.dropped": "terbuang",

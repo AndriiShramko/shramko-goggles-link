@@ -81,6 +81,7 @@
  "home.low_fps_link": "Csak {n} képkocka jut el másodpercenként a szemüvegbe: útközben képek vesznek el. Próbálj másik USB-portot vagy kábelt, elosztó nélkül.",
  "home.processor": "Ezt a képet a processzor (x264) kódolja {n} képkocka/másodperccel, nem a videokártya. Egy játék processzoridőt vesz el tőle: ha a kép akad, korlátozd a játék képkockasebességét, vagy válaszd az 50-et itt: Minőség > Kézi beállítások > Képkocka / másodperc.",
  "home.encoder_stall": "A kódoló kétszer egymás után nem adott képet, miközben tovább futott. Ha fut egy játék, korlátozd a képkockasebességét, vagy zárd be a videokártyát használó többi programot; ha továbbra is előfordul, küldj jelentést (Hiba jelentése).",
+ "home.phone_experimental":"A kép telefonról jön: kísérleti, még nincs szemüvegen tesztelve.",
  "home.fps": "fps",
  "home.latency_p95": "késleltetés p95",
  "home.dropped": "eldobott",

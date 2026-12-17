@@ -81,6 +81,7 @@
  "home.low_fps_link": "Do gogli dociera tylko {n} klatek na sekundę: obrazy giną po drodze. Spróbuj innego portu USB lub kabla, bez huba.",
  "home.processor": "Ten obraz koduje procesor (x264) z prędkością {n} klatek na sekundę, nie karta graficzna. Gra zabiera mu czas procesora: jeśli obraz się przycina, ogranicz klatki w grze albo wybierz 50 w: Jakość > Ręczne ustawienia > Klatki na sekundę.",
  "home.encoder_stall": "Koder dwa razy z rzędu nie dał obrazu, choć dalej działał. Jeśli działa gra, ogranicz jej klatki na sekundę albo zamknij inne programy, które używają karty graficznej; jeśli to się powtarza, wyślij raport („Zgłoś problem”).",
+ "home.phone_experimental":"Obraz pochodzi z telefonu: eksperymentalny, jeszcze nie przetestowany na goglach.",
  "home.fps": "kl./s",
  "home.latency_p95": "opóźnienie p95",
  "home.dropped": "utracone",

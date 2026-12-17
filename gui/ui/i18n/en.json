@@ -81,6 +81,7 @@
  "home.low_fps_link": "Only {n} frames per second reach the goggles: pictures are lost on the way. Try another USB port or cable, without a hub.",
  "home.processor": "The processor (x264) encodes this picture at {n} frames per second, not the graphics card. A game takes processor time from it: if the picture stutters, cap the game's frame rate or choose 50 in Quality > Manual settings > Frames per second.",
  "home.encoder_stall": "The encoder gave no picture twice in a row while it kept running. If a game is running, cap its frame rate or close other programs that use the graphics card; if it keeps happening, send a report (Report a problem).",
+ "home.phone_experimental": "The picture comes from a phone: experimental, not tested on goggles yet.",
  "home.fps": "fps",
  "home.latency_p95": "latency p95",
  "home.dropped": "dropped",

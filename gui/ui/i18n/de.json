@@ -85,6 +85,7 @@
  "home.low_fps_link": "Nur {n} Bilder pro Sekunde kommen in der Brille an: Unterwegs gehen Bilder verloren. Versuche einen anderen USB-Anschluss oder ein anderes Kabel, ohne Hub.",
  "home.processor": "Der Prozessor (x264) codiert dieses Bild mit {n} Bildern pro Sekunde, nicht die Grafikkarte. Ein Spiel entzieht ihm Prozessorzeit: Wenn das Bild ruckelt, begrenze die Spiel-Framerate oder wähle 50 unter Qualität > Manuelle Einstellungen > Bilder pro Sekunde.",
  "home.encoder_stall": "Der Encoder hat zweimal in Folge kein Bild geliefert, obwohl er weiterlief. Wenn ein Spiel läuft, begrenze dessen Framerate oder schließe andere Programme, die die Grafikkarte nutzen; wenn es weiterhin passiert, schicke einen Bericht (Problem melden).",
+ "home.phone_experimental":"Das Bild kommt vom Handy: experimentell, noch nicht auf Goggles getestet.",
  "home.fps": "fps",
  "home.latency_p95": "Verzögerung p95",
  "home.dropped": "verworfen",

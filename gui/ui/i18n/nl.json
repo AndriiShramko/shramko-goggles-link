@@ -85,6 +85,7 @@
  "home.low_fps_link": "Er komen maar {n} beelden per seconde aan in de bril: onderweg gaan beelden verloren. Probeer een andere USB-poort of kabel, zonder hub.",
  "home.processor": "De processor (x264) codeert dit beeld met {n} beelden per seconde, niet de grafische kaart. Een game neemt processortijd van hem af: als het beeld haper, limiet dan de frame rate van de game of kies 50 bij Kwaliteit > Handmatige instellingen > Beelden per seconde.",
  "home.encoder_stall": "De encoder gaf tweemaal achter elkaar geen beeld terwijl hij bleef draaien. Als er een game draait, beperk dan de framerate ervan of sluit andere programma's die de grafische kaart gebruiken; als het blijft gebeuren, stuur dan een rapport (Meld een probleem).",
+ "home.phone_experimental":"Het beeld komt van een telefoon: experimenteel, nog niet getest op Goggles.",
  "home.fps": "fps",
  "home.latency_p95": "vertraging p95",
  "home.dropped": "verloren",
