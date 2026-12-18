@@ -7,9 +7,7 @@ needs SHRAMKO_FFMPEG with libsrt and libx264."""
 import io
 import os
 import queue
-import shutil
 import subprocess
-import threading
 import time
 
 import pytest
