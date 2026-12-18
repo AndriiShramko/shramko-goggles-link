@@ -220,6 +220,8 @@ N3_ADB_FLAG = '--experimental-n3-adb'           # lane n3-b: open the N3 command
 FLAGS.add(N3_ADB_FLAG)
 N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: n3-b, then the PC screen to the N3 through the bridge (adb reverse + relay)
 FLAGS.add(N3_STREAM_FLAG)
+STEREO_FLAG = '--experimental-3d'   # side-by-side stereo: one half of the picture per eye (receiver -3, 2560x720)
+FLAGS.add(STEREO_FLAG)
 N3_SWEEP_FLAG = '--experimental-n3-sweep'       # lane n3-b probe: the fw 11/13 d6 wall payload sweep over the DUML port; read-only, writes nothing
 FLAGS.add(N3_SWEEP_FLAG)
 # n3-b/n3-c use --stop to undo the activation; it has to be a known flag or check_argv refuses the
@@ -2348,6 +2350,22 @@ def main(argv=None, hooks=None):
         say(notices.BUTTONS_EXPERIMENTAL.replace('{issues}', ISSUES).rstrip())
         log_only('goggles buttons: on (--goggles-buttons, bridge -b)')
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
+    if STEREO_FLAG in argv:              # EXPERIMENTAL: DJI's 3D timing is 1280x720 at 60 Hz per eye
+        if 'native' in ' '.join(o for i, o in enumerate(options)
+                                if o.startswith('--capture') or (i and options[i - 1] == '--capture')):
+            raise Fatal('3D needs the screen stretched into the picture; the native capture keeps its shape '
+                        '(black bars). Leave --capture out with %s.' % STEREO_FLAG)
+        if not (deploy.DIST_3D / 'eyepiece_bridge').is_file():
+            raise Fatal('%s needs the 3D receiver, built from source: S3D=1 bash goggles-mods/build.sh '
+                        '(Android NDK r26d; see docs/experimental-3d.md). Nothing was changed on the goggles.'
+                        % STEREO_FLAG)
+        deploy.STEREO['on'] = True
+        eyepiece_pc.set_stereo(True)
+        stream_args += ['--fps', '60']
+        say('3D (experimental): the left half of the screen goes to the left eye and the right half to the right eye, '
+            'each stretched back to 16:9 (1280x720 at 60 Hz, as DJI shows a 3D video). Set the game or 3D tool to '
+            'side-by-side, left eye first, over the whole screen; the screen goes to %dx%d while streaming when '
+            'the monitor offers it.' % eyepiece_pc.STEREO_DESKTOP)
     stream_args += options
     args = eyepiece_pc.parse_args(stream_args)
     args.play360_info = play360_info     # contract 15: the sender does not probe the file again

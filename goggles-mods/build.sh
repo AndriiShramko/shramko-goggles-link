@@ -22,6 +22,13 @@
 #                   patches-genlock/*.patch (display sync for Goggles 3, off unless the bridge
 #                   runs with EYEPIECE_GENLOCK=1). Nothing installs it. Not together with N3=1.
 #
+#   S3D=1 bash build.sh
+#                   output dist-3d/ = ONLY eyepiece_bridge, built from f51ba1d plus
+#                   patches/natartos-f51ba1d-fixes/*.patch AND patches-3d/*.patch
+#                   (adds the -3 side-by-side stereo mode and -2). Used only by
+#                   `--experimental-3d`; never by the default install. Not together with
+#                   N3=1 or GENLOCK=1.
+#
 #   SRC  = optional: your own natartos source tree (built as is, no patches).
 #   NDK  = Android NDK r26d for Windows (the committed dist/ is known for r26d only)
 # Part of Shramko Goggles Link (AGPL-3.0-or-later).
@@ -33,6 +40,8 @@ FIXES="$HERE/patches/natartos-f51ba1d-fixes"
 N3FIXES="$HERE/patches-n3"
 GENLOCKFIXES="$HERE/patches-genlock"
 [ -z "${N3:-}" ] || [ -z "${GENLOCK:-}" ] || { echo "build: N3=1 and GENLOCK=1 change the same file, build them one at a time" >&2; exit 1; }
+[ -z "${S3D:-}" ] || [ -z "${N3:-}${GENLOCK:-}" ] || { echo "build: S3D=1 is built alone (not with N3=1 or GENLOCK=1)" >&2; exit 1; }
+S3DFIXES="$HERE/patches-3d"
 
 # Patch set and output folder differ between the default build and the N3 build.
 if [ -n "${N3:-}" ]; then
@@ -45,6 +54,11 @@ elif [ -n "${GENLOCK:-}" ]; then
   OUT="${OUT:-$HERE/dist-genlock}"
   BUILD_MODS=0
   echo "== genlock build: dist-genlock/eyepiece_bridge (f51ba1d + fixes + patches-genlock) =="
+elif [ -n "${S3D:-}" ]; then
+  PATCHDIRS=("$FIXES" "$S3DFIXES")  # 0001 first, then the 3D 0002 on top
+  OUT="${OUT:-$HERE/dist-3d}"
+  BUILD_MODS=0                      # 3D build: only the bridge differs from dist/
+  echo "== 3D build: dist-3d/eyepiece_bridge (f51ba1d + fixes + patches-3d) =="
 else
   PATCHDIRS=("$FIXES")
   OUT="${OUT:-$HERE/dist}"
