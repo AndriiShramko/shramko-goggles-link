@@ -82,4 +82,14 @@ yet"; the G2 FTP refuses default logins. Nobody has public code for the whole sc
 appears for G2 / Integra on a named firmware, a whole-screen sender becomes possible; until then this stays the plan.
 
 ## Integra USB check (descriptors only, no writes)
-See the vault report; the read waits for the goggles lock (`C:/dev/.goggles-lock`), never removes someone else's.
+Read on 18.12.2026 15:17-15:18 under the goggles lock (`C:/dev/.goggles-lock`), Integra on this PC, no drone. Only the
+Windows device list and the descriptors libusb cached at enumeration: no device opened, no string requests, nothing sent.
+Picked by bus name (`e3t-...`; Goggles 3 on the same bus was `Goggles3-...`, same VID:PID).
+- `2ca3:0020`, bcdDevice `0409`, high speed, one configuration:
+  0 RNDIS `E0/01/03` (usbrndis6, adapter up), 1 CDC Data `0A`, 2 Mass Storage `08/06/50`, 3-7 vendor `FF/43/01` bulk.
+  No ADB, no CDC ACM serial. Same set as our Goggles 2 snapshot in PC mode.
+- The RNDIS link has only a Windows link-local `169.254.x` address: without a drone the goggles hand out no address,
+  no `192.168.60.x`.
+- So a cable network exists, but nobody has confirmed video over it, and it cannot be checked without a drone.
+  Cheap next check with a drone paired to Integra: does `192.168.60.x` appear, does UDP 9003 arrive at the G3 receiver.
+  If yes, Integra needs no bridge; if not, the bridge stays the path.
