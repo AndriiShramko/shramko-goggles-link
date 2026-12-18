@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import GogglesLinkCore
@@ -8,6 +9,8 @@ import GogglesLinkCore
 @main
 enum Entry {
     static func main() async {
+        // Only the main Goggles Link process should appear in the Dock.
+        NSApplication.shared.setActivationPolicy(.prohibited)
         signal(SIGPIPE, SIG_IGN)    // a reader that went away shows up as a failed write, not a kill
         // A command-line tool has no connection to the window server until it asks for one.
         // Capturing a single window needs it and aborts without (CGS_REQUIRE_INIT).
