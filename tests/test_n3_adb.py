@@ -295,6 +295,15 @@ def test_n3_video_cleans_up_without_the_self_kill_pattern():
     assert 'n3_restore_stock' in src
 
 
+def test_n3_stream_start_text_says_root_adb_stays_on_after_ctrl_c():
+    # paiheulevrai's #293 report: Ctrl+C brings the stock screen back but leaves root ADB open until
+    # --experimental-n3-stream --stop or a power cycle; the start text has to say so.
+    import inspect
+    src = inspect.getsource(sl.n3_video)
+    assert 'the stock screen comes back' in src
+    assert 'root ADB stays on until --experimental-n3-stream --stop or a power cycle' in src
+
+
 def test_zv300_profile_stays_refused_until_measured_on_hardware():
     t = tuple(device_profiles.PROFILES['zv300'])
     assert t[0] == 'zv300'

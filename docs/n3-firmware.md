@@ -30,7 +30,8 @@ support, and any DJI update can change them.
 | `01.00.0900` | Tested by the community. This is the firmware the experimental N3 work is built and tested on, and testers got furthest on it. |
 | `01.00.0600` | Partly tested. The goggles answered, but the test did not finish because a driver was missing on the tester's PC. |
 | `01.00.1100`, `01.00.1300` | The goggles usually refuse the first step with a "busy" answer, so the test does not get further. Not reliable. |
-| `01.00.0500` and older | Does not start. These early builds do not answer the first step the test needs. |
+| `01.00.0400` | One community report (#293): activation and streaming worked with the test build v1.6.7-n3-test-9, on one device. |
+| `01.00.0500` and older | Does not start on the early test builds: they do not answer the first step the test needs. `01.00.0400` is the exception above. |
 | any other number, for example `01.00.1000` | Not tested yet. |
 
 ## How to see your N3 firmware version

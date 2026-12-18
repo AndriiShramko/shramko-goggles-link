@@ -3691,7 +3691,7 @@ def n3_video():
     bridge_proc = subprocess.Popen([adb.adb, 'shell', bridge_cmd], stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, env=deploy.ADB_ENV, creationflags=deploy.NO_WINDOW)
     say('[n3] the PC screen goes to the N3 through the bridge. Ctrl+C to stop; the stock screen comes back '
-        'when it stops.')
+        'when it stops, but root ADB stays on until --experimental-n3-stream --stop or a power cycle.')
     # Closing the window, logging off or shutting Windows down skips the finally below (larynai: the
     # bridge outlived the window), so the dead man sends the same restore within its ~5 s budget.
     import deadman
