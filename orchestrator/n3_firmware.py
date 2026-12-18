@@ -136,10 +136,59 @@ def gate_refusal(fw):
                 '(console: --n3-firmware=01.00.0900). It runs only on %s. See %s' % (allowed, GATE_DOC))
     if is_allowed(fw):
         return None
-    return ('The experimental N3 picture is refused on firmware %s: it blue-screened Windows for a '
+    text = ('The experimental N3 picture is refused on firmware %s: it blue-screened Windows for a '
             'user on 01.00.1100 (bug B-063) and nobody has confirmed it is safe on this firmware. It '
             'runs only on %s, where a user got the picture. How to check or roll back your firmware: %s'
             % (fw, allowed, GATE_DOC))
+    return text + (' ' + DOWNGRADE_TEXT if needs_downgrade(fw) else '')
+
+
+# --- the one-button N3 analog preflight (lane 181-n3-onebutton) ------------------------------
+# The one-button N3 analog Try chains the root command channel (n3_adb, E420Z's exploit) to the
+# analog package's `try`. The analog package's N3 module runs only on 01.00.0900 (build 29024), and
+# DJI closed the exploit's way in on 01.00.1000 and newer. So the one button runs on 01.00.0900 only.
+# On 1000 and newer the only way is a one-time downgrade to 01.00.0900 in DJI Assistant 2: the
+# user's own step, never done or started by this program (firmware and bootloader are never touched).
+ANALOG_FIRMWARE = '01.00.0900'
+ANALOG_INCREMENTAL = '29024'      # ro.build.version.incremental of 01.00.0900 (analog channel serial 6)
+DOWNGRADE_FROM = 1000             # the N3 series build number from which DJI closed the way in
+
+DOWNGRADE_TEXT = ('On 01.00.1000 and newer DJI closed the way in. A one-time downgrade to 01.00.0900 in '
+                  'DJI Assistant 2 is your own step: this program never changes the goggles\' firmware '
+                  'and does not start that downgrade. Nothing was changed on the goggles.')
+
+
+def build_number(fw):
+    """The N3 series build of a firmware string as an int (01.00.1300 -> 1300, 01.00.13.00 -> 1300),
+    or None when it is not of DJI's 01.00.xxxx form."""
+    digits = ''.join(c for c in str(fw or '') if c.isdigit())
+    if len(digits) != 8 or not digits.startswith('0100'):
+        return None
+    return int(digits[4:])
+
+
+def needs_downgrade(fw):
+    """True for an N3 firmware 01.00.1000 or newer (DJI closed the exploit's way in there)."""
+    n = build_number(fw)
+    return n is not None and n >= DOWNGRADE_FROM
+
+
+def onebutton_refusal(fw):
+    """None when the one-button N3 analog Try may start on this firmware (01.00.0900 only); otherwise a
+    plain ASCII reason, given before any USB activity. 1000 and newer: the downgrade text (the user's
+    own step in DJI Assistant 2). Nothing is changed on the goggles in either case."""
+    if canonical(fw) == ANALOG_FIRMWARE:
+        return None
+    if not fw:
+        return ('The one-button N3 analog needs your firmware number first. Find it in the goggles '
+                '(Settings > About) or in DJI Assistant 2. It runs only on %s. Nothing was changed on '
+                'the goggles. See %s' % (ANALOG_FIRMWARE, GATE_DOC))
+    if needs_downgrade(fw):
+        return ('The one-button N3 analog runs only on %s; these goggles are on %s. %s See %s'
+                % (ANALOG_FIRMWARE, fw, DOWNGRADE_TEXT, GATE_DOC))
+    return ('The one-button N3 analog runs only on %s (the analog package for the N3 is built and '
+            'checked there); these goggles are on %s. Nothing was changed on the goggles. See %s'
+            % (ANALOG_FIRMWARE, fw, GATE_DOC))
 
 
 def summary():

@@ -46,6 +46,7 @@ hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_p
 # checks that every in-repo module the launcher can reach is listed here.
 hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggles2', 'n3_report', 'n3_adb', 'n3_check',  # orchestrator
                   'n3_firmware', 'n3_video0',   # 181-n3: the N3 firmware gate and the OpenN3Display picture path
+                  'n3_onebutton',               # 181-n3-onebutton: temp-root -> analog Try, one start
                   'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win',  # eyepiece-pc (t2-a, t2-b)
                   'latency', 'health', 'flvdemux', 'reverse_relay',   # reverse_relay: the N3 one-command video path (n3_video)
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',

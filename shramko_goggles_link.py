@@ -222,6 +222,10 @@ N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: open the root comma
 FLAGS.add(N3_STREAM_FLAG)
 N3_SWEEP_FLAG = '--experimental-n3-sweep'       # lane n3-b probe: the fw 11/13 d6 wall payload sweep over the DUML port; read-only, writes nothing
 FLAGS.add(N3_SWEEP_FLAG)
+N3_ANALOG_FLAG = '--experimental-n3-analog'     # 181-n3-onebutton: temp-root (n3-b) -> the analog package's Try, one start, as on a Goggles 3
+FLAGS.add(N3_ANALOG_FLAG)
+N3_ANALOG_PKG_FLAG = '--analog-package'         # the checked analog package folder (analog_cli.py) the N3 Try runs
+VALUE_FLAGS.add(N3_ANALOG_PKG_FLAG)
 # 181-n3 (bug B-063): the N3 firmware the user tells us, so the gate can refuse before any USB
 # activity on a firmware where it crashed Windows. Accepts --n3-firmware=NUMBER and --n3-firmware NUMBER.
 N3_FW_FLAG = '--n3-firmware'
@@ -668,6 +672,9 @@ def usage():
             '                            experimental N3 modes need it and run only on 01.00.0900 / 01.00.0400\n'
             '  --experimental-n3-adb     N3: open a root command channel over USB on the stock composition\n'
             '                            (it does not change the USB composition); --stop closes it again\n'
+            '  --experimental-n3-analog  N3 on 01.00.0900: activate (as --experimental-n3-adb), then the analog\n'
+            '                            package\'s Try (--analog-package=FOLDER) over root adb on the USB network\n'
+            '                            link; Ctrl+C ends it and puts everything back\n'
             '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
             '                            goggles over the stock USB link; Ctrl+C stops it, the goggles go back\n'
             '                            to their stock screen and the root command channel is closed\n'
@@ -2255,7 +2262,8 @@ def main(argv=None, hooks=None):
     sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
     # selfcheck opens no link while Assistant runs, so the gate is skipped only when selfcheck is the mode that runs:
     # the N3 modes and --restore-usb below are dispatched before it and talk to the goggles (adversary r3 M3)
-    goggles_modes_first = (N3_REPORT_FLAG, N3_CHECK_FLAG, N3_ADB_FLAG, N3_SWEEP_FLAG, N3_STREAM_FLAG, '--restore-usb')
+    goggles_modes_first = (N3_REPORT_FLAG, N3_CHECK_FLAG, N3_ADB_FLAG, N3_SWEEP_FLAG, N3_STREAM_FLAG, N3_ANALOG_FLAG,
+                           '--restore-usb')
     if '--selfcheck' not in argv or any(f in argv for f in goggles_modes_first):   # every other mode talks to the goggles
         # a question only for a person at a console: the window asks before it starts a session, and the hidden
         # elevated copy of --restore-usb has nobody in front of it
@@ -2272,6 +2280,8 @@ def main(argv=None, hooks=None):
         raise SystemExit(n3_adb_mode(argv))
     if N3_SWEEP_FLAG in argv:            # lane n3-b probe: the fw 11/13 d6 wall payload sweep over the DUML port; read-only, no USB write
         raise SystemExit(n3_sweep_mode(argv))
+    if N3_ANALOG_FLAG in argv:           # 181-n3-onebutton: n3-b, then the analog package's Try over root adb on RNDIS
+        raise SystemExit(n3_analog_mode(argv))
     if N3_STREAM_FLAG in argv:           # lane n3-c: n3-b first, then the PC screen toward the N3's rndis address
         raise SystemExit(n3_stream_mode(argv))
     if '--restore-usb' in argv:
@@ -3629,7 +3639,7 @@ def n3_adb_mode(argv):
     longer changes the USB composition (bug B-063: the gadget teardown/rebuild was the Windows RNDIS
     bluescreen). Refused before any USB unless --n3-firmware is one where a user got the picture."""
     import n3_adb
-    return n3_adb.run(log=say, stop='--stop' in argv, firmware=n3_firmware_arg(argv))
+    return n3_adb.run(log=say, stop='--stop' in argv, firmware=n3_firmware_arg(argv), assistant=assistant_gate)
 
 
 def n3_sweep_mode(argv):
@@ -3638,7 +3648,7 @@ def n3_sweep_mode(argv):
     channel, logging what each candidate is answered with. Read-only: every candidate is a no-op even
     if the handler runs it, and nothing is written to the goggles. Gated by --n3-firmware (bug B-063)."""
     import n3_adb
-    return n3_adb.run_sweep(log=say, firmware=n3_firmware_arg(argv))
+    return n3_adb.run_sweep(log=say, firmware=n3_firmware_arg(argv), assistant=assistant_gate)
 
 
 N3_ANALOG_KEPT_TEXT = ('Analog FPV (Keep) is installed on these goggles (from this PC or another), and this program cannot '
@@ -3682,7 +3692,7 @@ def n3_stream_mode(argv):
     if refusal:
         say('[n3] %s' % refusal)
         return 1
-    code = n3_adb.run(log=say, firmware=firmware)   # the root command channel over the stock RNDIS composition
+    code = n3_adb.run(log=say, firmware=firmware, assistant=assistant_gate)   # the root channel over the stock RNDIS composition
     if code:
         return code
     # 1.8.1 (models lane, kept on the receiver path): Analog FPV (Keep) on this N3, from this PC or another, is
@@ -3712,6 +3722,75 @@ def n3_stream_mode(argv):
         # belt-and-braces, restores the screen and removes our folder again.
         session['streaming'] = False
         n3_adb.stop_and_revert(log=say)
+
+
+def n3_analog_arg(argv):
+    """The --analog-package folder (absolute, with analog_cli.py), or None."""
+    for i, a in enumerate(argv):
+        if a.startswith(N3_ANALOG_PKG_FLAG + '='):
+            return a.split('=', 1)[1].strip() or None
+        if a == N3_ANALOG_PKG_FLAG and i + 1 < len(argv):
+            return argv[i + 1].strip() or None
+    return None
+
+
+def _n3_analog_verb(adb, package, verb, serial, incremental):
+    """One verb of the analog package with the arguments the analog panel's runner passes on a Goggles 3
+    (analog_runner.Runner.params validates them, cli_args builds them; --no-service-mode, --accept-risk), in
+    this program's hidden mode, with the analog lock environment. Returns the exit code."""
+    import subprocess
+    import tempfile
+    from gui import analog_runner as ar
+    params = ar.Runner.params(verb, Path(package) / ar.ENTRY_NAME, adb=adb, expect_device=serial,
+                              expect_incremental=incremental, accept_risk=True, model='e3t_zv300')
+    run_dir = Path(tempfile.mkdtemp(prefix='gl-n3-analog-%s-' % verb))
+    args = ar.program_command() + [str(package)] + ar.Runner.cli_args(None, verb, params, run_dir)
+    say('[n3] analog %s: log in %s' % (verb, run_dir))
+    return subprocess.run(args, env=ar.child_env(ar.default_lock_path())).returncode
+
+
+def n3_analog_mode(argv):
+    """--experimental-n3-analog (181-n3-onebutton): ONE start for the N3 analog Try, as the Goggles 3 runs it:
+    the firmware preflight (01.00.0900 only; 1000+ is told the DJI Assistant 2 downgrade is the user's own step),
+    DJI Assistant 2 closed (main() asks, n3_adb re-checks before the USB open), the temp-root command channel
+    over the stock RNDIS composition (n3_adb, E420Z), the identity + Keep checks, root adb over TCP on that link,
+    then the analog package's `try` and on every end its `end` and the full rollback (n3_onebutton)."""
+    import subprocess
+    import deploy_goggles3
+    import n3_adb
+    import n3_onebutton
+    if '--stop' in argv:
+        return n3_adb.run(log=say, stop=True)
+    package = n3_analog_arg(argv)
+    firmware = n3_firmware_arg(argv)
+    refusal = n3_onebutton.n3_firmware.onebutton_refusal(firmware)
+    if refusal:                          # before anything else: no adb lookup, no USB
+        say('[n3] %s' % refusal)
+        return 1
+    if not package or not (Path(package).is_absolute() and (Path(package) / 'analog_cli.py').is_file()):
+        say('[n3] The one-button N3 analog needs the checked analog package folder (%s=FOLDER with '
+            'analog_cli.py). Nothing was sent to the goggles.' % N3_ANALOG_PKG_FLAG)
+        return 1
+    adb = deploy_goggles3.find_adb(log=lambda *_a, **_k: None)
+
+    def adb_connect(serial):
+        for _ in range(5):
+            r = subprocess.run([adb, 'connect', serial], capture_output=True, text=True, timeout=20)
+            if 'connected to' in (r.stdout or ''):
+                return True
+            time.sleep(1.0)
+        return False
+
+    return n3_onebutton.run(
+        firmware, log=say,
+        activate=lambda fw: n3_adb.run(log=say, firmware=fw, assistant=assistant_gate),
+        shot=lambda cmd: n3_adb.one_shot(cmd),
+        kept=n3_analog_kept,
+        adb_connect=adb_connect,
+        adb_disconnect=lambda serial: subprocess.run([adb, 'disconnect', serial], capture_output=True, timeout=20),
+        analog_try=lambda serial, inc: _n3_analog_verb(adb, package, 'try', serial, inc),
+        analog_end=lambda serial, inc: _n3_analog_verb(adb, package, 'end', serial, inc),
+        close_channel=lambda: n3_adb.stop_and_revert(log=say))
 
 
 def ask_retry(e):

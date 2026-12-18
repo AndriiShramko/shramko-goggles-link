@@ -337,6 +337,7 @@ def _run_with(monkeypatch, usb, firmware='01.00.0900'):
     opened, said = [], []
     monkeypatch.setattr(n3_adb, 'open_link', lambda log: opened.append(1) or FakeLink())
     monkeypatch.setattr(n3_adb, 'activate', lambda link, log=None: 0)
+    monkeypatch.setattr(n3_adb, 'assistant_refusal', lambda: None, raising=False)   # no Assistant on this list
     return n3_adb.run(log=said.append, usb=usb, firmware=firmware), '\n'.join(said), bool(opened)
 
 

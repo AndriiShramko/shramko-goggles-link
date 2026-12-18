@@ -453,10 +453,38 @@ def refuse_usb(usb=None):
     return None if usb[0][1] == N3 else NOT_ALONE_N3 % ('Found: %s.' % names[0])
 
 
-def run(log=say, stop=False, usb=None, firmware=None):
+ASSISTANT_TEXT = ('DJI Assistant 2 is running (%s). It holds the goggles\' USB port, which makes the N3 '
+                  'refuse the activation (body=d6). Close it, then start again. Nothing was sent to the goggles.')
+
+
+def assistant_refusal():
+    """None when no program of DJI Assistant 2 runs; otherwise the refusal text. The Goggles 3 path checks
+    this at the top of every service-mode round (launcher assistant_gate -> winpnp); the N3 path now checks
+    it right before the libusb open too: Assistant holding USB interface 4 is a documented cause of the
+    N3's `body=d6` refusal (docs/research/n3/N3_D6_FW11_WALL.md). Reads the process list only; never ends
+    anything (the person's yes to close it is asked by the launcher's assistant_gate / the window). An
+    unreadable list is a refusal, as on the Goggles 3 path (AssistantUnchecked)."""
+    if sys.platform != 'win32':
+        return None
+    try:
+        import winpnp
+    except ImportError:
+        return None
+    try:
+        procs = winpnp.dji_assistant_processes()
+    except winpnp.AssistantUnknown:
+        return ASSISTANT_TEXT % 'the process list could not be read'
+    if not procs:
+        return None
+    return ASSISTANT_TEXT % ', '.join(winpnp.program_names(procs))
+
+
+def run(log=say, stop=False, usb=None, firmware=None, assistant=None):
     """Entry point for --experimental-n3-adb. `usb`: [(bus name, model code)] instead of the Windows
     list (tests). `firmware`: the N3 firmware the user gave (console --n3-firmware= / the window's
-    pick); the gate refuses before any USB activity on every firmware but the confirmed-safe ones."""
+    pick); the gate refuses before any USB activity on every firmware but the confirmed-safe ones.
+    `assistant`: the DJI Assistant 2 check right before the USB open (None or a refusal text; it may
+    also raise, as the launcher's assistant_gate does); default assistant_refusal."""
     log('[n3] wake-up: 0x%04x -> 0x%04x' % (duml.VID, duml.PID))
     if stop:
         # --stop goes over the command listener (TCP), not the DUML port, and is always allowed:
@@ -466,6 +494,11 @@ def run(log=say, stop=False, usb=None, firmware=None):
     refusal = n3_firmware.gate_refusal(firmware)
     if refusal:
         log('[n3] %s' % refusal)
+        return 1
+    # DJI Assistant 2 closed before the activation, as on the Goggles 3 path (cause of body=d6).
+    why = (assistant or assistant_refusal)()
+    if why:
+        log('[n3] %s' % why)
         return 1
     why = refuse_usb(usb)
     if why:
@@ -570,7 +603,7 @@ def sweep_payloads(link, log=say, sleeper=time.sleep, wait_s=1.2, gap_s=0.6):
     return rejected, accepted
 
 
-def run_sweep(log=say, usb=None, firmware=None):
+def run_sweep(log=say, usb=None, firmware=None, assistant=None):
     """Entry point for --experimental-n3-sweep: the fw 11/13 d6 wall probe. Opens the N3 log-export
     port and sends the payload sweep over it; nothing is written. The firmware gate still applies
     (bug B-063): the probe opens libusb on the N3, so it runs only on the confirmed-safe firmware,
@@ -579,6 +612,10 @@ def run_sweep(log=say, usb=None, firmware=None):
     refusal = n3_firmware.gate_refusal(firmware)
     if refusal:
         log('[n3] %s' % refusal)
+        return 1
+    why = (assistant or assistant_refusal)()
+    if why:
+        log('[n3] %s' % why)
         return 1
     why = refuse_usb(usb)
     if why:
