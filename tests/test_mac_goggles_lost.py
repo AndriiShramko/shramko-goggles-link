@@ -34,7 +34,7 @@ def run_main(monkeypatch, raise_exc):
     monkeypatch.setattr(launcher.deploy, 'find_adb', lambda path=None: 'adb')
     monkeypatch.setattr(launcher.deploy, 'Adb', FakeAdb)
     # never the real guard of this PC: a copy of the program may run there
-    monkeypatch.setattr(launcher.instance_guard, 'acquire', lambda log=None: SimpleNamespace(
+    monkeypatch.setattr(launcher.instance_guard, 'acquire', lambda name=None, log=None: SimpleNamespace(
         release=lambda: events.append(('guard free', None))))
     monkeypatch.setattr(launcher, 'already_deployed', lambda adb: True)     # adopted: no USB, no deploy
     monkeypatch.setattr(launcher, 'say', lambda msg='': events.append(('say', msg)))
@@ -99,7 +99,8 @@ def test_a_second_copy_on_the_same_mac_touches_nothing(monkeypatch):
     """The Mac app (mac-app/) and this launcher take the same guard: two of them would install and stop the
     receiver on the same goggles at once."""
     import pytest
-    monkeypatch.setattr(launcher.instance_guard, 'acquire', lambda log=None: None)
+    monkeypatch.setattr(launcher.instance_guard, 'acquire', lambda name=None, log=None: None)
+    monkeypatch.setattr(launcher, 'STOP_WAIT_S', 0)         # --stop-receiver waits for a copy that is ending
     touched = []
     monkeypatch.setattr(launcher, 'already_deployed', lambda adb: touched.append('adb'))
     monkeypatch.setattr(launcher.deploy, 'find_adb', lambda path=None: 'adb')
