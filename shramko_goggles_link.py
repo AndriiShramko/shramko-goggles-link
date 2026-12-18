@@ -2350,6 +2350,7 @@ def main(argv=None, hooks=None):
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
     stream_args += options
     args = eyepiece_pc.parse_args(stream_args)
+    args.goggles_model = 'goggles3'      # the deploy below serves only goggles identified as Goggles 3 (zv902)
     args.play360_info = play360_info     # contract 15: the sender does not probe the file again
     FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}

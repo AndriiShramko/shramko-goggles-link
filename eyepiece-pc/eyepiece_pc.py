@@ -623,6 +623,34 @@ BT709_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc',
 # marks only the matrix and the range, so the SPS said primaries and transfer "unspecified" (intake of #202,
 # libx264 and NVENC; the 2024 build N-113238 took the tags). setparams marks the frames; nothing is converted.
 FRAME_BT709 = ',setparams=color_primaries=bt709:color_trc=bt709'
+# Goggles 3 draw the colour of a 4:2:0 picture 2.25 px left of and 0.5 px above its brightness (#199,
+# native_sender.CHROMA_SHIFTS). The native helper takes each colour sample from where it will be drawn (its
+# --chroma-shift); the copy chains, where swscale converts the RGB, do the same with sws_chroma_shift().
+
+
+def sws_chroma_shift(shift):
+    """(swscale options, filters after format=nv12) that take each colour sample X px left of and Y px above H.264's
+    place for it; ('', '') for '' (no shift). `shift`: 'X,Y' in luma pixels, as native_sender.chroma_shift() gives it.
+
+    swscale puts the 4:2:0 colour sample of its output where out_h_chr_pos / out_v_chr_pos say, in 1/256 luma pixel
+    (-512..512; H.264's left-sited place is 0 and 128; unset, swscale centres it, 128 and 128). A shift beyond that
+    range goes in whole colour pixels (2 luma pixels each) to the chromashift filter, which moves the colour planes
+    after the conversion; the rest stays with swscale. Goggles 3's 2.25,0.5: out_h_chr_pos=-64, out_v_chr_pos=0 and
+    one colour pixel to the right (measured with ffmpeg 9.1 in tests/test_ffmpeg_chroma_shift.py: sampled at
+    -2.29 and -0.54 luma px)."""
+    if not shift:
+        return '', ''
+    x, y = (float(v) for v in shift.split(','))
+
+    def place(want, ref):
+        steps = int(round((want - ref) / 512.0))       # whole colour pixels for chromashift
+        return int(round(want - steps * 512)), -steps    # chromashift takes from the left/top for a positive amount
+    h, ch = place(-x * 256.0, 0.0)
+    v, cv = place(128.0 - y * 256.0, 128.0)
+    post = ''
+    if ch or cv:
+        post = ',chromashift=cbh=%d:cbv=%d:crh=%d:crv=%d:edge=smear,format=nv12' % (ch, cv, ch, cv)
+    return ':out_h_chr_pos=%d:out_v_chr_pos=%d' % (h, v), post
 # Default framing: annexb. Stage 5d (G9 fake, test laptop, NVENC copy path, idle, 3 runs each): FLV with the
 # wall-clock stamp gave A p95 131.7-133.8 ms against Annex-B 49.5-54.5 ms, so FLV stays opt-in (--framing flv).
 DEFAULT_FRAMING = 'annexb'
@@ -632,7 +660,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
                     encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False, native_opts=None,
-                    qsv_low_power=None, vbv_ms=0, cap_steps=0):
+                    qsv_low_power=None, vbv_ms=0, cap_steps=0, chroma_shift=''):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     qsv_low_power (h264_qsv off the zero-copy path): add `-low_power 1` (VDEnc). None = what probe()
@@ -652,7 +680,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
 
     gpu_path=True (ddagrab only): scale and encode on the GPU that owns the screen (see GPU_SCALE).
     owner_scale='intel'|'nvidia'|'amd' (ddagrab only): the screen's owner scales, only 1080p nv12 is
-    downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE)."""
+    downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE).
+
+    chroma_shift='X,Y': the copy chains (gdigrab, ddagrab with hwdownload) take each colour sample X px left and
+    Y px above its place, for a display that draws the colour there (sws_chroma_shift); '' = none. The chains that
+    convert on the GPU or in the encoder cannot do it and stay as they are."""
     if capture == native_sender.NATIVE:
         # keyframe_s does not apply: key pictures on request and one by time (native_sender.NATIVE_KEY_SAFETY_MS),
         # none every second; with a one-picture buffer a key picture gets its own budget
@@ -674,9 +706,10 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     upload = ',hwupload' if encoder == 'h264_vaapi' else ''
     fit += upload
     # the same fit for a grabber that hands over RGB on Windows: swscale is told the matrix (see SWS_BT709)
-    fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s,'
-                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s' % (WIDTH, HEIGHT, SWS_BT709, WIDTH, HEIGHT,
-                                                                   FRAME_BT709))
+    shift_sws, shift_post = sws_chroma_shift(chroma_shift)
+    fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s%s,'
+                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s%s' % (WIDTH, HEIGHT, SWS_BT709, shift_sws, WIDTH,
+                                                                     HEIGHT, shift_post, FRAME_BT709))
     colour = []                  # BT709_TAGS on the chains that convert with BT.709
     flv = framing == 'flv'
     # wall-clock stamp as the first filter after the grabber (ms in the FLV tag); 7.1's ddagrab
@@ -2880,7 +2913,9 @@ def session(args, ffmpeg, capture, encoder, fps):
                                region=getattr(args, 'region', None), pan_port=pan_port,
                                gpu_path=gpu_path, native=native,
                                framing=framing, stamp_epoch=epoch, pipe_input=pipe_input, size_lines=sized,
-                               native_opts=native_opts())
+                               native_opts=native_opts(),
+                               # the goggles' colour offset (#199) in the copy chains; '' for goggles not measured
+                               chroma_shift=native_sender.chroma_shift(getattr(args, 'goggles_model', None) or ''))
 
     def start_pipeline(fps):
         """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""
