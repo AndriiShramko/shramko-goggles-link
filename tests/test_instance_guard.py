@@ -126,6 +126,61 @@ def test_posix_lock_file_name():
     assert os.path.basename(ig.lock_path()) == 'shramko-goggles-link.lock'
 
 
+# -- #69: a run with sudo after a normal run (fs.protected_regular) -------------------------------------------
+
+def _open_recorder(monkeypatch, refuse_create=False):
+    """os.open as instance_guard sees it: every call recorded, and with refuse_create the kernel's
+    fs.protected_regular answer to an O_CREAT open of a file that is already there (PermissionError)."""
+    seen = []
+
+    real = os.open
+
+    def fake_open(path, flags, *a):
+        seen.append(flags)
+        if refuse_create and flags & os.O_CREAT and os.path.exists(path):
+            raise PermissionError(13, 'Permission denied')
+        return real(path, flags, *a)
+
+    monkeypatch.setattr(ig.os, 'open', fake_open)
+    return seen
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX lock file')
+def test_an_existing_lock_file_is_opened_without_o_creat(monkeypatch):
+    """#69: fs.protected_regular refuses an O_CREAT open of a lock file that belongs to another user, so a run
+    with sudo after a normal run said "already running" until /tmp was cleared. The file is opened as it is."""
+    name = fresh_name()
+    first = ig.acquire(name)                 # the normal run creates the file
+    try:
+        assert first is not None
+    finally:
+        first.release()
+    seen = _open_recorder(monkeypatch, refuse_create=True)
+    g = ig.acquire(name)                     # the run that would be sudo: the same file, no O_CREAT
+    try:
+        assert g is not None, 'the lock file that is already there was not opened'
+        assert seen and not any(f & os.O_CREAT for f in seen)
+    finally:
+        g.release()
+        os.unlink(ig.lock_path(name))
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX lock file')
+def test_a_lock_file_that_is_not_there_yet_is_created(monkeypatch):
+    """The first run of all: the open without O_CREAT fails with FileNotFoundError, then the file is created."""
+    name = fresh_name()
+    path = ig.lock_path(name)
+    assert not os.path.exists(path)
+    seen = _open_recorder(monkeypatch)
+    g = ig.acquire(name)
+    try:
+        assert g is not None and os.path.exists(path)
+        assert len(seen) == 2 and not seen[0] & os.O_CREAT and seen[1] & os.O_CREAT
+    finally:
+        g.release()
+        os.unlink(path)
+
+
 class FakeKernel32:
     """Shape of instance_guard._Kernel32. deny: names whose CreateMutexW fails with access denied."""
 
