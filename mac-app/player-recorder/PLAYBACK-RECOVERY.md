@@ -2,8 +2,8 @@
 
 MAC264-A delivers validated compressed samples (Annex-B parsing, explicit rate, exact
 duration limit, output withheld across known losses). This part adds the **playback half**
-as its own target, `GogglesLinkPlayer`, on A's public API. A's target, sources, tests and
-README are unchanged, and the receive library still links neither VideoToolbox nor
+as its own target, `GogglesLinkPlayer`, on A's public API. A's target, sources and
+tests are unchanged, and the receive library still links neither VideoToolbox nor
 AVFoundation, so a recorder can depend on it without a decoder.
 
 - `Decoder.swift`: `H264SampleDecoder`, one VideoToolbox session, one validated sample per

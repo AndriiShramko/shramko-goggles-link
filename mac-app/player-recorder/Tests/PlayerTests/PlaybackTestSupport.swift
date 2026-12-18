@@ -17,14 +17,16 @@ import GogglesLinkPlayback
 // MARK: real stream
 
 enum RealStream {
-    /// A real H.264 stream from Apple's encoder: 160x90, 30 fps, one reference picture,
-    /// no B-frames, a key picture every `keyframeInterval` pictures — the shape the
+    /// A real H.264 stream from Apple's encoder: 160x90 by default, 30 fps, one reference
+    /// picture, no B-frames, a key picture every `keyframeInterval` pictures — the shape the
     /// goggles send, small enough to run the suite fast. Parameter sets are written in
-    /// front of every key picture; no access unit delimiters are emitted.
-    static func encode(frames: Int = 90, keyframeInterval: Int = 30) throws -> Data {
+    /// front of every key picture; no access unit delimiters are emitted. `width`/`height`
+    /// let a test build a second stream of different dimensions (a parameter-set change).
+    static func encode(frames: Int = 90, keyframeInterval: Int = 30,
+                       width: Int = 160, height: Int = 90) throws -> Data {
         var session: VTCompressionSession?
         let created = VTCompressionSessionCreate(
-            allocator: nil, width: 160, height: 90, codecType: kCMVideoCodecType_H264,
+            allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_H264,
             encoderSpecification: nil, imageBufferAttributes: nil,
             compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
             compressionSessionOut: &session)
@@ -47,13 +49,13 @@ enum RealStream {
         let collected = EncodedUnits()
         for index in 0..<frames {
             var pixel: CVPixelBuffer?
-            CVPixelBufferCreate(nil, 160, 90, kCVPixelFormatType_420YpCbCr8Planar, nil, &pixel)
+            CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8Planar, nil, &pixel)
             guard let pixel else { throw StreamError.pixelBuffer }
             CVPixelBufferLockBaseAddress(pixel, [])
             if let base = CVPixelBufferGetBaseAddressOfPlane(pixel, 0) {
                 let stride = CVPixelBufferGetBytesPerRowOfPlane(pixel, 0)
-                for row in 0..<90 {
-                    memset(base.advanced(by: row * stride), Int32((index * 7 + row) & 0xFF), 160)
+                for row in 0..<height {
+                    memset(base.advanced(by: row * stride), Int32((index * 7 + row) & 0xFF), width)
                 }
             }
             CVPixelBufferUnlockBaseAddress(pixel, [])
@@ -251,8 +253,12 @@ final class FakeSessionDriver: DecodeSessionDriver, @unchecked Sendable {
     private let lock = NSLock()
     private var handlers: [Handler] = []
     private var currentPolicy: ((Int, Handler) -> OSStatus)?
-    private(set) var submits = 0
-    private(set) var invalidations = 0
+    private var submitCount = 0
+    private var invalidationCount = 0
+    /// Read under the same lock `submit` writes under: the polling loops in
+    /// DecoderRecoveryTests read these while another thread decodes (F2).
+    var submits: Int { lock.lock(); defer { lock.unlock() }; return submitCount }
+    var invalidations: Int { lock.lock(); defer { lock.unlock() }; return invalidationCount }
     var usesHardwareAcceleratedDecoder: Bool? = true
     var accelerationPropertyStatus: OSStatus = noErr
     var realTimePropertyStatus: OSStatus = noErr
@@ -279,8 +285,8 @@ final class FakeSessionDriver: DecodeSessionDriver, @unchecked Sendable {
 
     func submit(_ sample: CMSampleBuffer, outputHandler: @escaping Handler) -> OSStatus {
         lock.lock()
-        let index = submits
-        submits += 1
+        let index = submitCount
+        submitCount += 1
         handlers.append(outputHandler)
         let policy = currentPolicy
         lock.unlock()
@@ -289,7 +295,7 @@ final class FakeSessionDriver: DecodeSessionDriver, @unchecked Sendable {
     }
 
     func invalidate() {
-        lock.lock(); invalidations += 1; lock.unlock()
+        lock.lock(); invalidationCount += 1; lock.unlock()
     }
 }
 
@@ -325,8 +331,12 @@ final class TestDisplaySink: DisplaySink, @unchecked Sendable {
     private var ready = true
     private var state = DisplayStatus.unknown
     private var failure: String?
-    private(set) var enqueued = 0
-    private(set) var flushes = 0
+    private var enqueuedCount = 0
+    private var flushCount = 0
+    /// Read under the lock the writes use: assertions read these while the display
+    /// scheduler may still be running (the same access pattern as F2).
+    var enqueued: Int { lock.lock(); defer { lock.unlock() }; return enqueuedCount }
+    var flushes: Int { lock.lock(); defer { lock.unlock() }; return flushCount }
 
     var isReadyForMoreMediaData: Bool {
         get { lock.lock(); defer { lock.unlock() }; return ready }
@@ -342,10 +352,10 @@ final class TestDisplaySink: DisplaySink, @unchecked Sendable {
     }
 
     func enqueue(_ frame: CMSampleBuffer) {
-        lock.lock(); enqueued += 1; lock.unlock()
+        lock.lock(); enqueuedCount += 1; lock.unlock()
     }
     func flush() {
-        lock.lock(); flushes += 1; lock.unlock()
+        lock.lock(); flushCount += 1; lock.unlock()
     }
 }
 

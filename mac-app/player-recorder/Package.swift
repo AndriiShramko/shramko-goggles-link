@@ -27,6 +27,9 @@ let package = Package(
         .library(name: "GogglesLinkPlayback", targets: ["GogglesLinkPlayback"]),
         .library(name: "GogglesLinkRecorder", targets: ["GogglesLinkRecorder"]),
         .executable(name: "gl-record", targets: ["gl-record"]),
+        // MAC-PIPELINE: the integrated receive pipeline and its headless command.
+        .library(name: "GogglesLinkReceive", targets: ["GogglesLinkReceive"]),
+        .executable(name: "gl-receive", targets: ["gl-receive"]),
     ],
     targets: [
         // MAC264-C, kept ahead of A's targets so a sibling registration at the end merges cleanly.
@@ -50,5 +53,12 @@ let package = Package(
         .target(name: "GogglesLinkRecorder", dependencies: ["GogglesLinkPlayback"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
         .executableTarget(name: "gl-record", dependencies: ["GogglesLinkPlayback", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
         .testTarget(name: "RecorderTests", dependencies: ["GogglesLinkPlayback", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
+        // MAC-PIPELINE: the integrated receive pipeline (transport supervision, fan-out,
+        // timing policy, lifecycle) and its headless command. Its tests reuse the receiver's
+        // tracked encoder-output vectors (resolved relative to the source tree) and a real
+        // VideoToolbox encoder; no separate fixture target is involved.
+        .target(name: "GogglesLinkReceive", dependencies: ["GogglesLinkPlayback", "GogglesLinkPlayer", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
+        .executableTarget(name: "gl-receive", dependencies: ["GogglesLinkReceive", "GogglesLinkPlayback", "GogglesLinkPlayer", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
+        .testTarget(name: "ReceiveTests", dependencies: ["GogglesLinkReceive", "GogglesLinkPlayback", "GogglesLinkPlayer", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
     ]
 )

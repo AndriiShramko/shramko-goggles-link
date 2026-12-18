@@ -34,12 +34,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let quitTimeout: Duration = .seconds(25)
     private static let quitPoll: Duration = .milliseconds(100)
 
+    /// A bare development executable (no `.app` bundle/Info.plist) does not get a regular
+    /// activation policy automatically: its window is ordered front (visible, mouse-clickable)
+    /// but never becomes the **key** window, so keyboard input stays with the launching Terminal
+    /// and the TextFields cannot be edited. Establish the regular policy the packaged app already
+    /// has (its Info.plist has no `LSUIElement`) and activate, taking focus from the Terminal so
+    /// the window becomes key. This is app/window-level activation, not a field-specific focus
+    /// workaround, and it leaves the packaged app's behaviour unchanged (already regular).
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard AppModel.shared.snapshot.isRunning else { return .terminateNow }
-        AppModel.shared.stop()
+        let sendRunning = AppModel.shared.snapshot.isRunning
+        let receiveRunning = ReceiveSessionModel.shared.isRunning
+        guard sendRunning || receiveRunning else { return .terminateNow }
+        if sendRunning { AppModel.shared.stop() }
+        // Cancel the receive run: the recorder discards its staging (nothing published on a
+        // quit), the player stops, and the supervised bridge sees its stdin close and halts.
+        if receiveRunning { ReceiveSessionModel.shared.stop() }
         Task { @MainActor in
             let deadline = ContinuousClock.now + Self.quitTimeout
-            while AppModel.shared.snapshot.isRunning, ContinuousClock.now < deadline {
+            while (AppModel.shared.snapshot.isRunning || ReceiveSessionModel.shared.isRunning),
+                  ContinuousClock.now < deadline {
                 try? await Task.sleep(for: Self.quitPoll)
             }
             // After a timeout the backend still sees its stdin close and finishes its stop by itself.

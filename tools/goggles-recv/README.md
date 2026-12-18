@@ -3,8 +3,10 @@
 This is the first piece of the "goggles to device" feature
 ([docs/goggles-to-device](../../docs/goggles-to-device)): it takes the picture the
 DJI Goggles 3 share over the USB cable and records it on a Windows PC without
-re-encoding it. **Nobody has run it on real Goggles 3 yet**: if you do, please tell us
-in [issue #229](https://github.com/AndriiShramko/shramko-goggles-link/issues/229).
+re-encoding it. **This Windows tool has not yet had its own run on real Goggles 3** — the
+Mac native receive path built on the same protocol has been physically demonstrated (see
+the native transport section below); if you run this tool on hardware, please tell us in
+[issue #229](https://github.com/AndriiShramko/shramko-goggles-link/issues/229).
 
 It is a small, self-contained tool. It is not part of the installed program: run it
 from a copy of this repository. It does not use the project's service mode and puts no
@@ -118,20 +120,69 @@ The session layer is a port of [goggle-3-liveview](https://github.com/knpuma/gog
 knpuma. The record-by-copy approach is the one
 [docs/goggles-to-device/PLAN.md](../../docs/goggles-to-device/PLAN.md) asks for.
 
+## The transport layer for a Mac (in user space, not run on goggles yet)
+
+macOS has no RNDIS network adapter, so the same link is spoken in user space by
+four small modules next to the ones above:
+
+- `libusb_native.py` - the libusb-1.0 bindings (ctypes, no extra Python package),
+  with a version floor of 1.0.30 and no USB string-descriptor read anywhere;
+- `usb_transport.py` - one explicitly selected device (bus + port path, never
+  "the first DJI device"), the two RNDIS interfaces claimed on the configuration
+  that is already active (a kernel driver refuses the open and is never
+  detached): the control interface E0/01/03 with an interrupt IN endpoint and
+  the data interface 0A/00/00 (CDC Data) with a bulk IN+OUT pair, as recorded on
+  a Goggles 3. RNDIS control transfers, and a fixed pool of bulk-IN transfers
+  framed with `rndis_framing.py`; bounded buffers, idempotent close,
+  cancel-and-reap cleanup that never frees or closes under an in-flight transfer;
+- `rndis_usb_session.py` - the driver around the transport-independent session in
+  `rndis_session.py` (PR #339): initialise, packet filter, keepalive, timeout
+  recovery, halt, and Ethernet frames out to the caller;
+- `udp_link.py` - the small piece of network edge macOS cannot provide: ARP and
+  IPv4/UDP in both directions with correct checksums, so the same `LiveProtocol`
+  as `recv.py` works unchanged.
+
+Device-free tests: `tests/test_libusb_native.py` (the bindings run against a fake
+libusb at the C boundary, `tests/fake_libusb_dll.py`), `tests/test_usb_transport.py`,
+`tests/test_usb_transport_native.py` (the transport on the real bindings),
+`tests/test_rndis_usb_session.py`, `tests/test_udp_link.py` and
+`tests/test_rndis_usb_stack.py` (a whole session with a fake goggles: handshake,
+confirmation, a video unit reassembled and its acknowledgement sent back).
+
+The USB feasibility numbers and the interface layout above are the owner's measurements
+in [issue #262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262).
+Live video reception through this native transport has since been demonstrated on real
+Goggles 3 + O4 hardware (M1 MacBook Pro) during physical qualification of the earlier
+integrated Mac receive candidates (`70a1996a` / `3830d3bf`): responsive live playback and
+simultaneous native MP4 recording, acquisition in about 1.5 s, and a live framing
+resynchronisation. Those results belong to the earlier tested candidates, not to this
+reconciled head. A production receiver entry point now exists:
+`mac-app/backend/gl_usb_bridge.py` builds this transport stack and feeds reassembled H.264
+to the integrated receive pipeline (`mac-app/player-recorder`, `GogglesLinkReceive` /
+`gl-receive`), which the native app runs in-process. Sustained-operation and
+disconnect/reconnect qualification continue.
+
 ## What is not done yet (the honest part)
 
 - This records the stream and can share it (`--stream`, above) with a player; it has no
   preview window of its own, and it does not yet mux to MP4/MKV by itself (you run the
   one ffmpeg line above). Both are small
   next steps. The first second of the file may be broken until the first full picture.
-- The numbers in [PLAN.md](../../docs/goggles-to-device/PLAN.md) (resolution, fps,
-  bitrate, latency, dropped frames) have not been measured on real goggles yet -- this
-  code has not been run against a physical Goggles 3. The protocol is verified against
-  the reference implementation's own test vectors (`tests/test_goggles_recv.py`), and
-  the receive-and-record path is verified end to end against a fake goggles, but the
-  first real-hardware run is what turns this into the R1 milestone.
-- Mac: not written yet, three open tasks: what a Mac sees when the goggles share
-  their picture ([#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263), no code), this
-  recorder for a Mac ([#262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262)), a player
-  and a recorder without goggles ([#264](https://github.com/AndriiShramko/shramko-goggles-link/issues/264)).
+- The [PLAN.md](../../docs/goggles-to-device/PLAN.md) targets (resolution, fps, bitrate,
+  latency, dropped frames): the Mac native receive path has been physically qualified on
+  real Goggles 3 + O4 (1920x1080, 30 fps, an independently verified 390-frame / 13 s MP4)
+  on the earlier integrated-pipeline candidates; sustained bitrate/latency/dropped-frame
+  characterisation, and this Windows tool's own real-hardware run, are still outstanding.
+  The protocol is verified against the reference implementation's own test vectors
+  (`tests/test_goggles_recv.py`), and the receive-and-record path end to end against a
+  fake goggles.
+- Mac: the native receive path is now written — the USB/RNDIS transport and bridge
+  ([#262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262)), the receive
+  library, player and recorder
+  ([#264](https://github.com/AndriiShramko/shramko-goggles-link/issues/264), merged via
+  #395), and the integrated receive pipeline with the app's receive tab (this draft). What
+  a Mac sees when the goggles share their picture
+  ([#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263)) is exercised by
+  that receive path. The earlier "not written yet" tasks are superseded by that work; what
+  remains is qualification, not missing components.
 - Android is not started; the PC one comes first.
