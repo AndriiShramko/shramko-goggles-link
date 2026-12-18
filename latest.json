@@ -1,5 +1,6 @@
-{"schema": 1, "serial": 19, "latest": "1.7.3", "date": "2026-12-15", "safety": false,
- "fixed": ["Analog FPV: the Try and Keep buttons are right under your goggles, no scrolling",
-           "Analog FPV: the picture question comes only right after Stop, not after Check",
-           "Analog FPV: no \"bench only\" or \"never fly\" in its texts"],
+{"schema": 1, "serial": 20, "latest": "1.8.0", "date": "2026-12-18", "safety": false,
+ "fixed": ["Analog FPV: Keep comes first, with its button in view",
+           "No endless reconnects: growing pauses between tries, then a stop with Try again",
+           "Report a problem asks for your e-mail, so we can write back when it is fixed",
+           "A Support the project button in the header and on the Community tab"],
  "rollout_percent": 100}
