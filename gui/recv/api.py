@@ -13,6 +13,7 @@ import time
 
 from gui import i18n
 from gui import jsapi as js
+from gui.recv import g2i
 from gui.recv import netsetup
 from gui.recv import record as record_mod
 from gui.recv.preview import find_ffmpeg
@@ -161,7 +162,7 @@ class ReceiveApi(js.ReceiveApi):
         out['can_start'] = not self._running() and not self._setting_up and not pc_busy
         if pc_busy and out['phase'] in ('idle', 'error'):
             out['message'], out['detail'] = 'shell.rx_msg_busy_pc', ''
-        return out
+        return g2i.adjust_state(out, rx.source) if rx is not None else out
 
     def start(self, opts):
         opts = opts if isinstance(opts, dict) else {}
@@ -171,7 +172,14 @@ class ReceiveApi(js.ReceiveApi):
                 return _answer(False, snap['message'], snap['detail'])
             if self._setting_up:
                 return _answer(False, 'shell.rx_msg_needs_setup', 'the network step is running')
-            rx = ReceiveSession(self._make_source(), ffmpeg=self._find_ffmpeg(), folder=self.folder,
+            ffmpeg = self._find_ffmpeg()
+            if g2i.wants_bridge(opts):      # Goggles 2 / Integra through a bridge on the network (gui/recv/g2i.py)
+                source, refused = g2i.make_source(opts, ffmpeg)
+                if refused:
+                    return _answer(False, *refused)
+            else:
+                source = self._make_source()
+            rx = ReceiveSession(source, ffmpeg=ffmpeg, folder=self.folder,
                                 record=bool(opts.get('record')), net=self._current_net, **self._session_options)
             rx.claim()                      # before the busy check: gui/stream.py sees it from here on
             if self._pc_busy():

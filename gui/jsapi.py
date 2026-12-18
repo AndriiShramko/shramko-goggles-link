@@ -453,7 +453,9 @@ class ReceiveApi:
     Session.busy() (and Session.run_session refuses with 'receiving' while this receives).
     Every action answers {'ok': bool, 'message': i18n key, 'detail': plain text or ''}; message keys only
     shell.rx_msg_idle|busy_pc|no_adapter|several|needs_setup|setup_cancelled|setup_failed|waiting_picture|live|
-    picture_stopped|no_ffmpeg|saved|record_failed|error."""
+    picture_stopped|no_ffmpeg|saved|record_failed|error, plus bridge_bad|bridge_waiting with the bridge source.
+    Lane 181-recv-g2i (gui/recv/g2i.py): Goggles 2 / Integra give the picture only to a phone-role device, so a bridge
+    (YStreamer on a Raspberry Pi 4) plays it and serves RTSP/SRT on the local network; this PC connects as a client."""
 
     def state(self):
         """{'phase': 'idle'|'preparing'|'waiting_link'|'waiting_picture'|'live'|'stopping'|'error', 'message': key,
@@ -464,7 +466,10 @@ class ReceiveApi:
         raise NotImplementedError
 
     def start(self, opts):
-        """Start receiving; `opts` = {'record': bool}. Refused (busy_pc) while the PC -> goggles session runs."""
+        """Start receiving; `opts` = {'record': bool} for the Goggles 3 cable, or with {'source': 'bridge', 'bridge':
+        {'kind': 'rtsp'|'srt', 'host': local IPv4 or name.local, 'port': int or '', 'path': '/stream'}} for Goggles 2 /
+        Integra through a bridge (refused with bridge_bad naming the wrong setting, no_ffmpeg without ffmpeg).
+        Refused (busy_pc) while the PC -> goggles session runs."""
         raise NotImplementedError
 
     def stop(self):
