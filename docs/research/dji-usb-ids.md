@@ -8,8 +8,8 @@ changes no code. Any future naming table in code is separate work (see *Not conf
 
 ## What is 2ca3:1020 ("Vision")?
 
-1. **"Vision" is a driver's interface name, not a product.** DJI's Windows driver package
-   (libusb-win32 based, INF family `dji_vcom_driver11.inf`) names one of the vendor bulk
+1. **"Vision" is a driver's interface name, not a product.** A libusb-win32-based DJI Windows
+   driver package names one of the vendor bulk
    interfaces **"DJI Vision (Interface 3)"**, and its hardware-id list spans several products:
    `USB\VID_2CA3&PID_1020&MI_00`, `…&PID_1020&MI_01`, `…&PID_001F&MI_03`, `…&PID_0020&MI_03`,
    `…&PID_1010&MI_00/01`, `…&PID_3003&MI_03`, `…&PID_3180&MI_03`, `…&PID_001D&MI_02`, plus
@@ -22,7 +22,8 @@ changes no code. Any future naming table in code is separate work (see *Not conf
      `USB\VID_2CA3&PID_1020&REV_0404&MI_01` "HS-Data Channel" and `…&MI_00` "MA Channel";
      DJI support said in 2020 it had no Windows driver planned
      ([MavicPilots thread 103622](https://mavicpilots.com/threads/mini-2-drivers-for-the-remote-controller-windows-10.103622/),
-     ekoslav, 2020-12-24 — EV-R). A 2023 Linux kernel log from the same controller class shows
+     ekoslav, 2020-12-24 — EV-R, as reported; the forum refused non-browser clients on 2026-12-19,
+     so these names were not re-read then). A 2023 Linux kernel log from the same controller class shows
      `idVendor=2ca3, idProduct=1020, Product: C5`
      ([askubuntu, 2023-03-14](https://askubuntu.com/questions/1459287/dji-mini-2-controller), EV-R).
    - **The internal Sparrow2 "C5" SDR die inside Goggles 3 and N3.** On the goggles' **internal**
@@ -63,14 +64,14 @@ Columns: id | observed name(s) | product/mode | class | source | is the id named
 |---|---|---|---|---|---|
 | 0008 | "Mavic Mini MR1SD25 Remote controller" (usb.ids); "DJI USB Virtual COM" (driver DB) | Mavic Mini remote controller | EV-D | [usb.ids vendor page](https://usb-ids.gowdy.us/read/UD/2ca3); [Treexy pid_0008](https://treexy.com/products/driver-fusion/database/id/usb/vid_2ca3/pid_0008) | no |
 | 001f | "Vision / Bulk Interface (Interface 3 / MI_03)"; "DJI USB Virtual COM" (MI_04) | Mavic Pro RC and aircraft PC mode; DJI FPV Goggles V1/V2 bulk video path | EV-T | [Evols/dji-goggles-bridge README](https://github.com/Evols/dji-goggles-bridge/blob/main/README.md) @ `72c5f1d3`; [dji_protocol `usb_protocol.md`](https://github.com/samuelsadok/dji_protocol); [Treexy pid_001f](https://treexy.com/products/driver-fusion/database/id/usb/vid_2ca3/pid_001f) | no |
-| 0020 | "Goggles3" bus name; "Remote NDIS…", "BULK Interface" (Windows logs) | PC-facing mode **shared** by Goggles 3, Integra, Goggles 2, N3 and the O4 Air Unit Pro; DJI DBUS main communication path | EV-C + EV-R + EV-T | [duml.py:19](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/orchestrator/duml.py#L19), [winpnp.py:24](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/orchestrator/winpnp.py#L24), issues [#6](https://github.com/AndriiShramko/shramko-goggles-link/issues/6)/[#131](https://github.com/AndriiShramko/shramko-goggles-link/issues/131) logs, [dji_protocol lsusb dumps](https://github.com/samuelsadok/dji_protocol/tree/master/lsusb) @ `50c71b65`, [rc2-research](https://github.com/whitelewi1-ctrl/dji-rc2-research) | **yes — both files** (`duml.VID/PID`, `winpnp.VIDPID`) |
+| 0020 | "Goggles3" bus name; "Remote NDIS…", "BULK Interface" (Windows logs) | PC-facing mode **shared** by Goggles 3, Integra, Goggles 2, N3 and the O4 Air Unit Pro; DJI DBUS main communication path | EV-C + EV-R + EV-T | [duml.py:19](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/orchestrator/duml.py#L19), [winpnp.py:24](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/orchestrator/winpnp.py#L24), issues [#6](https://github.com/AndriiShramko/shramko-goggles-link/issues/6)/[#131](https://github.com/AndriiShramko/shramko-goggles-link/issues/131) logs, [dji_protocol lsusb dumps](https://github.com/samuelsadok/dji_protocol/tree/master/lsusb) @ `50c71b65`, [rc2-research](https://github.com/whitelewi1-ctrl/dji-rc2-research) | **yes — both files** (`goggles_usb.py` via the `duml.VID`/`duml.PID` constants it imports, plus literal strings; `winpnp.VIDPID`) |
 | 0025 | vendor DIAG composite (5 ff interfaces) | listed "DJI DBUS (another model)" in the RC 2 driver config; Osmo Action 6 vendor/DIAG mode before switching to 8004 | EV-T | [rc2-research README](https://github.com/whitelewi1-ctrl/dji-rc2-research/blob/master/README.md); [xvfex blog analysis](https://blog.xvfex.com.cn/analysis/kernel/debug/usb/dji-osmo-uvc-uac2-id-table) | no |
 | 0031 | "DJI CineSSD" (kernel comment) | DJI CineSSD storage; Linux quirk `USB_QUIRK_NO_LPM` | EV-D | [quirks.c in torvalds/linux](https://raw.githubusercontent.com/torvalds/linux/master/drivers/usb/core/quirks.c) (`{ USB_DEVICE(0x2ca3, 0x0031) }`, retrieved 2026-12-19) | no |
 | 0040 | (no product string; ff/ff/00 endpoints) | Sparrow2 die in BootROM (reset/flashing state) — OpenDJI reported; same id appears in a user's Linux log | EV-T + EV-R | [sparrow2-architecture.md](https://github.com/LAP87/OpenDJI/blob/main/findings/sdr/sparrow2-architecture.md); [askubuntu 1459287](https://askubuntu.com/questions/1459287/dji-mini-2-controller) | no |
 | 1002 | "iAP Interface" (IF0, both dumps); IF1 string differs by product: "com.dji.logiclink" (N3) / "com.dji.common" (Mavic Pro RC) | MFI/mobile (iPhone accessory) mode: Goggles N3 and Mavic Pro RC (shared PID 1002 and class triplets; distinct IF1 strings) | EV-T | [lsusb_dji-goggles-n3_mfi.txt](https://raw.githubusercontent.com/samuelsadok/dji_protocol/master/lsusb/lsusb_dji-goggles-n3_mfi.txt) and [lsusb_dji-m1p-rc_mfi.txt](https://raw.githubusercontent.com/samuelsadok/dji_protocol/master/lsusb/lsusb_dji-m1p-rc_mfi.txt) @ `50c71b65` | no |
 | 1020 | "Vision" (Windows INF name); "MA Channel"/"HS-Data Channel"; "C5" | **shared id, three roles** — see the section above: RC231 PC-facing mode; internal Sparrow2 C5 die; aircraft side seen by RC 2 | EV-R + EV-T | links in the section above | no |
 | 1021 | "DJI Virtual Joystick" (Windows, upstream #131 log); config "mtp_bulk_adb" | reported as DJI RC 2 normal mode (IF0 vendor bulk DUML, IF1 MTP, IF2 ADB); the Windows name ↔ product mapping is **not established** | EV-T + EV-R | [rc2-research README](https://github.com/whitelewi1-ctrl/dji-rc2-research/blob/master/README.md); [#131 log](https://github.com/AndriiShramko/shramko-goggles-link/issues/131) | no |
-| 4006 | "Quectel USB Composite Device"/"BAIWANG USB Composite Device"; Quectel DM/NMEA/AT/Modem ports | DJI Cellular Dongle reported as a Quectel LTE module re-badge (module part number comes from the blog report only) | EV-R + EV-T | [Treexy pid_4006](https://treexy.com/products/driver-fusion/database/id/usb/vid_2ca3/pid_4006) (re-quoted 2026-12-19); [51cto post](https://blog.51cto.com/u_16213612/14732771) (site serves a challenge to non-browser clients on 2026-12-19; EG25-G attribution kept as reported) | no |
+| 4006 | "Quectel USB Composite Device"/"BAIWANG USB Composite Device"; Quectel DM/NMEA/AT/Modem ports | reported (not verified) as the DJI Cellular Dongle, a re-badged Quectel LTE module: Treexy shows only the listing and the interface names; the product and the module part number come from the 51cto post alone (see *Not confirmed* 8) | EV-R (listing) + EV-T (product, as reported) | [Treexy pid_4006](https://treexy.com/products/driver-fusion/database/id/usb/vid_2ca3/pid_4006) (re-quoted 2026-12-19); [51cto post](https://blog.51cto.com/u_16213612/14732771) (site serves a challenge to non-browser clients on 2026-12-19; EG25-G attribution kept as reported) | no |
 | 8004 | product string "OsmoAction6", UVC+UAC2 composite (5 interfaces) | DJI Osmo Action 6 normal (webcam + audio) mode | EV-T | [xvfex blog lsusb analysis](https://blog.xvfex.com.cn/analysis/kernel/debug/usb/dji-osmo-uvc-uac2-id-table) | no |
 
 Context — related ids seen in the same sources, **not** rows of the 2ca3 register:
@@ -123,8 +124,8 @@ per-row listing governs (see 2dc9, which carries only the device-innovations nam
 | 4016 | Virtual COM MI_02 |
 
 Note: `usb.ids` — the main Linux naming database — lists **only `2ca3:0008`** for DJI
-([vendor page](https://usb-ids.gowdy.us/read/UD/2ca3), retrieved 2026-12-19); the kernel lists
-`2ca3:0031` ([quirks.c](https://raw.githubusercontent.com/torvalds/linux/master/drivers/usb/core/quirks.c)).
+([vendor page](https://usb-ids.gowdy.us/read/UD/2ca3), retrieved 2026-12-19); separately, the kernel has a
+quirk entry (not a name) for `2ca3:0031` ([quirks.c](https://raw.githubusercontent.com/torvalds/linux/master/drivers/usb/core/quirks.c)).
 Everything else above is named only by Windows driver data or vendor descriptor strings. That
 sparseness is itself the answer to "why is my Linux box showing bare ids?".
 
@@ -177,11 +178,13 @@ Five distinctions this project treats as safety-relevant:
    the opt-in beta are different things: a device can be perfectly visible and still unsupported
    on the standard path.
 
-So: **visible in the OS ≠ the program can talk to it ≠ the program supports it.** And, verbatim
-from the repo's AGENTS.md: "Two DJI devices can share one VID:PID (`2ca3:0020`), for example
-Goggles 3 and an Integra. Select every USB open by bus name or port; never scan or send to
-'the first DJI device'. Service mode only for a device already identified as Goggles 3
-(`zv902`); any other identity is refused."
+So: **visible in the OS ≠ the program can talk to it ≠ the program supports it.** The rule in
+the repo's AGENTS.md reads (its bold markup dropped):
+
+> Two DJI devices can share one VID:PID (`2ca3:0020`), for example Goggles 3 and an Integra.
+> Select every USB open by bus name or port; never scan or send to "the first DJI device".
+> Service mode only for a device already identified as Goggles 3 (`zv902`); any other identity
+> is refused.
 
 ## How Windows, macOS and Linux name these devices
 
@@ -194,7 +197,8 @@ Goggles 3 and an Integra. Select every USB open by bus name or port; never scan 
   Interface", "com.dji.logiclink" on the N3 / "com.dji.common" on the Mavic Pro RC); the mac-app
   checks vendor presence only (file:line above).
 - **Linux:** `lsusb` names a device only if usb.ids knows it — today **only 0008** — otherwise
-  raw `2ca3:xxxx` plus descriptor strings; the kernel adds one known device (0031 CineSSD) via a quirk.
+  raw `2ca3:xxxx` plus descriptor strings; separately, the kernel has a quirk entry (`USB_QUIRK_NO_LPM`)
+  for 0031 (CineSSD), which changes power management, not the name `lsusb` shows.
 - Consequence: one device can be "Vision" on Windows, an unnamed `2ca3:1020` on Linux, and a
   string-only device on macOS. **Names are OS artefacts; ids are device artefacts; neither alone
   is a model identity.**
@@ -236,10 +240,20 @@ path and are not part of this research.
    Mavic Pro RC only. Resolving evidence: a Goggles 3/Integra dump in that mode.
 5. **Whether the "C5" die is the same silicon across RC231, Neo 2 and the goggles.** Sources
    report the same product string and interface pattern; nobody published a die-level comparison.
-6. **usb.ids coverage** beyond 0008/0031 as of 2026-12-19 — the database evolves; rows carry
-   retrieval dates.
+   Resolving evidence: a published die-level or chip-marking comparison, or a vendor document,
+   covering at least two of these products.
+6. **usb.ids coverage** beyond 0008 as of 2026-12-19 (0031 is a kernel quirk entry, not a usb.ids
+   name) — the database evolves; rows carry retrieval dates. Resolving evidence: the usb.ids vendor
+   page re-read on a later date.
 7. **The physical topology behind the N3 firmware-config 1020 declaration** — unresolved in the
    merged pack ("their physical topology and any alternate routes remain unresolved").
+   Resolving evidence: N3 research that shows the physical route of that declaration (gated
+   hardware work, not part of this note).
+8. **The product and module behind 4006.** Treexy shows a DJI-vendor-id composite with
+   Quectel/BAIWANG names; the "DJI Cellular Dongle" product and the module part number rest on the
+   51cto post alone, which served a challenge page to non-browser clients on 2026-12-19. Resolving
+   evidence: a readable public source, such as an enumeration log from a known DJI Cellular Dongle
+   or a DJI or module-vendor document, that pairs 4006 with the product.
 
 ## How to add an id or a report (maintenance)
 
@@ -249,8 +263,9 @@ path and are not part of this research.
   `orchestrator/winpnp.py` at the then-current commit (today only 0020 is named; a future code
   change may extend that — update the column then, not before).
 - Re-check the slow-moving sources when revisiting: usb.ids vendor page, kernel `quirks.c`, the
-  driver-DB hardware lists, and the third-party repos' findings (their SHAs are pinned above so
-  re-checks have a diff to start from).
+  driver-DB hardware lists, and the third-party repos' findings (the revision each was read at is
+  named in *Sources*, so a re-check has a diff to start from; the links themselves open the
+  current branch).
 - User reports: redact serials/paths first, keep contradictions as separate dated rows, and
   claim a task in its issue per [CONTRIBUTING](../../CONTRIBUTING.md) before writing.
 - **This note is documentation-only.** A code naming table keyed on ids would be a separate
@@ -258,7 +273,12 @@ path and are not part of this research.
 
 ## Sources
 
-Retrieved 2026-12-19 (classes per the repo's research rules; third-party research is cited as
+Evidence classes used in this note: EV-D = vendor-documented (DJI, usb.ids, kernel source);
+EV-R = reported by a community member or listed by a public driver database, with a link, not
+reproduced by us; EV-T = reported by third-party research (repositories, blogs); EV-C = what this
+repository's code or docs contain at the baseline.
+
+Retrieved 2026-12-19 (third-party research is cited as
 *reported*, never as our verification).
 
 1. [usb.ids vendor page for 2ca3](https://usb-ids.gowdy.us/read/UD/2ca3) — EV-D.
