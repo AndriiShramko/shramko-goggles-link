@@ -199,6 +199,8 @@ The Community screen shows the author, the "Honor board of the week" (people wit
 
 `--web360` opens a 360 video site in a browser that the program starts itself, on the monitor that is streamed into the goggles. Turning your head turns the view of the site's own player.
 
+New to this? Read the beginner guide: [Watch 360 video in DJI Goggles 3](docs/guides/360-video.md).
+
 - **Start:** `--web360` (DeoVR), `--web360=youtube`, or `--web360=<address>`. It needs Chrome or Edge on the PC; the program uses its own browser profile, not yours. Without a browser the start is refused and nothing is started.
 - **You press play.** Advertisements and cookie questions are the site's: the program waits through an advertisement and says when head tracking is on again. DeoVR turns with the head only in full screen (press B in the browser).
 - **Options:** `--web360-fov <deg>` (field of view, 20 to 120, default 70), `--web360-hook=off` (DeoVR: use the site's own gyroscope setting instead), `--web360-display=keep` (never change the monitor mode), `--web360-predict-ms=0` (send the raw head pose, no prediction). They work only together with `--web360`.
