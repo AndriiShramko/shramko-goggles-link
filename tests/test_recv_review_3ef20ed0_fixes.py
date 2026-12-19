@@ -200,9 +200,13 @@ def test_the_elevation_wait_ends_on_stop_and_leaves_the_prompt_to_windows():
 def test_neg_without_stop_the_elevation_result_comes_back_and_a_set_stop_shows_no_prompt():
     assert winpnp._cancellable(lambda: 7, threading.Event()) == 7
     assert winpnp._cancellable(lambda: 1 / 0, threading.Event()) == winpnp.ELEVATION_FAILED
-    done = threading.Event()
+    done, called = threading.Event(), []
     done.set()
-    assert winpnp._cancellable(lambda: pytest.fail('a prompt after Stop'), done) == winpnp.ELEVATION_CANCELLED
+    # review 607a6495 #2: a pytest.fail inside the elevation thread only warned, so this could not fail. The prompt
+    # stand-in now writes to a list the main thread reads: without the entry check the thread starts and writes.
+    assert winpnp._cancellable(lambda: called.append('prompt'), done) == winpnp.ELEVATION_CANCELLED
+    time.sleep(0.3)
+    assert called == [], 'the prompt started although Stop was set before it'
 
 
 def test_run_elevated_hands_the_cancel_to_the_wait_and_keeps_the_old_call_without_it(monkeypatch):

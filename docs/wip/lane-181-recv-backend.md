@@ -330,6 +330,12 @@ Goal (lead): after the goggles are switched on, the tab's Start gives the pictur
       Tests tests/test_recv_review_aba57bae_fixes.py (35) and mac-app/backend/tests/test_gl_receive.py (+4);
       targeted 1439 passed, 4 skipped; Mac backend 177 passed, 6 skipped; NEG 23/23 (each part reverted alone fails
       its test); G1 G2 G5 G6 LINKS PASS; no G4 on the lane. Not verified: the Swift build (no Mac here), live goggles.
+- [x] Review 607a6495 (lead 39, 19.12), FIX. Items 1, 3, 4, 5 were already in 7861a8b7: the goggles-off reason
+      comes from the launcher's own silent detection (SILENT_HINT_S, about 25 s), and the step then takes no OTG
+      path and no prompt. Item 2: tests/test_recv_review_3ef20ed0_fixes.py's Stop-before-prompt check could not fail
+      (pytest.fail ran in the elevation thread and only warned). The prompt stand-in now writes to a list the main
+      thread reads. With winpnp._cancellable's entry check removed, it fails; restored, the file passes 40.
+      The bench wake script (outside the repo) got W1–W5 the same day.
 
 ## Cost notes
 - Most turns: reading the surrounding contracts (jsapi, host, stream, spec tests) before writing; the spec/contract
