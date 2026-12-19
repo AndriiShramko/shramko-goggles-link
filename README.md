@@ -12,7 +12,7 @@
 
 **Mirror your PC screen into DJI Goggles 3 or DJI Goggles Integra over the USB cable — fly any FPV simulator in your goggles, with head tracking on Goggles 3. Free and open source.** No HDMI input, no capture card: one launcher turns your monitor into a USB display for the goggles and streams it at 1080p, up to 100 fps.
 
-Translations of the user part: [Français](docs/i18n/README.fr.md) · [Nederlands](docs/i18n/README.nl.md) · [Türkçe](docs/i18n/README.tr.md) · [Italiano](docs/i18n/README.it.md) · [Español](docs/i18n/README.es.md) · [简体中文](docs/i18n/README.zh-Hans.md) · [Magyar](docs/i18n/README.hu.md) · [Polski](docs/i18n/README.pl.md).
+Translations of the user part: [Français](docs/i18n/README.fr.md) · [Nederlands](docs/i18n/README.nl.md) · [Türkçe](docs/i18n/README.tr.md) · [Italiano](docs/i18n/README.it.md) · [Español](docs/i18n/README.es.md) · [简体中文](docs/i18n/README.zh-Hans.md) · [Magyar](docs/i18n/README.hu.md) · [Polski](docs/i18n/README.pl.md) · [বাংলা](docs/i18n/README.bn.md).
 
 **Talk to us on [Discord](https://discord.gg/rRDyyAXRv5):** ask, show your flight, meet the other pilots.
 
