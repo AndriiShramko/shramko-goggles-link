@@ -237,6 +237,9 @@ VALUE_FLAGS.add(N3_ANALOG_WRITES_FLAG)
 # activity on a firmware where it crashed Windows. Accepts --n3-firmware=NUMBER and --n3-firmware NUMBER.
 N3_FW_FLAG = '--n3-firmware'
 VALUE_FLAGS.add(N3_FW_FLAG)
+# Optional N3 encoder, for PCs without NVIDIA. Default stays OpenN3Display's d3d11-nvenc.
+N3_ENCODER_FLAG = '--n3-encoder'
+VALUE_FLAGS.add(N3_ENCODER_FLAG)
 # n3-b/n3-c use --stop to undo the activation; it has to be a known flag or check_argv refuses the
 # whole command line before those lanes ever see it (koderkolyok's v1.6.6-n3-test-2 report).
 FLAGS.add('--stop')
@@ -249,6 +252,16 @@ def n3_firmware_arg(argv):
         if a.startswith(N3_FW_FLAG + '='):
             return a.split('=', 1)[1].strip()
         if a == N3_FW_FLAG and i + 1 < len(argv):
+            return argv[i + 1].strip()
+    return None
+
+
+def n3_encoder_arg(argv):
+    """The optional N3 encoder name (--n3-encoder=NAME or --n3-encoder NAME), or None."""
+    for i, a in enumerate(argv):
+        if a.startswith(N3_ENCODER_FLAG + '='):
+            return a.split('=', 1)[1].strip()
+        if a == N3_ENCODER_FLAG and i + 1 < len(argv):
             return argv[i + 1].strip()
     return None
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
@@ -590,7 +603,7 @@ def check_argv(argv):
         if a in VALUE_FLAGS:
             k += 2
             continue
-        if a.startswith((N3_FW_FLAG + '=', N3_ANALOG_PKG_FLAG + '=',      # --n3-firmware=NUMBER (B-063 gate),
+        if a.startswith((N3_FW_FLAG + '=', N3_ENCODER_FLAG + '=', N3_ANALOG_PKG_FLAG + '=',  # --n3-firmware / --n3-encoder,
                          N3_ANALOG_WRITES_FLAG + '=')):                   # --analog-package= / --analog-writes=
             k += 1
             continue
@@ -686,6 +699,7 @@ def usage():
             '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
             '                            goggles over the stock USB link; Ctrl+C stops it, the goggles go back\n'
             '                            to their stock screen and the root command channel is closed\n'
+            '                            optional --n3-encoder=NAME: qsv-zc (Intel), amf-d3d11 (AMD); default NVIDIA\n'
             '  --experimental-n3-sweep   N3: probe the fw 11/13 activation wall (body=d6) by sending a short,\n'
             '                            read-only list of command strings and logging how each is answered\n'
             '  --about, --version, --help\n'
@@ -3766,6 +3780,11 @@ def n3_stream_mode(argv):
     if refusal:
         say('[n3] %s' % refusal)
         return 1
+    encoder = n3_encoder_arg(argv)
+    if encoder is not None and encoder not in n3_video0.SUPPORTED_ENCODERS:
+        say('[n3] unsupported N3 encoder %s; choose one of: %s'
+            % (encoder, ', '.join(n3_video0.SUPPORTED_ENCODERS)))
+        return 1
     code = n3_adb.run(log=say, firmware=firmware)   # the root command channel over the stock RNDIS composition
     if code:
         return code
@@ -3788,7 +3807,7 @@ def n3_stream_mode(argv):
                     request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say),
                     keep_alive=lambda _adb: None)
     try:
-        return n3_video0.run(log=say)
+        return n3_video0.run(log=say, encoder=encoder or 'd3d11-nvenc')
     finally:
         # Lead decision 1 (review 39): Stop, a dropped PC link and a window close must ALSO close the
         # root command channel the stream path opened, exactly as --stop does, so nothing of ours is

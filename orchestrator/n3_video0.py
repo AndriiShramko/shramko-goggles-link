@@ -74,6 +74,7 @@ DEVICE_LOG = DEVICE_SCRATCH + '/v0.log'
 RECEIVER_SHA256 = 'ae4ce5954c2e276a8f70bfc94bfac1fafdebd27c56ab4fa68e697ab7f94949eb'
 
 LISTEN_TIMEOUT_S = 15.0
+SUPPORTED_ENCODERS = ('d3d11-nvenc', 'nvenc-cpu', 'qsv-zc', 'amf-d3d11')
 
 
 def say(text):
@@ -165,7 +166,8 @@ def build_ffmpeg_cmd(ffmpeg, encoder='d3d11-nvenc', width=DEFAULT_WIDTH, height=
                   "-delay", "0", "-bf", "0", "-rc", "cbr", "-b:v", bitrate, "-maxrate", bitrate,
                   "-bufsize", bufsize, "-g", str(gop), "-aud", "1"]
     qsv_args = ["-c:v", "h264_qsv", "-preset", "veryfast", "-async_depth", "1", "-bf", "0",
-                "-low_delay_brc", "1", "-look_ahead", "0", "-b:v", bitrate, "-maxrate", bitrate,
+                "-low_delay_brc", "1", "-look_ahead", "0", "-profile:v", "high", "-refs", "1",
+                "-forced_idr", "1", "-idr_interval", "0", "-b:v", bitrate, "-maxrate", bitrate,
                 "-bufsize", bufsize, "-g", str(gop), "-aud", "1"]
     amf_args = ["-c:v", "h264_amf", "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr",
                 "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bufsize, "-g", str(gop), "-aud", "1"]
@@ -379,7 +381,7 @@ def stream(ffmpeg, encoder='d3d11-nvenc', host=RX_HOST, port=VIDEO_PORT,
 
 
 def run(log=say, connector=None, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
-        one_shot=None, ffmpeg=None, _stop=None):
+        one_shot=None, ffmpeg=None, _stop=None, encoder='d3d11-nvenc'):
     """Do OpenN3Display's PC-screen path over the already-open stock-RNDIS root
     command channel: push the receiver, stop the DJI screen, launch the receiver,
     stream, and on any exit bring the DJI screen back and remove the receiver.
@@ -415,7 +417,7 @@ def run(log=say, connector=None, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
         log('[n3] the PC screen goes to the N3 over the stock USB link. Ctrl+C to stop; the DJI '
             'screen comes back and the receiver is removed when it stops.')
         try:
-            stream(ffmpeg, host=RX_HOST, width=width, height=height, log=log,
+            stream(ffmpeg, encoder=encoder, host=RX_HOST, width=width, height=height, log=log,
                    connector=connector, _stop=_stop)
             return 0
         except OSError as exc:

@@ -245,3 +245,66 @@ def test_a_restore_failure_is_a_plain_line_not_a_traceback(monkeypatch):
     assert code == 1
     assert any("off and on" in m for m in messages)           # a plain recovery hint instead
     assert not any("Traceback" in m for m in messages)
+
+
+# --- an opt-in encoder choice: NVIDIA stays the default, Intel is available but not automatic ----
+
+def test_qsv_encoder_uses_the_goggles_bitstream_rules():
+    s = ' '.join(n3_video0.build_ffmpeg_cmd('ffmpeg', encoder='qsv-zc'))
+    assert 'h264_qsv' in s and 'vpp_qsv' in s
+    assert '-profile:v high' in s and '-refs 1' in s
+    assert '-forced_idr 1' in s and '-idr_interval 0' in s and '-aud 1' in s
+
+
+def test_n3_encoder_arg_accepts_both_forms():
+    import shramko_goggles_link as launcher
+
+    assert launcher.n3_encoder_arg(['--n3-encoder=qsv-zc']) == 'qsv-zc'
+    assert launcher.n3_encoder_arg(['--n3-encoder', 'amf-d3d11']) == 'amf-d3d11'
+    assert launcher.n3_encoder_arg([]) is None
+
+
+def test_run_passes_the_encoder_to_stream(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(n3_video0, 'stream', lambda *_a, **kw: seen.update(kw) or 1)
+    shot = _Recorder(verify_sha=_real_receiver_sha())
+    code = n3_video0.run(log=lambda _m: None, one_shot=shot, ffmpeg='ffmpeg',
+                         connector=lambda _a: None, encoder='qsv-zc')
+    assert code == 0
+    assert seen['encoder'] == 'qsv-zc'
+
+
+def test_n3_stream_mode_refuses_an_unknown_encoder_before_usb(monkeypatch):
+    import n3_adb
+    import shramko_goggles_link as launcher
+
+    messages = []
+    monkeypatch.setattr(launcher, 'say', messages.append)
+    monkeypatch.setattr(n3_adb, 'run', lambda **_kw: (_ for _ in ()).throw(AssertionError('USB touched')))
+    code = launcher.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900',
+                                    '--n3-encoder=bogus'])
+    assert code == 1
+    assert any('unsupported N3 encoder' in m for m in messages)
+
+
+def test_n3_stream_mode_keeps_nvidia_default_and_honours_the_choice(monkeypatch):
+    import deadman
+    import n3_adb
+    import shramko_goggles_link as launcher
+
+    seen = {}
+    monkeypatch.setattr(deadman, 'install', lambda *_a, **_kw: None)
+    monkeypatch.setattr(n3_adb, 'run', lambda **_kw: 0)
+    monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda **_kw: 0)
+    monkeypatch.setattr(launcher, 'n3_analog_kept', lambda _shot: [])
+
+    def fake_run(**kw):
+        seen['encoder'] = kw.get('encoder')
+        return 0
+
+    monkeypatch.setattr(n3_video0, 'run', fake_run)
+    base = ['--experimental-n3-stream', '--n3-firmware=01.00.0900']
+    assert launcher.n3_stream_mode(base) == 0
+    assert seen['encoder'] == 'd3d11-nvenc'
+    assert launcher.n3_stream_mode(base + ['--n3-encoder=qsv-zc']) == 0
+    assert seen['encoder'] == 'qsv-zc'
