@@ -245,3 +245,56 @@ def test_a_restore_failure_is_a_plain_line_not_a_traceback(monkeypatch):
     assert code == 1
     assert any("off and on" in m for m in messages)           # a plain recovery hint instead
     assert not any("Traceback" in m for m in messages)
+
+
+# --- an FFmpeg failure must be a visible failure, not "success with no picture" -------------------
+
+def test_zero_frames_is_a_failure_not_a_silent_success(monkeypatch):
+    # A stream that sent nothing (encoder could not start) must not make the window report success.
+    monkeypatch.setattr(n3_video0, "stream", lambda *a, **k: 0)
+    shot = _Recorder(verify_sha=_real_receiver_sha())
+    code = n3_video0.run(log=lambda _m: None, one_shot=shot, ffmpeg="ffmpeg",
+                         connector=lambda a: None)
+    assert code == 1
+
+
+def test_stream_logs_the_ffmpeg_error_when_no_picture_was_sent(monkeypatch):
+    # FFmpeg's stderr is no longer thrown away: the last line is shown when zero frames were sent.
+    import tempfile
+
+    error = b'Could not create the texture (80070057)\n'
+
+    class _Sock:
+        def setsockopt(self, *a):
+            pass
+
+        def close(self):
+            pass
+
+    class _Proc:
+        def __init__(self, out):
+            self.stdout = out
+            self.waited = False
+
+        def poll(self):
+            return 0
+
+        def terminate(self):
+            pass
+
+        def wait(self, _timeout):
+            self.waited = True
+
+    out = tempfile.TemporaryFile(mode='w+b')     # fake FFmpeg stdout: nothing encoded
+
+    def fake_popen(_cmd, **kw):
+        kw['stderr'].write(error)
+        return _Proc(out)
+
+    monkeypatch.setattr(n3_video0.subprocess, 'Popen', fake_popen)
+    messages = []
+    frames = n3_video0.stream('ffmpeg', log=messages.append, connector=lambda a: _Sock())
+    assert frames == 0
+    assert any('FFmpeg sent no picture' in m for m in messages)
+    assert any('80070057' in m for m in messages)
+    out.close()

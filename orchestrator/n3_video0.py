@@ -325,6 +325,7 @@ def stream(ffmpeg, encoder='d3d11-nvenc', host=RX_HOST, port=VIDEO_PORT,
     Opens the socket to the goggles' RNDIS address first, then runs FFmpeg and
     forwards each access unit. Returns the frame count. `connector`/`_stop` are
     injectable for tests."""
+    import tempfile
     import threading
     stop = _stop or threading.Event()
     cmd = build_ffmpeg_cmd(ffmpeg, encoder, width, height, fps, bitrate, bufsize, gop)
@@ -337,43 +338,48 @@ def stream(ffmpeg, encoder='d3d11-nvenc', host=RX_HOST, port=VIDEO_PORT,
     except OSError:
         pass
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            bufsize=0, creationflags=flags)
-    buf = bytearray()
-    frames = 0
-    fd = proc.stdout.fileno()
-    try:
-        while not stop.is_set():
-            try:
-                chunk = os.read(fd, 65536)
-            except OSError:
-                break
-            if not chunk:
-                for au in split_aus(buf, flush=True):
+    with tempfile.TemporaryFile(mode='w+b') as err:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err,
+                                bufsize=0, creationflags=flags)
+        buf = bytearray()
+        frames = 0
+        fd = proc.stdout.fileno()
+        try:
+            while not stop.is_set():
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    for au in split_aus(buf, flush=True):
+                        sock.sendall(frame_au(au))
+                        frames += 1
+                    break
+                buf.extend(chunk)
+                for au in split_aus(buf):
+                    if stop.is_set():
+                        break
                     sock.sendall(frame_au(au))
                     frames += 1
-                break
-            buf.extend(chunk)
-            for au in split_aus(buf):
-                if stop.is_set():
-                    break
-                sock.sendall(frame_au(au))
-                frames += 1
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
             try:
-                proc.wait(3)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        try:
-            proc.stdout.close()
-        except OSError:
-            pass
-        try:
-            sock.close()
-        except OSError:
-            pass
+                proc.stdout.close()
+            except OSError:
+                pass
+            try:
+                sock.close()
+            except OSError:
+                pass
+            err.seek(0)
+            tail = err.read()[-2000:].decode('utf-8', 'replace').strip()
+            if not frames and tail:
+                log('[n3] FFmpeg sent no picture: %s' % tail.splitlines()[-1])
     log('[n3] stream ended after %d frames' % frames)
     return frames
 
@@ -415,9 +421,9 @@ def run(log=say, connector=None, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
         log('[n3] the PC screen goes to the N3 over the stock USB link. Ctrl+C to stop; the DJI '
             'screen comes back and the receiver is removed when it stops.')
         try:
-            stream(ffmpeg, host=RX_HOST, width=width, height=height, log=log,
-                   connector=connector, _stop=_stop)
-            return 0
+            frames = stream(ffmpeg, host=RX_HOST, width=width, height=height, log=log,
+                            connector=connector, _stop=_stop)
+            return 0 if frames else 1
         except OSError as exc:
             log('[n3] the stream stopped: %s' % exc)
             return 1
