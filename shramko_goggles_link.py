@@ -2942,11 +2942,14 @@ def reach_total(silent_since=None):
     the goggles do; its 'cancel' set (the tab's Stop): ServiceModeCancelled. Also checked just before the service-mode
     command, so neither a Stop nor the end of the time limit is followed by one. Not set (every caller but the Goggles
     -> PC tab's Start): a no-op. `silent_since`: the reach loop's own silent detection (on USB, no answer to detect(),
-    the branch that tells the console "most likely switched off and only charging"); set, the timeout says that."""
+    the branch that tells the console "most likely switched off and only charging"); silent for SILENT_HINT_S or
+    longer (the moment that line comes and the tab's goggles-off flag is set), the timeout says that. A shorter
+    silence keeps the plain text (review 7861a8b7 #5): the tab then takes the OTG path, and its reason must not say
+    "switched off"."""
     reach_stopped()
     until = REACH_DEADLINE.get('until')
     if until is not None and time.monotonic() >= until:
-        if silent_since is not None:
+        if silent_since is not None and time.monotonic() - silent_since >= SILENT_HINT_S:
             raise ServiceModeTimeout(REACH_SILENT_TEXT % max(0, time.monotonic() - silent_since))
         raise ServiceModeTimeout('Service mode was not reached within the time this step allows.')
 

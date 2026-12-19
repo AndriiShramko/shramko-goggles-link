@@ -676,6 +676,22 @@ class ServiceMode(unittest.TestCase):
                                      clock=lambda: now[0]), 'rndis')
         self.assertEqual(self.fallback_lines(), [])
 
+    def test_stop_after_the_goggles_off_hint_is_the_old_stop(self):
+        # review 7861a8b7 #2: Stop pressed while the tab already shows goggles-off ends as Stop did, not goggles-off
+        now = [0.0]
+        reach = self.silent_goggles(now)
+
+        def stopped_after_hint(*a, on_silent=None, **k):
+            def hint_then_stop(quiet):
+                on_silent(quiet)
+                self.controls.request_stop()
+            return reach(*a, on_silent=hint_then_stop, **k)
+        self.assertEqual(self.choose(stopped_after_hint, FakeAdb('/app/bin/adb'), udp=lambda: 'rndis', limit_s=90,
+                                     clock=lambda: now[0]), 'rndis')
+        lines = [(e['phase'], e['message']) for e in events_of(self.err, 'receive')]
+        self.assertEqual(lines, [('preparing', 'goggles_silent'), ('preparing', 'goggles_off')])   # hint, then Stop
+        self.assertEqual(self.fallback_lines(), [])
+
     def test_main_ends_on_goggles_off_with_that_message(self):
         err = io.StringIO()
         events = gl_events.Emitter(stream=err)

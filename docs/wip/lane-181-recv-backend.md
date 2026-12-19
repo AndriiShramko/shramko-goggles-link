@@ -336,6 +336,12 @@ Goal (lead): after the goggles are switched on, the tab's Start gives the pictur
       (pytest.fail ran in the elevation thread and only warned). The prompt stand-in now writes to a list the main
       thread reads. With winpnp._cancellable's entry check removed, it fails; restored, the file passes 40.
       The bench wake script (outside the repo) got W1–W5 the same day.
+- [x] For 1.8.2 (branch wip/182-recv-tests, not in train 181), from review 7861a8b7 (SHIP): tests for its three
+      surviving mutants: Start clears the old goggles-off flag (api.py), Stop after the Mac goggles-off hint is the
+      old Stop (gl_receive.py), a 12-character hex word without a label is not a serial (feedback.py). F5: the
+      step's time limit says "switched off" only after SILENT_HINT_S of silence, the threshold of the flag, so an OTG
+      reason never says it (shramko_goggles_link.py reach_total). Tests tests/test_recv_review_7861a8b7_fixes.py (10)
+      and test_gl_receive.py (+1). NEG: each of the four fixes reverted alone fails its tests.
 
 ## Cost notes
 - Most turns: reading the surrounding contracts (jsapi, host, stream, spec tests) before writing; the spec/contract
