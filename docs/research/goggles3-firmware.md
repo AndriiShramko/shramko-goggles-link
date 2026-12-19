@@ -14,16 +14,17 @@ public sources, no commands were run on anyone's goggles, no firmware files.
 Derived from the rows in section 2, dated to this snapshot; every line points at its rows.
 
 - **01.00.1400** — works (upstream live) on the maintainer's unit on the 1.2.0-era deploy and on
-  1.3.0, 1.5.0→1.5.1, 1.6.0 and 1.6.7 (each a dated live check; the 1.6.7 record names 1400 but
-  carries no run date). The 1.6.9 (2026-12-11) and 1.7.0 (2026-12-12) live checks name the unit
+  1.3.0, 1.5.0→1.5.1, 1.6.0 and 1.6.7 (live checks with a date in the record, except 1.6.7, which
+  names 1400 but carries no run date). The 1.6.9 (2026-12-11) and 1.7.0 (2026-12-12) live checks name the unit
   but **not its firmware**, so they are not 1400 confirmations. Community-reported on a second
   unit after an Assistant-2 downgrade to 1400 (#79, bootavo). The only build tabled in
   `KNOWN_BUILDS` in the code.
 - **01.00.1300** — works (reported) on 1.2.0 (Windows, AMD, #5; credited in the
   [1.3.0 notes](../releases/1.3.0.md)); on macOS an M4 Mac on 1.6.4 showed the test pattern but
   not the screen (#12, JF-Belanger). #79 first reported a 1.3.x refusal as 1300; the maintainer
-  later matched that unit to 1600 (inferred) and on 2026-12-04 observed the same refusal on both
-  1300 and 1600 on that unit — the cause is unresolved. The initial report and the later
+  later matched that unit to 1600 (inferred); the reporter then said the refusal is the same on 1300
+  and 1600, and on 2026-12-04 the maintainer concluded that the firmware version is not what decides
+  it for that unit — the cause is unresolved. The initial report and the later
   comparison stay separately visible below.
 - **01.00.1600** — mixed / unit-dependent on older program versions (1.2.0–1.4.0-era refusals
   #71/#79/#131 next to successes #8/#52/#72); works (upstream live) on 1.7.1 (2026-12-14),
@@ -42,8 +43,8 @@ Derived from the rows in section 2, dated to this snapshot; every line points at
 Source: the official DJI Goggles 3 release-notes PDF, edition 2026-10-20
 ([CDN link](https://terra-1-g.djicdn.com/6189933d30024fc1b331bffe4fe41837/goggles-3/RN/20261020/DJI_Goggles_3_Release_Notes_EN.pdf),
 SHA-256 `4726b2caef2de8427f401ac358824b9ec7e840d46be8a285a230efce59487e26`, re-downloaded and
-verified 2026-12-19), one page per release; EV-D. The table reproduces **15 dated entries
-(14 distinct version numbers** — v01.00.1400 appears twice, with two dates). The DJI
+verified 2026-12-19), one page per release; EV-D. The table reproduces **15 dated entries (14 distinct version
+numbers)** — v01.00.1400 appears twice, with two dates. The DJI
 [download centre](https://www.dji.com/downloads/products/goggles-3) lists this edition as current.
 
 | Version | Released (DJI / ISO) | What changed (DJI release notes) | DJI Fly | Source |
@@ -65,13 +66,13 @@ verified 2026-12-19), one page per release; EV-D. The table reproduces **15 date
 | 01.00.0100 | 2024.04.11 / 2024-04-11 | Air 3 / Mini 4 Pro / RC 2 / RC-N2 support; Real View PiP; Wi-Fi liveview frequency adjustment; Beginner mode; Easy ACRO (Avata 2 + RC Motion 3) | 1.13.0 | [RN PDF p.15](https://terra-1-g.djicdn.com/6189933d30024fc1b331bffe4fe41837/goggles-3/RN/20261020/DJI_Goggles_3_Release_Notes_EN.pdf) |
 
 Notes as printed by DJI: the release notes give **two entries for v01.00.1400** (2026.04.23 and
-2026.06.23); both are reproduced and not merged. There is **no v01.00.1100 or v01.00.1200 for
-Goggles 3** — those numbers belong to the N3 series ([../n3-firmware.md](../n3-firmware.md)).
+2026.06.23); both are reproduced and not merged. The official release notes list **no v01.00.1100 or
+v01.00.1200 for Goggles 3**; `01.00.1100` is a Goggles N3 number ([../n3-firmware.md](../n3-firmware.md)).
 A published version never implies compatibility with this program.
 
 ## 2. Reported compatibility with this program (one row per report)
 
-Status vocabulary: `works (upstream live)` = dated maintainer live check; `works (reported)` /
+Status vocabulary: `works (upstream live)` = maintainer live check, with the date recorded where available; `works (reported)` /
 `fails (reported)` = community report with a link; `stopped safely` = the program refused before
 changing anything; `mixed / unit-dependent` = both work and failure reports exist for the same
 firmware, kept as separate rows. Evidence classes: EV-V (upstream live), EV-R (community report),
@@ -81,15 +82,15 @@ version, host, unit); a report on version X does **not** establish behaviour of 
 | Firmware | Program | Host | Result | Reporter / date | Evidence | Source |
 |---|---|---|---|---|---|---|
 | 01.00.1400 | 1.2.0-era deploy | Windows (maintainer PC) | works (upstream live), ~100 fps + head tracking | maintainer 2026-11-28/29 | EV-V + EV-C | [deploy_goggles3.py:10](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/orchestrator/deploy_goggles3.py#L10) |
-| 01.00.1400 | 1.3.0 | Windows, RTX 3070 laptop | works (upstream live) | maintainer 2026-12-02 | EV-V | [1.3.0 notes:79](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/docs/releases/1.3.0.md#L79) |
+| 01.00.1400 | 1.3.0 | Windows, RTX 3070 laptop | works (upstream live) | maintainer 2026-12-02 | EV-V | [1.3.0 notes:93](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/docs/releases/1.3.0.md#L93) |
 | 01.00.1400 | 1.5.0 → 1.5.1 | Windows | 1.5.0 stopped at the first copy (stock `/data/local/tmp` state); 1.5.1 ran four sessions + two uninstalls | maintainer 2026-12-04 | EV-V | [STATUS.md](../STATUS.md) ("What 1.5.1 changes") |
 | 01.00.1400 | 1.6.0 | Windows (maintainer PC; GPU not named on the cited live-check line) | works (upstream live), full G8 series | maintainer 2026-12-05 | EV-V | [STATUS.md](../STATUS.md) (live check of the built installer); [1.6.0 notes](../releases/1.6.0.md) |
 | 01.00.1400 | 1.6.7 | Windows (maintainer PC, desk) | works (upstream live) | maintainer (1.6.7 live check; no run date in the record) | EV-V | [STATUS.md](../STATUS.md) LIVE-167; [1.6.7 notes](../releases/1.6.7.md) |
 | not stated | 1.6.9 | Windows, NVIDIA PC (maintainer unit) | works (upstream live) | maintainer 2026-12-11 | EV-V | [STATUS.md](../STATUS.md) LIVE-169 (names the unit, not the firmware) |
 | not stated | 1.7.0 | Windows, RTX 4090 (maintainer unit) | works (upstream live); 1 of 15 runs that evening stopped by a decoder stall (also 1 on 1.6.9) | maintainer 2026-12-12 | EV-V | [STATUS.md](../STATUS.md) LIVE-170; [1.7.0 notes](../releases/1.7.0.md) (RTX 4090; stall) |
-| 01.00.1400 | 1.6 | Windows (bootavo's unit) | works (reported) after downgrading to 1400 from 1600/1300 with DJI Assistant 2 | bootavo 2026-12-06 | EV-R | [#79 comment](https://github.com/AndriiShramko/shramko-goggles-link/issues/79) (reporter statement; original thread not re-fetched by independent review) |
+| 01.00.1400 | 1.6 | Windows (bootavo's unit) | works (reported) after downgrading to 1400 from 1600/1300 with DJI Assistant 2 | bootavo 2026-12-06 | EV-R | [#79 comment](https://github.com/AndriiShramko/shramko-goggles-link/issues/79) (reporter statement) |
 | 01.00.1300 | 1.2.0 | Windows, AMD GPU (h264_amf, 100 fps per the #5 report) | works (reported): service mode, install, streaming; auto-recovery after a cable pull | wolfik958 2026-11-30 | EV-R | [#5](https://github.com/AndriiShramko/shramko-goggles-link/issues/5); credited in [1.3.0 notes:174](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/docs/releases/1.3.0.md#L174) and [CONTRIBUTORS.md:129](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/CONTRIBUTORS.md#L129) (exact OS release / log details rest on the original #5 comment) |
-| 01.00.1300 | 1.6.4 | macOS, M4 Mac | fails (reported): the test pattern shows, the screen does not | JF-Belanger 2026-12-07 | EV-R | [CONTRIBUTORS.md:169](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/CONTRIBUTORS.md#L169) (#12); further details unknown — original comment not re-fetched |
+| 01.00.1300 | 1.6.4 | macOS, MacBook Pro (M4 Pro) | fails (reported): "Test pattern works. Screen casting does not." | JF-Belanger 2026-12-07 | EV-R | [#12 comment](https://github.com/AndriiShramko/shramko-goggles-link/pull/12#issuecomment-7471028839); credited in [CONTRIBUTORS.md:169](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/CONTRIBUTORS.md#L169) |
 | 01.00.1300 as first reported (title `01.00.13.00`); unit later matched to 1600 by the maintainer (inferred) | 1.3.1 / 1.3.2 | Windows 11, RTX 4070 Ti | fails (reported): first-copy push refused; scan `firmware=unknown table=none`; nothing changed | bootavo 2026-12-03 | EV-R | [#79](https://github.com/AndriiShramko/shramko-goggles-link/issues/79) — initial report; see the 2026-12-04 comparison row below |
 | 01.00.1300 and 01.00.1600 (same unit) | 1.3.x | Windows 11, RTX 4070 Ti (bootavo's unit) | fails (reported) on both builds — maintainer: the firmware version is not what decides it for this unit; cause unresolved | maintainer 2026-12-04 (on #79) | EV-R | [#79 maintainer comment](https://github.com/AndriiShramko/shramko-goggles-link/issues/79) (two-build comparison; 1300 declared in the initial report, 1600 inferred) |
 | 01.00.1500 | PR #64 macOS SCK sender branch (released version not stated) | macOS, M4 Max | works (reported): a run that held, recorded as such | mj-hwp (2026-12) | EV-C | [t2-s-stability.md:25](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/docs/wip/train-plan/t2-s-stability.md#L25) citing [PR #64](https://github.com/AndriiShramko/shramko-goggles-link/pull/64) |
@@ -129,7 +130,9 @@ but carries no run date. A report on version X never establishes behaviour of ve
   candidate address; if it finds none (or more than one) it refuses before changing anything.
   #6's posted log shows that refusal ("no known SELinux address fits") on a build that was never
   named — it does not establish that every unlisted build stops
-  ([deploy_goggles3.py](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/orchestrator/deploy_goggles3.py#L46)).
+  ([deploy_goggles3.py:419](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/orchestrator/deploy_goggles3.py#L419)).
+  `KNOWN_BUILDS` itself is at
+  [deploy_goggles3.py:46](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/orchestrator/deploy_goggles3.py#L46).
 
 ## 4. Firmware numbers: notation and model confusion
 
@@ -141,8 +144,10 @@ but carries no run date. A report on version X never establishes behaviour of ve
 - The **Goggles N3** shares the number style with its own series (`01.00.0500`, `0600`, `0900`,
   `1100`, `1300`): a report of "`01.00.1300`" can mean two different devices. See
   [../n3-firmware.md](../n3-firmware.md). A USB ID or a bare number never identifies a model.
-- **Integra** (`01.09.00.00`, `01.10.0000`) and **Goggles 2** (`01.11`, `01.14.0000`) use other
-  styles and are out of scope here; the README compatibility table covers them.
+- **Integra** (`01.09.00.00`, [README:19](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/README.md#L19)) and **Goggles 2**
+  (`01.13.00.00`, [README:336](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/README.md#L336); `01.11`,
+  [research README:57](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/docs/research/README.md#L57)) use other styles and are out of
+  scope here; the README compatibility table covers them.
 
 ## 5. Not confirmed
 
@@ -161,9 +166,7 @@ but carries no run date. A report on version X never establishes behaviour of ve
    safety review; deliberately absent from this register.
 7. Behaviour of current program versions (1.7.x/1.8.0) on a **1300** unit: the credited Windows
    test was 1.2.0 (#5) and the macOS report was a 1.6.4 failure (#12); the maintainer asked for a
-   re-run in #5 and none was posted. The #12 macOS report's further details (exact symptoms beyond
-   "test pattern shows, screen does not", OS version) are unknown — the original comment was not
-   re-fetched; the row rests on the baseline CONTRIBUTORS.md credit.
+   re-run in #5 and none was posted. The #12 macOS comment does not name the macOS version.
 
 ## 6. How to add a version or a report (maintenance)
 
