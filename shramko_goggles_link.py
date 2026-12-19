@@ -3785,7 +3785,7 @@ def n3_stream_mode(argv):
     import deadman
     session = {'streaming': True}
     deadman.install(None, active=lambda: session['streaming'], log=say,
-                    request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say),
+                    request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say, timeout=timeout),
                     keep_alive=lambda _adb: None)
     try:
         return n3_video0.run(log=say)

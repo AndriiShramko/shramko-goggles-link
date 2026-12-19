@@ -245,3 +245,40 @@ def test_a_restore_failure_is_a_plain_line_not_a_traceback(monkeypatch):
     assert code == 1
     assert any("off and on" in m for m in messages)           # a plain recovery hint instead
     assert not any("Traceback" in m for m in messages)
+
+
+# --- a console close gets only a short budget, so the N3 stop must respect it --------------------
+
+def test_emergency_stop_uses_the_deadman_timeout(monkeypatch):
+    import n3_adb
+    seen = {}
+
+    def fake_one_shot(_cmd, **kw):
+        seen['timeout'] = kw.get('timeout')
+        return ''
+
+    monkeypatch.setattr(n3_adb, 'one_shot', fake_one_shot)
+    n3_video0.emergency_stop(log=lambda _m: None, timeout=2.5)
+    assert seen['timeout'] == 2.5
+
+
+def test_n3_stream_mode_hands_its_timeout_to_the_emergency_stop(monkeypatch):
+    import deadman
+    import n3_adb
+    import shramko_goggles_link as launcher
+
+    seen = {}
+    monkeypatch.setattr(n3_adb, 'run', lambda **_k: 0)
+    monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda **_k: 0)
+    monkeypatch.setattr(launcher, 'n3_analog_kept', lambda _shot: [])
+    monkeypatch.setattr(n3_video0, 'run', lambda **_k: 0)
+    monkeypatch.setattr(deadman, 'install', lambda *_a, **kw: seen.update(kw))
+
+    def fake_one_shot(_cmd, **kw):
+        seen['sent_timeout'] = kw.get('timeout')
+        return ''
+
+    monkeypatch.setattr(n3_adb, 'one_shot', fake_one_shot)
+    assert launcher.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900']) == 0
+    seen['request_stop'](None, timeout=2.5)
+    assert seen['sent_timeout'] == 2.5

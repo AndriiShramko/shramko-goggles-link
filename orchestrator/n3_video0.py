@@ -432,7 +432,7 @@ def run(log=say, connector=None, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
                 'Switch the goggles off and on to be sure.' % type(exc).__name__)
 
 
-def emergency_stop(log=say, connector=None):
+def emergency_stop(log=say, connector=None, timeout=2.5):
     """Lead decisions 1 and 3 (review 39): the console-close safety net. When the console window is
     closed (or Windows logs off / shuts down) the dead man runs this inside its short budget: one
     command over the root channel that brings the DJI screen back, removes our receiver BY ITS FULL
@@ -442,7 +442,7 @@ def emergency_stop(log=say, connector=None):
     cmd = ('setprop dji.glasses_service 1; pkill -9 -f %s 2>/dev/null; rm -rf %s; '
            "pkill -9 -f 'nc -l' 2>/dev/null" % (DEVICE_RX, DEVICE_SCRATCH))
     try:
-        n3_adb.one_shot(cmd, connector=connector)
+        n3_adb.one_shot(cmd, connector=connector, timeout=timeout)
     except OSError as exc:
         log('[n3] could not reach the goggles to restore on close (%s); switch them off and on.'
             % type(exc).__name__)
