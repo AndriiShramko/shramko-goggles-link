@@ -111,12 +111,39 @@ def test_second_plain_start_prints_already_running_and_touches_nothing(rig):
     assert '\n'.join(rig.out).strip() == notices.ALREADY_RUNNING.strip()
 
 
-@pytest.mark.parametrize('mode', ['--selfcheck', '--restore-usb', '--scan-report'])
+@pytest.mark.parametrize('mode', ['--restore-usb', '--scan-report'])
 def test_busy_modes_beside_a_running_copy(rig, mode):
     assert rig.main(mode) == 3
     assert _device_calls(rig.calls) == []
     assert rig.out == [notices.BUSY_OTHER_MODE.replace('{mode}', mode).rstrip()]
     assert '{mode}' not in rig.out[0] and mode in rig.out[0]
+
+
+@pytest.mark.parametrize('extra', [[], [sl.BRIDGE_FLAG]])
+def test_selfcheck_runs_beside_a_running_copy_without_the_guard(rig, extra):
+    """Lead 18.12.2026: --selfcheck opens no USB link, no adb server and no goggles, so a user runs it while the
+    program is open (G7 got rc 3 "running in another window"). It never asks for the guard and never treats the
+    open copy's frame cap as a leftover."""
+    rig.monkeypatch.setattr(sl, 'sim_cap_leftover', lambda: rig.calls.append('sim_cap_leftover'))
+    rig.monkeypatch.setattr(sl, 'assistant_gate', lambda *a, **k: rig.calls.append('assistant_gate'))
+    assert rig.main('--selfcheck', *extra) == 0
+    assert rig.calls == ['selfcheck']
+    assert rig.guard_calls == []
+    assert rig.out == []
+
+
+@pytest.mark.parametrize('argv, text', [
+    ([], notices.ALREADY_RUNNING.strip()),
+    (['--cli'], notices.ALREADY_RUNNING.strip()),
+    (['--selfcheck', '--restore-usb'], notices.BUSY_OTHER_MODE.replace('{mode}', '--restore-usb').rstrip()),
+])
+def test_other_starts_still_refuse_a_second_copy(rig, argv, text):
+    """Only --selfcheck alone goes without the guard: a plain start (the stream) and --selfcheck next to a mode that
+    talks to the goggles still exit with rc 3 before any device step."""
+    assert rig.main(*argv) == 3
+    assert rig.guard_calls == ['acquire']
+    assert _device_calls(rig.calls) == []
+    assert '\n'.join(rig.out).strip() == text
 
 
 def test_uninstall_waits_then_times_out_with_rc_3(rig):

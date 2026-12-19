@@ -211,6 +211,37 @@ jobs:
           cp "$(brew --prefix libusb)/lib/libusb-1.0.0.dylib" build/macos-deps/libusb-1.0.dylib
           cp "$(brew --prefix libusb)/COPYING" build/macos-deps/libusb-COPYING.txt
           echo "libusb $(brew list --versions libusb) sha256 $(shasum -a 256 build/macos-deps/libusb-1.0.dylib | cut -d' ' -f1)"
+      - name: Goggles-side relay (NDK r26d, installed by the runner's sdkmanager if missing; required, the pinned build)
+        timeout-minutes: 20
+        # Required: no NDK r26d or a failed build.sh (it exits 3 on a build that is not RELAY_SHA256) fails the job here.
+        # The app is not shipped without the pinned relay; check_app.sh (check_relay.sh) refuses such an app as well.
+        run: |
+          # build_app.sh copies the relay into the app only when its SHA-256 is RELAY_SHA256 of gui/recv/source.py.
+          SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+          NDK="$SDK/ndk/26.3.11579264"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -d "$NDK" ]; then
+            echo "NDK r26d is not on this runner ($NDK); NDKs it has: $(ls "$SDK/ndk" 2>/dev/null | tr '\n' ' ')"
+            if [ -x "$SDKMANAGER" ]; then
+              # Exactly r26d, from Google's repository through the runner's own sdkmanager; nothing else is fetched.
+              echo "installing ndk;26.3.11579264 with $SDKMANAGER"
+              set +e
+              yes | "$SDKMANAGER" --licenses > sdkmanager.log 2>&1
+              yes | "$SDKMANAGER" --install "ndk;26.3.11579264" >> sdkmanager.log 2>&1
+              RC=${PIPESTATUS[1]}
+              set -e
+              [ "$RC" = 0 ] || { echo "sdkmanager --install exit $RC:"; tail -15 sdkmanager.log; }
+            else
+              echo "no sdkmanager on this runner ($SDKMANAGER)"
+            fi
+          fi
+          if [ ! -d "$NDK" ]; then
+            echo "NDK r26d could not be installed ($NDK): no goggles-side relay, the app would not be shippable"; exit 1
+          fi
+          NDKBIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin" bash tools/goggles-recv/lvrelay/build.sh \
+            || { RC=$?; echo "build.sh exit $RC: no pinned goggles-side relay, the app would not be shippable"; exit 1; }
+          RELAY=tools/goggles-recv/lvrelay/dist/ggl_lvrelay
+          [ ! -f "$RELAY" ] || echo "ggl_lvrelay built on $ARCH: sha256 $(shasum -a 256 "$RELAY" | cut -d' ' -f1)"
       - name: Build
         timeout-minutes: 20
         run: |
@@ -233,6 +264,26 @@ jobs:
           fi
           grep -q 'signature of the app does not verify' neg.log || { cat neg.log; echo "NEG BAD: failed for another reason"; exit 1; }
           echo "NEG OK: $(grep '^ERROR' neg.log)"
+      - name: Negative control - the check fails on an app whose goggles-side relay is changed or missing
+        run: |
+          # check_app.sh runs check_relay.sh before the signature check, so the reason must name the relay itself.
+          ditto build/unzipped build/neg-relay
+          NEGAPP="build/neg-relay/Shramko Goggles Link.app"
+          NEGRELAY="$NEGAPP/Contents/Resources/upstream/tools/goggles-recv/lvrelay/dist/ggl_lvrelay"
+          printf 'x' >> "$NEGRELAY"
+          if mac-app/scripts/check_app.sh "$NEGAPP" "$VER" "$ARCH" > neg-relay.log 2>&1; then
+            echo "NEG BAD: the check passed on an app with a changed relay"; exit 1
+          fi
+          grep -q '^ERROR: goggles-side relay: ggl_lvrelay in the app is not the pinned build' neg-relay.log \
+            || { cat neg-relay.log; echo "NEG BAD: failed for another reason"; exit 1; }
+          echo "NEG OK: $(grep '^ERROR' neg-relay.log)"
+          rm "$NEGRELAY"
+          if mac-app/scripts/check_app.sh "$NEGAPP" "$VER" "$ARCH" > neg-relay.log 2>&1; then
+            echo "NEG BAD: the check passed on an app without the relay"; exit 1
+          fi
+          grep -q '^ERROR: goggles-side relay: no ggl_lvrelay in the app' neg-relay.log \
+            || { cat neg-relay.log; echo "NEG BAD: failed for another reason"; exit 1; }
+          echo "NEG OK: $(grep '^ERROR' neg-relay.log)"
       - name: One window, minimised and closed (record only)
         timeout-minutes: 5
         run: mac-app/scripts/check_window.sh "build/unzipped/Shramko Goggles Link.app" || echo "not proven on this runner"

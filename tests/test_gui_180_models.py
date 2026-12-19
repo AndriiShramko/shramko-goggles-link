@@ -99,7 +99,10 @@ def test_check_shows_the_status_of_the_model_the_goggles_answered(tmp_path, name
     assert w.fp.verbs == [] and w.reached == [] and w.ask.calls == []    # no CLI, no service mode, no USB packet
     cmds = [c[2] for c in w.adb.calls if c[0] == 'shell']
     assert all(c.split()[0] == 'getprop' for c in cmds), cmds              # reads only
-    assert 'getprop ro.build.version.incremental' not in cmds              # the Goggles 3 gate stops before it
+    # the Goggles 3 gate stops before the firmware read; 1.8.1 rule 1: a known other model is then read by getprop
+    # ro.build.product and its incremental too (read-only), for the channel's `models`
+    assert ('getprop ro.build.version.incremental' in cmds) == (status is not None), cmds
+    assert ('getprop ro.build.product' in cmds) == (status is not None), cmds
     if status:
         assert row['row'] == 'other_goggles' and row['primary'] == 'ask_analog', row
         assert row['params']['status'] == status and row['params']['fw'] == fw, row
@@ -137,7 +140,9 @@ def test_goggles_named_n3_in_adb_mode_are_read_by_getprop_on_check(tmp_path):
     row = w.api.check()['row']
     assert row['row'] == 'other_goggles' and row['params']['status'] == 'n3_fw', row
     assert w.reached == [] and w.ask.calls == [] and w.fp.verbs == []
-    assert [c[2] for c in w.adb.calls if c[0] == 'shell'] == ['getprop ro.product.device', 'getprop']
+    assert [c[2] for c in w.adb.calls if c[0] == 'shell'] == ['getprop ro.product.device', 'getprop',
+                                                               'getprop ro.build.product',      # 1.8.1 rule 1
+                                                               'getprop ro.build.version.incremental']
     # the read belongs to that device only: another device on USB is not shown its status
     w.nodes[:] = [dict(n, id=n['id'].replace('N3A', 'N3B'), parent=n['parent'] and n['parent'].replace('N3A', 'N3B'))
                   for n in N3_STOCK]

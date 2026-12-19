@@ -2,10 +2,10 @@
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 
-With the goggles set to *OTG Wired Connection* and *LiveView sharing*, they appear
+With the goggles set to *OTG Wired Connection to Computer*, they appear
 as a RNDIS network adapter and stream their liveview as H.264 Annex-B over UDP
 (the computer is 192.168.60.1, the goggles 192.168.60.2:9003). This tool subscribes
-to that stream, reassembles it (see ``live_protocol.py``) and writes the video units
+to that stream, reassembles it (see ``gui/recv/live_protocol.py``) and writes the video units
 to a file as they complete -- a raw H.264 elementary stream that VLC and ffmpeg
 play as-is, with no re-encode.
 
@@ -34,6 +34,7 @@ for.
 """
 import argparse
 import ipaddress
+import os
 import socket
 import sys
 import time
@@ -41,66 +42,17 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from pathlib import Path
 
-from live_protocol import LiveProtocol
-from stream_sink import FORMAT_NAMES, FORMATS, StreamSink
+# One implementation: the protocol and the link helpers live in the program (gui/recv/), this script uses them.
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
-GOGGLES_HOST = '192.168.60.2'
-GOGGLES_PORT = 9003
-LOCAL_PORT = 12346
-PC_ADDRESS = '192.168.60.1'
-
-#: With no video unit for this long the stream counts as stopped and is asked for again.
-STALL_SECONDS = 3.0
-
-#: What a UDP socket reports when the goggles are there but nothing listens on the port
-#: yet (LiveView sharing is off, or restarting). Not the end of the session.
-_NOT_LISTENING = (ConnectionResetError, ConnectionRefusedError)
-
-
-def _link_address(host, port):
-    """This PC's address on the goggles' own network, or None when it has none.
-
-    connect() on a UDP socket sends nothing, it only asks the routing table which
-    address would be used. Anything outside the goggles' /24 means the packets would
-    leave through Wi-Fi or Ethernet, not through the goggles' USB cable.
-    """
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        probe.connect((host, port))
-        mine, theirs = probe.getsockname()[0], probe.getpeername()[0]
-    except OSError:
-        return None
-    finally:
-        probe.close()
-    return mine if mine.rsplit('.', 1)[0] == theirs.rsplit('.', 1)[0] else None
-
-
-def _open_socket(address, host, port, local_port):
-    """A UDP socket on this PC's own side of the link, that hears only the goggles."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        # Windows would let a second program share the port and take half of the packets.
-        exclusive = getattr(socket, 'SO_EXCLUSIVEADDRUSE', None)
-        if exclusive is not None:
-            sock.setsockopt(socket.SOL_SOCKET, exclusive, 1)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2 * 1024 * 1024)
-        sock.bind((address, local_port))
-        sock.connect((host, port))
-        sock.settimeout(0.25)
-    except OSError:
-        sock.close()
-        raise
-    return sock
-
-
-def _pictures(unit):
-    """How many H.264 pictures start in these bytes (slices that begin at macroblock 0)."""
-    count, at = 0, unit.find(b'\x00\x00\x01')
-    while at >= 0:
-        if at + 4 < len(unit) and unit[at + 3] & 0x1f in (1, 5) and unit[at + 4] & 0x80:
-            count += 1
-        at = unit.find(b'\x00\x00\x01', at + 3)
-    return count
+from gui.recv.h264 import pictures as _pictures  # noqa: E402
+from gui.recv.live_protocol import LiveProtocol  # noqa: E402
+from gui.recv.source import (GOGGLES_HOST, GOGGLES_PORT, LOCAL_PORT, PC_ADDRESS,  # noqa: E402,F401
+                             STALL_SECONDS, NOT_LISTENING as _NOT_LISTENING,
+                             link_address as _link_address, open_socket as _open_socket)
+from stream_sink import FORMAT_NAMES, FORMATS, StreamSink  # noqa: E402
 
 
 class _Recorder:
@@ -147,7 +99,8 @@ class _Recorder:
 
 
 def _print_checklist():
-    print('Check that the goggles are on *OTG Wired Connection* with *LiveView sharing*,')
+    print('Check that the goggles are on "OTG Wired Connection to Computer" (Settings > About;')
+    print('change it with the cable out), that "Share Liveview to Mobile Device via Wi-Fi" is on,')
     print('that the cable is plugged in, and that setup-usb.ps1 has been run once as')
     print('Administrator (this PC needs %s on the goggles\' adapter).' % PC_ADDRESS)
 

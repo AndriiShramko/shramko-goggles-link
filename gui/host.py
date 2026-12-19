@@ -26,6 +26,7 @@ import signal
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
 from pathlib import Path
 
@@ -44,6 +45,7 @@ WINDOW_SIZE = (1100, 760)
 # datas block puts it at the same relative path). Served by the http host at these names (the fallback's favicon,
 # and a logo the shell may use); /favicon.ico at the server root too, since browsers ask there without the token.
 ICON_DIR = ('packaging', 'icon')
+RECV_PREVIEW_PATH = '/recv/live.mjpg'     # lane 181-recv: the Goggles -> PC preview, outside /<token>/, own key k
 ICON_FILES = {'favicon.ico': ('shramko-goggles-link.ico', 'image/x-icon'),
               'shramko-goggles-link.png': ('shramko-goggles-link.png', 'image/png')}   # the shell's logo (3b)
 # Lane D / G6 (lead 25): the author's photo is served from docs/assets (source tree or bundle, spec lane D
@@ -263,8 +265,10 @@ class UiServer:
     API pywebview injects); api=Desktop: also /api/, /events and /bye (the browser fallback)."""
 
     def __init__(self, api=None, root=UI_DIR, token=None, on_gone=None, heartbeat_s=HEARTBEAT_S,
-                 first_poll_s=FIRST_POLL_S):
+                 first_poll_s=FIRST_POLL_S, receive=None):
         self.api, self.root = api, Path(root).resolve()
+        # lane 181-recv: the Goggles -> PC preview (/recv/live.mjpg) is served also when pywebview injects the API
+        self.receive = receive if receive is not None else getattr(api, 'receive', None)
         self.token = token or secrets.token_urlsafe(24)
         self.events = EventLog()
         self.on_gone = on_gone
@@ -415,6 +419,8 @@ class UiServer:
                 if (self.path.split('?', 1)[0] == '/favicon.ico'
                         and self.headers.get('Host', '') in srv.allowed_hosts()):
                     return self._icon('favicon.ico')      # U1: the browser's own request, without the token
+                if self.path.split('?', 1)[0] == RECV_PREVIEW_PATH:
+                    return self._recv_preview()
                 rel = self._rel()
                 if rel is None:
                     return self._send(403, b'forbidden')
@@ -445,6 +451,18 @@ class UiServer:
                     body = inject_shim(body, shim)
                     srv.loaded = time.monotonic()
                 self._send(200, body, TYPES.get(p.suffix.lower(), 'application/octet-stream'))
+
+            def _recv_preview(self):
+                """lane 181-recv: the Goggles -> PC live picture (img-src 'self'); 403 without this session's k."""
+                feed_for = getattr(srv.receive, '_preview_feed', None)
+                key = urllib.parse.parse_qs(self.path.partition('?')[2]).get('k', [''])[0]
+                feed = None
+                if feed_for is not None and key and self.headers.get('Host', '') in srv.allowed_hosts():
+                    feed = feed_for(key)
+                if feed is None:
+                    return self._send(403, b'forbidden')
+                from gui.recv.preview import serve_mjpeg
+                return serve_mjpeg(self, feed)
 
             def do_HEAD(self):
                 self.do_GET()
@@ -555,22 +573,28 @@ class Program:
         """FA2-2a (G8 A2, lead 26): every exit of the process. No new session starts from here, the one clean stop
         runs, then the exit waits until the session thread ended: a stop that gave up while a launcher step was
         still running (a start in progress: service mode, receiver install, the SELinux step, the watchdog start)
-        is never followed by an exit that kills that thread mid-step. The window shows 'stopping' meanwhile."""
-        close = getattr(self.session, 'close_for_exit', None)
-        if close is not None:
-            close()
+        is never followed by an exit that kills that thread mid-step. The window shows 'stopping' meanwhile.
+        Review 18.12 item 5: last, whatever raised before, the Goggles -> PC tab closes too (receive_closing: a
+        recording is saved, a running service-mode step begins nothing), also on a signal, a page drop or an
+        exception, where the window's Desktop.closing never ran."""
         try:
-            if stop is not None:
-                stop()
-            else:
-                self.session.clean_stop(reason)
-        finally:
+            close = getattr(self.session, 'close_for_exit', None)
+            if close is not None:
+                close()
             try:
-                wait = getattr(self.session, 'wait_ended', None)
-                if wait is not None:
-                    wait()
+                if stop is not None:
+                    stop()
+                else:
+                    self.session.clean_stop(reason)
             finally:
-                analog_closing()
+                try:
+                    wait = getattr(self.session, 'wait_ended', None)
+                    if wait is not None:
+                        wait()
+                finally:
+                    analog_closing()
+        finally:
+            receive_closing(self.desktop)
 
     def on_gone(self, why):
         """Fallback: the page was closed (beacon) or stopped polling: the same as the window close."""
@@ -629,6 +653,16 @@ def analog_panel(bus):
         return None
 
 
+def receive_api(session, bus):
+    """Lane 181-recv: the Goggles -> PC tab (jsapi namespace `receive`). None when it cannot load: Desktop then holds
+    the contract class, whose methods answer NotImplementedError like a missing lane."""
+    try:
+        from gui.recv import api as recv_api
+        return recv_api.ReceiveApi(session, bus.emit)
+    except Exception:  # noqa: BLE001 - a broken tab never stops the window
+        return None
+
+
 def build(argv, guard=None, core=None):
     """The objects of one window process (no window yet)."""
     from gui import home as home_mod
@@ -652,7 +686,7 @@ def build(argv, guard=None, core=None):
         use_argv(list(argv))
     update = lane_handler('update', 'UpdateApi', session, bus)              # lane gui-andrey: update notice
     desktop = js.Desktop(home, goggles, report, session, version=version, sim=sim, community=community,
-                         update=update, analog=analog_panel(bus))
+                         update=update, analog=analog_panel(bus), receive=receive_api(session, bus))
     program = Program(session, desktop, bus)
     program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
     home._devices = lambda: program.devices   # U5: Home's Start reads this watch's listing (None: no listing)
@@ -681,6 +715,19 @@ def start_version_stats(argv, begin=None):
         return begin(list(argv))
     except Exception:  # noqa: BLE001
         return None
+
+
+def receive_closing(desktop):
+    """Review 18.12 item 5: every exit closes the Goggles -> PC tab (ReceiveApi._close, desktop.receive). A desktop
+    without the tab, or a close that raises, never blocks the exit. Never raises."""
+    try:
+        close = getattr(getattr(desktop, 'receive', None), '_close', None)
+        if close is not None:
+            close()
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
 
 
 def analog_closing():
@@ -783,7 +830,8 @@ def main(argv):
     atexit.register(program.at_exit)
     install_signals(program)
     use_window = window_available()
-    server = UiServer(api=None if use_window else program.desktop, on_gone=program.on_gone).start()
+    server = UiServer(api=None if use_window else program.desktop, on_gone=program.on_gone,
+                      receive=getattr(program.desktop, 'receive', None)).start()
     program.server = server
     if program.devices is not None:
         program.devices.start()                   # read-only PnP listing, every 2 s while no session runs

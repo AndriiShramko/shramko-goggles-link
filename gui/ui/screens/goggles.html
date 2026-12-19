@@ -113,11 +113,34 @@
 <div class="card" id="gg-n3streambox" hidden>
   <h3><svg class="i warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="goggles.n3_picture_experimental">N3 picture &middot; experimental</span></h3>
   <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="goggles.the_n3_is_not_officially_supported">The DJI Goggles N3 is not officially supported. The community has got the live PC picture into the N3 on some firmware (tested on 01.00.0400 and 01.00.0900); on other firmware DJI has closed the way in and nothing is sent to the goggles. See the firmware page.</span></div>
-  <div class="note"><svg class="i warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="goggles.this_turns_on_root_adb_on_the_n3">This turns on root ADB on the goggles and sends your PC screen to them. Stop brings the DJI screen back, but root ADB stays on until you switch the goggles off and on. Start this only with an N3 as the one DJI device on USB.</span></div>
+  <div class="note"><svg class="i warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="goggles.this_turns_on_root_adb_on_the_n3">This opens a root command channel on the goggles for this session and sends your PC screen to them over their stock USB connection. It copies a small receiver onto the goggles and pauses the DJI screen while it streams; nothing is written to the system area and nothing starts when the goggles are switched on. Stop closes the root command channel, brings the DJI screen back and removes the receiver; switching the goggles off and on also returns everything to stock. Start this only with an N3 as the one DJI device on USB.</span></div>
   <fieldset class="lock" data-lock>
+  <label class="lockable" for="gg-n3fw"><span data-i18n="goggles.n3_which_firmware">Your N3 firmware number. You see it in the goggles under Settings &gt; About, or in DJI Assistant 2. The picture runs only on 01.00.0900 or 01.00.0400.</span></label>
+  <div class="bar lockable">
+    <select id="gg-n3fw" aria-label="N3 firmware" data-i18n-aria-label="goggles.n3_firmware">
+      <option value="" data-i18n="goggles.n3_choose_firmware">Choose the number</option>
+      <option value="01.00.0400">01.00.0400</option>
+      <option value="01.00.0500">01.00.0500</option>
+      <option value="01.00.0600">01.00.0600</option>
+      <option value="01.00.0900">01.00.0900</option>
+      <option value="01.00.1100">01.00.1100</option>
+      <option value="01.00.1300">01.00.1300</option>
+      <option value="other" data-i18n="goggles.n3_another_firmware">Another number</option>
+    </select>
+  </div>
   <label class="checkbox lockable"><input type="checkbox" id="gg-n3streamack"><span data-i18n="goggles.i_understand_this_is_experimental_n3">I understand this is experimental and I am using an N3. Show my PC screen on it.</span></label>
   <div class="bar lockable">
     <button class="go" type="button" id="gg-n3stream" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="goggles.show_my_screen_on_the_n3">Show my screen on the N3 (experimental)</span></button>
+  </div>
+  <div class="bar lockable" id="gg-n3fwhelpbar" hidden>
+    <button class="btn" type="button" id="gg-n3fwhelp"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="goggles.n3_firmware_help_page">How to check or roll back the firmware</span></button>
+  </div>
+  <h3><svg class="i warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="goggles.n3_analog_heading">N3 analog FPV, one button (beta)</span></h3>
+  <div class="note lockable"><svg class="i warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="goggles.n3_analog_what">One button, as on the Goggles 3, runs only on firmware 01.00.0900. For this session it opens a root command channel and root adb on the goggles' USB network link, and starts the analog Try: it copies its files to the goggles' temporary folder and adds ANALOG to the menu until you switch them off. Nothing is written to the system area or the firmware, and the goggles' USB mode is not changed.</span></div>
+  <div class="note lockable"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="goggles.n3_analog_beta">Beta: not confirmed on N3 hardware yet. Stop ends analog, puts the adb settings back and closes the command channel; closing this window or shutting Windows down tries the same within a few seconds. If that cannot finish (the program is killed, the PC loses power, the cable is pulled), analog, root adb over the cable and the command channel stay on the goggles: switch them off and on, which ends all three. Files the Try copied to /data/local/tmp/odji can stay there.</span></div>
+  <label class="checkbox lockable"><input type="checkbox" id="gg-n3analogack"><span data-i18n="goggles.n3_analog_ack">I understand this is a beta, not confirmed on N3 hardware, and how to roll it back.</span></label>
+  <div class="bar lockable">
+    <button class="go" type="button" id="gg-n3analog" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="goggles.n3_analog_start">Start analog on the N3 (beta)</span></button>
   </div>
   <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="goggles.stop_the_stream_to_change_these">Stop the stream to change these.</span></p>
   </fieldset>
@@ -130,7 +153,7 @@
   const $ = id => document.getElementById(id);
   const sec = $('scr-goggles') || document.querySelector('[data-screen="goggles"]');
   const IDLE = ['checking', 'nogoggles', 'ready', 'ended', 'error'];   // no session: the table and the boxes
-  const MINE = ['bridge', 'n3_report', 'n3_stream'];
+  const MINE = ['bridge', 'n3_report', 'n3_stream', 'n3_analog'];
   const N3 = 'zv300';
   const CONSENT = 'goggles2_needs_consent';      // = gui/texts.CONSENT_CODE
   const WAIT_S = 20;          // the start's own progress gives way to the status progress, at the latest after this
@@ -209,7 +232,9 @@
     const boxed = !(cur && cur.path === 'bridge' && cur.risk === false);
     $('gg-bridge').disabled = (boxed && !$('gg-risk').checked) || !idle;
     $('gg-n3').disabled = !$('gg-n3ack').checked || !idle;
-    $('gg-n3stream').disabled = !$('gg-n3streamack').checked || !idle;
+    // 181-n3 (B-063): no firmware pick, no start; the pick goes to the backend gate before anything is sent
+    $('gg-n3stream').disabled = !$('gg-n3streamack').checked || !$('gg-n3fw').value || !idle;
+    $('gg-n3analog').disabled = !$('gg-n3analogack').checked || !$('gg-n3fw').value || !idle;   // 181-n3-onebutton
   }
   function refresh(){ return api ? Promise.resolve(api.goggles.devices()).then(render, e => say('gg-listmsg', String(e), true)) : Promise.resolve(); }
   function choose(tr, name){
@@ -275,6 +300,8 @@
   $('gg-risk').addEventListener('change', buttons);
   $('gg-n3ack').addEventListener('change', buttons);
   $('gg-n3streamack').addEventListener('change', buttons);
+  $('gg-n3analogack').addEventListener('change', buttons);
+  $('gg-n3fw').addEventListener('change', () => { $('gg-n3fwhelpbar').hidden = true; say('gg-n3streammsg', ''); buttons(); });
   ggl.ready.then(a => {
     api = a;
     refresh();
@@ -283,8 +310,26 @@
       () => api.goggles.start_bridge($('gg-risk').checked === true), 'gg-msg'));
     $('gg-n3').addEventListener('click', e => begin(e.currentTarget, 'gg-n3prog', ggl.t('goggles.reading_the_n3'),
       () => api.goggles.n3_report($('gg-n3ack').checked === true), 'gg-n3msg'));
-    $('gg-n3stream').addEventListener('click', e => begin(e.currentTarget, 'gg-n3streamprog', ggl.t('goggles.starting_the_n3_picture'),
-      () => api.goggles.n3_stream($('gg-n3streamack').checked === true), 'gg-n3streammsg'));
+    // 181-n3 (B-063): only after a firmware pick; a refused pick (r.help) shows the gate text and the help button
+    $('gg-n3stream').addEventListener('click', e => {
+      const fw = $('gg-n3fw').value;
+      $('gg-n3fwhelpbar').hidden = true;
+      if (!fw) return;
+      begin(e.currentTarget, 'gg-n3streamprog', ggl.t('goggles.starting_the_n3_picture'),
+        () => Promise.resolve(api.goggles.n3_stream($('gg-n3streamack').checked === true, fw))
+          .then(r => { if (r && !r.ok && r.help) $('gg-n3fwhelpbar').hidden = false; return r; }), 'gg-n3streammsg');
+    });
+    // 181-n3-onebutton: the same firmware pick; 1000+ comes back with r.help (the downgrade text and the help button)
+    $('gg-n3analog').addEventListener('click', e => {
+      const fw = $('gg-n3fw').value;
+      $('gg-n3fwhelpbar').hidden = true;
+      if (!fw) return;
+      begin(e.currentTarget, 'gg-n3streamprog', ggl.t('goggles.starting_n3_analog'),
+        () => Promise.resolve(api.goggles.n3_analog($('gg-n3analogack').checked === true, fw))
+          .then(r => { if (r && !r.ok && r.help) $('gg-n3fwhelpbar').hidden = false; return r; }), 'gg-n3streammsg');
+    });
+    $('gg-n3fwhelp').addEventListener('click', e => ggl.act(e.currentTarget, () => api.goggles.n3_firmware_help())
+      .then(r => { if (r && !r.ok) say('gg-n3streammsg', (r.error && r.error.text) || ggl.t('goggles.nothing_was_started'), true); }, () => {}));
     $('gg-cancel').addEventListener('click', e => stop(e.currentTarget));
     $('gg-stop').addEventListener('click', e => stop(e.currentTarget));
     // the table follows plugging and unplugging while this screen is open and no session runs (PnP list only)

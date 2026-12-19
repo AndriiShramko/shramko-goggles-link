@@ -39,6 +39,10 @@ DIST = Path(resource_path('goggles-mods/dist'))
 # The default Goggles 3 / Goggles 2 install (DIST, above) never touches it, so DIST stays the v1.6.7
 # receiver byte for byte.
 DIST_N3 = Path(resource_path('goggles-mods/dist-n3'))
+# The OpenN3Display receiver (nitinbngowda/OpenN3Display, GPL-3.0-or-later): a standalone
+# n3_video0_rx the N3 PC-screen path (--experimental-n3-stream) pushes over the stock-RNDIS
+# root command channel. It writes nothing to /vendor and nothing starts it at boot. THIRD_PARTY.md.
+DIST_N3_VIDEO0 = Path(resource_path('goggles-mods/dist-n3-video0'))
 SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls run() in-process
 
 # Physical address of the kernel's selinux_state per firmware build; the enforcing byte is at +1.

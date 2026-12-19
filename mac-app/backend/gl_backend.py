@@ -52,6 +52,9 @@ def add_upstream_to_path(root):
             raise gl_session.Fatal('internal', 'upstream sources not found: %s' % folder)
         if str(folder) not in sys.path:
             sys.path.insert(0, str(folder))
+    # lane 181-mac-analog: the Analog FPV panel is the shared gui/analog.py (package `gui` at the upstream root)
+    if (root / 'gui').is_dir() and str(root) not in sys.path:
+        sys.path.append(str(root))
 
 
 def libusb_path(env=None, candidates=LIBUSB_CANDIDATES, exists=os.path.isfile):
@@ -173,6 +176,7 @@ def parse_cli(argv):
     run.add_argument('sender_args', nargs=argparse.REMAINDER, help='after --: options for the sender')
     sub.add_parser('uninstall', help='remove the receiver files from the goggles')
     sub.add_parser('detect', help='read-only: identify the goggles')
+    sub.add_parser('analog', help='the Analog FPV panel: one JSON request per line on stdin (gl_analog.py)')
     args = p.parse_args(argv)
     if args.command == 'run' and args.sender_args[:1] == ['--']:
         args.sender_args = args.sender_args[1:]
@@ -203,6 +207,12 @@ def dispatch(args, events):
         gl_session.run_detect(deps, events)
         return
     guard = take_guard(events)      # held until the process ends
+    if args.command == 'analog':
+        # one copy per Mac also between the panel and the PC screen: the PC screen never starts beside analog
+        import gl_analog
+        gl_analog.run(deps, events)
+        del guard
+        return
     adb = open_adb(deps)
     deps.deadman.install(adb, active=lambda: deps.deadman.session_active(deps.deploy.SESSION),
                          log=events.log)
@@ -224,7 +234,7 @@ def main(argv=None, events=None):
     # A process started by a parent that ignores SIGINT inherits "ignore", and Python then installs no
     # handler: the Stop button would do nothing. Set it explicitly.
     signal.signal(signal.SIGINT, signal.default_int_handler)
-    if args.watch_parent:
+    if args.watch_parent and args.command != 'analog':     # the panel reads stdin itself: its end is the app gone
         watch_parent(parent_pipe(), interrupt_self)
     code = EXIT_OK
     try:

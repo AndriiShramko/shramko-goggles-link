@@ -69,7 +69,8 @@ EVENTS = {
                    "(gui/analog.py AnalogApi.snapshot; the drawer renders it with ggl.on('analog', …))",
 }
 
-SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report', 'n3_stream')
+SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report', 'n3_stream',
+                 'n3_analog')
 STOP_REASONS = ('button', 'window', 'exception', 'signal', 'exit', 'ended')
 WEB360_TARGETS = ('deovr', 'youtube')          # or an http(s) address, as `--web360=<address>`
 REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/feedback.TRIGGERS
@@ -254,10 +255,27 @@ class GogglesApi:
         Session.run_session('n3_report', ['--experimental-n3-report'])."""
         raise NotImplementedError
 
-    def n3_stream(self, risk_ack):
-        """Experimental N3 picture. fail('risk_not_accepted') unless risk_ack is True; else
-        Session.run_session('n3_stream', ['--experimental-n3-stream']). The launcher refuses unless the one DJI
-        device on USB is an N3 by name; Stop brings the DJI screen back (n3_video's finally, n3_restore_stock)."""
+    def n3_stream(self, risk_ack, firmware=None):
+        """Experimental N3 picture. fail('risk_not_accepted') unless risk_ack is True; then the firmware gate
+        (bug B-063): fail('n3_firmware_missing') with no firmware, fail('n3_firmware_blocked') unless `firmware`
+        is one where a user got the picture (01.00.0900 / 01.00.0400); else Session.run_session('n3_stream',
+        ['--experimental-n3-stream', '--n3-firmware=' + firmware]). The launcher also refuses unless the one DJI
+        device on USB is an N3 by name; Stop brings the DJI screen back and removes the receiver (n3_video0.run).
+        A refusal of a picked firmware carries help=True: the window then offers n3_firmware_help()."""
+        raise NotImplementedError
+
+    def n3_analog(self, risk_ack, firmware=None):
+        """181-n3-onebutton: one start for the N3 analog Try. fail('risk_not_accepted') unless risk_ack is True;
+        fail('n3_firmware_missing') with no firmware; fail('n3_firmware_blocked', help=True, downgrade=bool) unless
+        it is 01.00.0900 (downgrade True on 1000+: the DJI Assistant 2 downgrade is the user's own step; nothing
+        starts); fail('n3_no_package') without the analog panel's checked N3 package; else
+        Session.run_session('n3_analog', ['--experimental-n3-analog', '--n3-firmware=01.00.0900',
+        '--analog-package=' + folder])."""
+        raise NotImplementedError
+
+    def n3_firmware_help(self):
+        """181-n3: open the N3 firmware page (docs/n3-firmware.md: how to check, update or roll back) in the
+        browser. ok(url) or fail('no_browser'). A fixed page; nothing goes to the goggles."""
         raise NotImplementedError
 
 
@@ -342,7 +360,8 @@ class CommunityApi:
         """u161-ux S2 item 9: the Build it with us panel. ok(links={contributing, good_first, roadmap, start_here,
         ideas: url} (fixed GitHub links, opened through open()), prompt=str (the repository, AGENTS.md, the program
         version and `problem` without e-mail, paths, links or serials), version=str, recv={recv_plan, recv_prompt,
-        recv_issue: url} (u167-recv-tab: the doors of the Goggles to PC / phone tab), building={vista_repo,
+        recv_issue: url} (u167-recv-tab: the doors of the Goggles -> PC tab, which receives the goggles' LiveView
+        picture on this PC: ReceiveApi), building={vista_repo,
         recv_issue, phone_page, n3_firmware: url} (1.6.8: the Being built now list of this panel; 1.6.9 adds
         phone_page, the page of the phone apps on our site). Opens and sends nothing."""
         raise NotImplementedError
@@ -445,18 +464,74 @@ class AnalogApi:
         raise NotImplementedError
 
 
+class ReceiveApi:
+    """Lane 181-recv (gui/recv/api.py): the "Goggles -> PC" tab. Receives the DJI Goggles 3 liveview (OTG Wired
+    Connection to Computer: a RNDIS adapter, H.264 over UDP from 192.168.60.2:9003); sends the goggles only
+    the stream request and its acknowledgements. Goggles in this program's service mode (adb) instead: the relay
+    /data/local/tmp/ggl_lvrelay (tools/goggles-recv/lvrelay, SHA-256 pinned) reads the same service on the goggles
+    and its output comes over `adb exec-out`; no network step. One receive at a time; refused while
+    Session.busy() (and Session.run_session refuses with 'receiving' while this receives).
+    Every action answers {'ok': bool, 'message': i18n key, 'detail': plain text or ''}; message keys only
+    shell.rx_msg_idle|busy_pc|no_adapter|several|needs_setup|setup_cancelled|setup_failed|waiting_picture|live|
+    picture_stopped|no_ffmpeg|saved|record_failed|error|tile_off, and for the Screen Cast source
+    tg_no_goggles|tg_not_installed|tg_busy|tg_no_frames|tg_ended. Second source 'screencast' (gui/recv/screencast.py):
+    tinkerglass' Screen Cast mod over tinkerglass' USB mode, the whole goggles screen; it launches the mod's bridge
+    over the control link and never switches the goggles' USB mode or installs anything."""
+
+    def state(self):
+        """{'phase': 'idle'|'preparing'|'waiting_link'|'waiting_picture'|'live'|'stopping'|'error', 'message': key,
+        'detail': str, 'preview_url': '/recv/live.mjpg?k=<token>' or '' (same origin, MJPEG multipart),
+        'recording': bool, 'record_file': str, 'folder': str, 'stats': {'width', 'height', 'fps', 'mbps',
+        'pictures', 'dropped', 'seconds'} (numbers or None), 'can_start': bool,
+        'net': 'no_adapter'|'several'|'needs_setup'|'ready'|'unknown', 'source': 'live'|'screencast' (of the last
+        start), 'sources': ['live'] or ['live', 'screencast'] (while goggles in tinkerglass' USB mode are found),
+        'step': 'service_mode' while Start's service-mode step runs (phase 'preparing': the button is an enabled Stop)
+        else '', 'fallback': why service mode was not used while the session on the goggles' USB network path runs
+        because of it, else ''}.
+        Never waits for the network read or the USB look."""
+        raise NotImplementedError
+
+    def start(self, opts):
+        """Start receiving; `opts` = {'record': bool, 'source': 'live' (default) | 'screencast'}. Refused (busy_pc)
+        while the PC -> goggles session runs. 'screencast' skips the network step."""
+        raise NotImplementedError
+
+    def stop(self):
+        """Stop receiving; a recording is remuxed to .mp4 on the way out (state shows stopping, then idle/saved)."""
+        raise NotImplementedError
+
+    def record(self, on):
+        """Start (True) or end (anything else) recording while receiving: raw .h264, remuxed by copy to .mp4."""
+        raise NotImplementedError
+
+    def setup_network(self):
+        """Give the goggles' adapter (USB VID_2CA3&PID_0020 only) 192.168.60.1/24 with one Windows elevation
+        prompt. ok | setup_cancelled | setup_failed (detail = why)."""
+        raise NotImplementedError
+
+    def choose_folder(self):
+        """The recordings folder (pywebview folder dialog); detail = the chosen folder. Kept in settings.json (window
+        block, `recv_folder`) and read back on the next start; a saved folder that no longer exists -> Videos."""
+        raise NotImplementedError
+
+    def open_folder(self):
+        """Open the recordings folder in Explorer (made when missing)."""
+        raise NotImplementedError
+
+
 class Desktop:
     """The `js_api` object. Built by lane A's host with the lanes' handlers and lane A's Session. `sim` and
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
     def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None,
-                 analog=None):
+                 analog=None, receive=None):
         self.home = home
         self.goggles = goggles
         self.report = report
         self.sim = sim if sim is not None else SimApi()
         self.community = community if community is not None else CommunityApi()
         self.update = update if update is not None else UpdateApi()
+        self.receive = receive if receive is not None else ReceiveApi()     # lane 181-recv: Goggles -> PC tab
         self._session = session
         self._version = version
         if analog is not None:
@@ -477,12 +552,18 @@ class Desktop:
     def closing(self):
         """S1: bound by the host to pywebview's window `closing` event. Returns True (let the window close) only
         after Session.clean_stop('window') returned."""
+        close_receive = getattr(self.receive, '_close', None)    # lane 181-recv: a recording is saved first
+        if close_receive is not None:
+            try:
+                close_receive()
+            except Exception:  # noqa: BLE001 - the S1 stop below runs in any case
+                pass
         self._session.clean_stop('window')
         return True
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'update': UpdateApi, 'analog': AnalogApi}
+              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi}
 
 
 def public_methods(cls):

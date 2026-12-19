@@ -28,7 +28,7 @@ STEP 0. Setup
 
 STEP 1. Choose the track for my model
 | Model | Start with |
-| Goggles 3 | Track A: DJI liveview over USB (OTG Wired Connection + LiveView sharing). On Windows start with tools/goggles-recv in this repo: read its README, then run it and measure |
+| Goggles 3 | Track A: DJI liveview over USB ("OTG Wired Connection to Computer" on, changed with the cable out, plus "Share Liveview to Mobile Device via Wi-Fi"; see RECEIVER-DESIGN section 2). On Windows start with tools/goggles-recv in this repo: read its README, then run it and measure |
 | Goggles N3 | Track A with the N3 MFi-role protocol described in PLAN.md; check whether the Goggles 3 settings exist on N3 |
 | Goggles 2, Integra | no public protocol: make a USB capture of DJI Fly talking to the goggles (below), analyse it, do not touch the goggles |
 Track B (the air unit's own stream, inside the goggles) is for Goggles 3 / N3 only, only after
@@ -42,8 +42,12 @@ STEP 2. Start READ-ONLY
   GPL-3.0-or-later (gogglecast): read only, copy nothing; no licence (dji_protocol): facts only.
 
 STEP 3. Measure, do not assume
-Record these numbers with the goggles OSD on and with Camera View Recording on
-(Settings > Camera > Advanced Camera Settings): resolution, fps, bitrate, GOP/IDR interval,
+Record these numbers with Camera View Recording on and off (Settings > Camera > Advanced
+Camera Settings > Camera View Recording; public projects knpuma/goggle-3-liveview,
+AeroCrafter/Goggles3-Toolkit and gogglecast report: on = the goggles' own screen with OSD
+and menus, no drone needed; off = the clean drone camera; not yet checked on our goggles.
+On firmware 01.00.16.00 the entry is not in Settings > Camera while no aircraft is linked,
+the list ends at "Air Unit Storage", seen 18.12): resolution, fps, bitrate, GOP/IDR interval,
 latency (photo of a stopwatch seen through the goggles next to the PC clock), CPU and GPU load,
 dropped frames over 10 minutes. Record by stream copy (no re-encode). Write real numbers only.
 If a number was not measured, write "not measured".
@@ -74,7 +78,7 @@ Keep your explanations short and in plain words. Start with STEP 0.
 
 ## Per-model starting points
 
-Goggles 3. Public ways exist: goggle-3-liveview (MIT) and gogglecast (GPL, read only). In the goggles, turn on "OTG Wired Connection" and LiveView sharing, connect USB-C, and look at what appears (a network adapter on the PC). This repository's own recorder for Windows is [tools/goggles-recv](../../tools/goggles-recv/README.md); nobody has run it on real goggles yet, so the first run is the help we need most. Expected, from public READMEs: H.264 1080p about 30 fps. Unknown: whether more is possible.
+Goggles 3. Public ways exist: goggle-3-liveview (MIT) and gogglecast (GPL, read only). In the goggles, with the cable out, open "OTG Wired Connection to Computer" (Settings → About; DJI greys it out while the cable is in) and turn it on, and turn on "Share Liveview to Mobile Device via Wi-Fi" (knpuma: in OTG mode it shares over the cable; DJI's note on the tile says the opposite, not settled yet), then connect USB-C, and look at what appears (a network adapter on the PC). This repository's own recorder for Windows is [tools/goggles-recv](../../tools/goggles-recv/README.md); nobody has run it on real goggles yet, so the first run is the help we need most. Expected, from public READMEs: H.264 1080p about 30 fps. Unknown: whether more is possible.
 
 N3. dji_protocol (no licence, facts only) reports that the N3 video works over the iOS-role USB protocol with two DUML start commands repeated every 5 s on port 22346. Unknown: whether the N3 also has the Goggles 3 OTG/LiveView setting. Check the menu first.
 

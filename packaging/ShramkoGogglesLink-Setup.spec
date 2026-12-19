@@ -45,6 +45,8 @@ hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_p
 # one-copy guard, notices and device profiles depend on PyInstaller's guess. tests/test_spec_hiddenimports.py
 # checks that every in-repo module the launcher can reach is listed here.
 hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggles2', 'n3_report', 'n3_adb', 'n3_check',  # orchestrator
+                  'n3_firmware', 'n3_video0',   # 181-n3: the N3 firmware gate and the OpenN3Display picture path
+                  'n3_onebutton',               # 181-n3-onebutton: temp-root -> analog Try, one start
                   'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win',  # eyepiece-pc (t2-a, t2-b)
                   'latency', 'health', 'flvdemux', 'reverse_relay',   # reverse_relay: the N3 one-command video path (n3_video)
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
@@ -92,6 +94,11 @@ ANALOG_STDLIB = ['argparse', 'collections', 'contextlib', 'ctypes', 'hashlib', '
                  're', 'shutil', 'struct', 'subprocess', 'sys', 'tempfile', 'threading', 'time', 'uuid', 'zipfile']
 hiddenimports += ANALOG_STDLIB
 # --- end lane 171-analog ---
+# --- lane 181-recv: the Goggles -> PC tab (gui/recv/, host.receive_api imports it inside a function) ---
+hiddenimports += ['gui.recv', 'gui.recv.api', 'gui.recv.h264', 'gui.recv.live_protocol', 'gui.recv.netsetup',
+                  'gui.recv.preview', 'gui.recv.record', 'gui.recv.session', 'gui.recv.source',
+                  'gui.recv.rndis', 'gui.recv.rndis_framing', 'gui.recv.rndis_session', 'gui.recv.usbnet',
+                  'gui.recv.screencast', 'gui.recv.share_switch', 'gui.recv.playback']
 hiddenimports += collect_submodules('usb')
 # train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
 # Without it the build goes on and --gui says the window is not in this build.
@@ -139,6 +146,28 @@ def _importable(name):
 hiddenimports += [n for n in _bridge_imports if _importable(n)]
 # --- goggles-bridge (end) ---
 
+# --- goggles-recv relay (begin) ---
+# lane 181-recv: the goggles-side LiveView relay of the Goggles -> PC tab in service mode. Built from our own
+# tools/goggles-recv/lvrelay/lvrelay.c by its build.sh (Android NDK r26d; dist/ is not committed, gate G6). The build
+# stops unless the file has RELAY_SHA256 of gui/recv/source.py, the pin the program checks before copying it.
+# Its own block (tests/test_recv_relay_spec.py runs it alone): the goggles-bridge block's tests need no relay build.
+import hashlib
+import os
+import re
+_LVRELAY = os.path.join(ROOT, 'tools', 'goggles-recv', 'lvrelay', 'dist', 'ggl_lvrelay')
+with open(os.path.join(ROOT, 'gui', 'recv', 'source.py'), encoding='utf-8') as _f:
+    _LVRELAY_PIN = re.search(r"^RELAY_SHA256 = '([0-9a-f]{64})'", _f.read(), re.M).group(1)
+try:
+    with open(_LVRELAY, 'rb') as _f:
+        _lvrelay_ok = hashlib.sha256(_f.read()).hexdigest() == _LVRELAY_PIN
+except OSError:
+    _lvrelay_ok = False
+if not _lvrelay_ok:
+    raise SystemExit('build stopped: tools/goggles-recv/lvrelay/dist/ggl_lvrelay is missing or not the pinned build '
+                     '(RELAY_SHA256 in gui/recv/source.py); run: bash tools/goggles-recv/lvrelay/build.sh')
+ANALOG_DATAS += [(_LVRELAY, 'goggles-recv')]
+# --- goggles-recv relay (end) ---
+
 a = Analysis(
     [os.path.join(ROOT, 'shramko_goggles_link.py')],
     pathex=[os.path.join(ROOT, 'orchestrator'), os.path.join(ROOT, 'eyepiece-pc'),
@@ -152,6 +181,8 @@ a = Analysis(
     datas=ANALOG_DATAS + [(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui'),        # train GUI: shell.html, manifest, screens
            (os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3'), 'goggles-mods/dist-n3'),  # N3-only 0002 bridge, --experimental-n3-stream
+           # N3 receiver n3_video0_rx (OpenN3Display, GPL) with its LICENSE, src/ and build.sh, --experimental-n3-stream
+           (os.path.join(ROOT, 'goggles-mods', 'dist-n3-video0'), 'goggles-mods/dist-n3-video0'),
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,
     hiddenimports=hiddenimports,
     hookspath=[],

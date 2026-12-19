@@ -26,7 +26,7 @@ FLAG = '--experimental-bridge'
 C7_PLAIN = ['start_log', 'stream_options', 'latprobe_options', 'sender_args', 'monitor_option', 'play360_option',
             'display_check_at_start', 'take_instance_guard', 'tune_before_goggles', 'show_start_notice',
             'feedback_start', 'update_check_at_start', 'environment_report']
-C7_SELFCHECK = C7_PLAIN[:8] + ['selfcheck']
+C7_SELFCHECK = C7_PLAIN[:7] + ['selfcheck']   # lead 18.12.2026: --selfcheck runs without the one-copy guard
 C7_RESTORE = C7_PLAIN[:8] + ['restore_usb']
 C7_SCAN = C7_PLAIN[:8] + ['show_start_notice', 'feedback_start', 'environment_report']   # no tuning, no updates
 
@@ -112,7 +112,7 @@ def test_flag_selfcheck_order(rec, monkeypatch):
     with pytest.raises(SystemExit):
         run_main(monkeypatch, ['--selfcheck', FLAG])
     assert rec['calls'] == ['start_log', 'stream_options', 'latprobe_options', 'display_check_at_start',
-                            'take_instance_guard', 'selfcheck']
+                            'selfcheck']                 # lead 18.12.2026: no one-copy guard for --selfcheck
 
 
 @pytest.mark.parametrize('extra', [['--play360=a.mp4'], ['--play360', 'a.mp4'], ['--web360'], ['--web360=youtube'],

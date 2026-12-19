@@ -150,6 +150,26 @@ _IPV6 = re.compile(r'(?<![\w:.])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}'
 _SERIAL = re.compile(r'(?<![\w-])(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{12,20}(?![\w-])')      # adb-style serials
 _ADB_LINE = re.compile(r'^(\s*)(\S{6,})(\t(?:device|offline|unauthorized|authorizing|connecting|no permissions|recovery|rescue'
                        r'|sideload|bootloader|host|unknown)\b)', re.M)
+# review 3ef20ed0 #5 (public-surface-security pt 8): serials the two patterns above miss. `adb devices -l` pads the
+# serial with spaces (%-22s), not a tab; a lower-case serial (0123456789abcdef) next to an adb state word; adb -s <serial>;
+# any serial after a serial-number key (ro.serialno=..., getprop's [ro.boot.serialno]: [...], serial number: ...).
+_ADB_STATES = (r'device|offline|unauthorized|authorizing|connecting|connected|disconnected|no permissions|recovery'
+               r'|rescue|sideload|bootloader|host|unknown')
+# review aba57bae #3: never a time of day: the tab's run-log lines begin with HH:MM:SS (gui/recv/runlog.py)
+_NOT_TIME = r'(?!\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?(?:\s|$))'
+_ADB_LINE_SPACES = re.compile(r'^(\s*)%s((?=\S*\d)\S{6,})( +(?:%s)\b)' % (_NOT_TIME, _ADB_STATES), re.M)
+_SERIAL_LOWER = re.compile(r'(?<![\w-])(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)[a-z0-9]{12,20}(?![\w-])'
+                           r'(?=[ \t]+(?:%s)\b)' % _ADB_STATES)
+# review aba57bae #4: also a Python argv list (['adb.exe', '-s', '<serial>', ...]): quote, comma, quote between the words
+_ARG_SEP = r'(?:[ \t]*,[ \t]*["\']?|[ \t]+)'
+_ADB_DASH_S = re.compile(r'(?i)(\badb(?:\.exe)?["\']?%s-s["\']?%s)((?=\S*\d)[A-Za-z0-9._:-]{6,})' % (_ARG_SEP, _ARG_SEP))
+# review aba57bae #4: a lower-case hex serial alone in free text (found 0123456789abcdef on usb). 13 to 20 characters:
+# a commit hash abbreviated to 12 or fewer, a full one (40) and a SHA-256 (64) are left as they are.
+_SERIAL_HEX = re.compile(r'(?<![\w:-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{13,20}(?![\w:-])')
+# ...unless a hash label stands right before it ("sha256 43813989730d8341e33", "commit 3ef20ed04d6d1a2b3"): evidence
+_HASH_LABEL = re.compile(r'(?i)\b(?:sha(?:1|224|256|384|512)?(?:sum)?|md5(?:sum)?|hash|digest|commit|head|rev(?:ision)?)'
+                         r'\b[ \t]*[:=]?[ \t]*$')
+_SERIAL_KEY = re.compile(r'(?i)(\bserial(?:no|_?number| number)?\]?[ \t]*[=:][ \t]*\[?)([A-Za-z0-9]{6,32})(?![A-Za-z0-9])')
 _EXE = re.compile(r'[A-Za-z0-9._ -]{1,64}\.exe')
 
 
@@ -252,6 +272,12 @@ def _ids(text: str, ctx: Ctx) -> str:
     text = _IPV4.sub(lambda m: m.group(0) if m.group(0).startswith(KEEP_IPS) else ctx.h(m.group(0)), text)
     text = _IPV6.sub(lambda m: m.group(0) if m.group(0) == '::1' else ctx.h(m.group(0).lower()), text)
     text = _ADB_LINE.sub(lambda m: m.group(1) + ctx.h(m.group(2)) + m.group(3), text)
+    text = _ADB_LINE_SPACES.sub(lambda m: m.group(1) + ctx.h(m.group(2)) + m.group(3), text)
+    text = _SERIAL_KEY.sub(lambda m: m.group(1) + ctx.h(m.group(2)), text)
+    text = _ADB_DASH_S.sub(lambda m: m.group(1) + ctx.h(m.group(2)), text)
+    text = _SERIAL_LOWER.sub(lambda m: ctx.h(m.group(0)), text)
+    text = _SERIAL_HEX.sub(lambda m: m.group(0) if _HASH_LABEL.search(m.string[max(0, m.start() - 24):m.start()])
+                           else ctx.h(m.group(0)), text)
     return _SERIAL.sub(lambda m: ctx.h(m.group(0)), text)
 
 

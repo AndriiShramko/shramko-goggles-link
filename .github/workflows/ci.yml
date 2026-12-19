@@ -48,7 +48,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 65
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && 95 || 65 }}
     defaults:
       run:
         shell: bash
@@ -112,11 +112,13 @@ jobs:
             echo "GATE_BASE=HEAD~1" >> "$GITHUB_ENV"
           fi
       - name: Gates G1-G4, G6, links (G2 Linux only, G3 Windows only)
-        timeout-minutes: 55
+        timeout-minutes: ${{ matrix.os == 'windows-2022' && 85 || 55 }}
         run: |
           skip=G5,G3
-          if [ "$RUNNER_OS" != "Linux" ]; then skip=G5,G2; fi
-          python -X utf8 scripts/gates.py --skip "$skip" --base "$GATE_BASE" --timeout 2700
+          limit=2700
+          # Windows G4, runs of 18.12.2026: passed in 2309 s (50282253368) and 2193 s (50289717215), stopped at 2700 s at 97-99 % in 50266130195, 50289506592, 50309832604 (~2780 s); 4200 s = ~2780 s + 50 %
+          if [ "$RUNNER_OS" != "Linux" ]; then skip=G5,G2; limit=4200; fi
+          python -X utf8 scripts/gates.py --skip "$skip" --base "$GATE_BASE" --timeout "$limit"
       - name: G5 ruff (non-blocking until a ruff config lands)
         continue-on-error: true
         run: python -X utf8 scripts/gates.py --only G5

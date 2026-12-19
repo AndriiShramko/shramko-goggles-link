@@ -40,6 +40,7 @@ sys.path.insert(0, str(REPO / 'eyepiece-pc'))
 import duml
 import goggles_usb  # noqa: E402
 import shramko_goggles_link as app  # noqa: E402
+import tinkerglass_guard  # noqa: E402
 import winpnp  # noqa: E402
 
 REAL_NODES = winpnp.usb_nodes
@@ -315,8 +316,8 @@ class Done(Exception):
 
 
 def start_notice():
-    """The launcher's main() twice (APPDATA in a temp folder, an old consent.json from 1.2.x there);
-    reach_service_mode is replaced by a recorder, so no packet can go anywhere. Each start prints
+    """The launcher's main() twice (APPDATA, LOCALAPPDATA and the home folder in a temp folder, an old consent.json
+    from 1.2.x there, so this PC's own Analog FPV panel state, logs and update check stay out); reach_service_mode is replaced by a recorder, so no packet can go anywhere. Each start prints
     the short notice first and goes straight on to service mode; input() raises if anything asks;
     the old consent.json is not read, changed or removed."""
     import builtins
@@ -329,7 +330,29 @@ def start_notice():
     old = Path(tmp) / 'ShramkoGogglesLink' / 'consent.json'
     old.parent.mkdir(parents=True)
     old.write_text('{"accepted": true, "text_sha256": "from-1.2.x"}', encoding='utf-8')
-    saved = (os.environ.get('APPDATA'), sys.argv, app.reach_service_mode, app.start_log,
+    # every per-user folder the start path reads: APPDATA (consent), LOCALAPPDATA (Analog FPV panel state, logs,
+    # update check) and the home folder they fall back to (Path.home, expanduser) when LOCALAPPDATA is not set
+    user_dirs = {'APPDATA': tmp, 'LOCALAPPDATA': str(Path(tmp, 'Local')), 'USERPROFILE': str(Path(tmp, 'home')),
+                 'HOME': str(Path(tmp, 'home'))}
+    for d in user_dirs.values():
+        Path(d).mkdir(exist_ok=True)
+    saved_env = {k: os.environ.get(k) for k in user_dirs}
+    # the one-copy guard is PC-wide (Windows: the mutex Global\ShramkoGogglesLink-1): the owner's own program window
+    # on this PC holds it, and main() then exits "already running" (rc 3). The scene's starts take a guard of their
+    # own name with the program's own guard code (as tests/conftest.py does); explicit names stay as they are.
+    import instance_guard
+    real_acquire = instance_guard.acquire
+    own_guard = '%s-simulation-%d' % (instance_guard.DEFAULT_NAME, os.getpid())
+
+    def acquire(name=instance_guard.DEFAULT_NAME, log=None, kernel32=None):
+        return real_acquire(own_guard if name == instance_guard.DEFAULT_NAME and kernel32 is None else name, log,
+                            kernel32)
+    # the start path refuses while DJI Assistant 2 runs on this PC (winpnp.dji_assistant_processes, the real process
+    # list): the scene's PC runs none, as in tests/conftest.py
+    import winpnp
+    real_dji = (winpnp.dji_assistant_processes, getattr(winpnp, 'dji_named_processes', None))
+    update_notice = app._update_notice()     # the update check's cache refresh would ask GitHub: recorded, not sent
+    saved = (sys.argv, getattr(update_notice, 'check_once', None), app.reach_service_mode, app.start_log,
              app.environment_report, deploy.Adb, deploy.find_adb, builtins.input, app.say,
              app.window_default, app.cli_console)
     calls, asked, shown = [], [], []
@@ -354,10 +377,16 @@ def start_notice():
         except app.Fatal as e:
             print(f'[window] {e}', flush=True)
             return 'refused'
+        except SystemExit as e:             # a refusal by exit code (3: another copy) fails this scene, not G3
+            return f'exit {e.code}'
         return 'returned'
 
-    os.environ['APPDATA'] = tmp
+    os.environ.update(user_dirs)
+    instance_guard.acquire = acquire
+    winpnp.dji_assistant_processes = winpnp.dji_named_processes = lambda: []
     sys.argv = ['shramko_goggles_link.py']
+    if update_notice is not None:
+        update_notice.check_once = lambda *a, **k: calls.append('update check')
     app.reach_service_mode, app.start_log, app.environment_report = reach, lambda: None, lambda: ''
     deploy.Adb, deploy.find_adb = (lambda path: object()), (lambda explicit=None: 'adb-simulated')
     builtins.input, app.say = ask, say
@@ -369,16 +398,25 @@ def start_notice():
         r1 = run()
         r2 = run()
     finally:
-        (appdata, sys.argv, app.reach_service_mode, app.start_log, app.environment_report, deploy.Adb,
+        (sys.argv, check_once, app.reach_service_mode, app.start_log, app.environment_report, deploy.Adb,
          deploy.find_adb, builtins.input, app.say, app.window_default, app.cli_console) = saved
-        if appdata is None:
-            os.environ.pop('APPDATA', None)
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        if update_notice is not None:
+            update_notice.check_once = check_once
+        instance_guard.acquire = real_acquire
+        winpnp.dji_assistant_processes = real_dji[0]
+        if real_dji[1] is None:
+            del winpnp.dji_named_processes
         else:
-            os.environ['APPDATA'] = appdata
+            winpnp.dji_named_processes = real_dji[1]
     text = app.start_notice_text()
     printed = sum(s == text for s in shown)
     kept = old.read_text(encoding='utf-8') == '{"accepted": true, "text_sha256": "from-1.2.x"}'
-    ok = (r1 == r2 == 'reached service mode' and len(calls) == 2 and not asked and printed == 2 and kept
+    ok = (r1 == r2 == 'reached service mode' and calls.count('service mode') == 2 and not asked and printed == 2 and kept
           and shown[0] == text)
     print(f'[simulation] start_notice: two starts -> {r1}, {r2}; notice printed {printed}x, questions '
           f'asked {len(asked)}, old consent.json untouched {kept} -> {"PASS" if ok else "FAIL"}', flush=True)
@@ -505,6 +543,11 @@ def run_scene(name):
     real_winusb = (winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink)
     real_assistant = winpnp.dji_assistant_processes
     winpnp.dji_assistant_processes = lambda: []        # the scenes do not depend on what runs on this PC
+    # nor on what is plugged into it: the tinkerglass guard (top of every reach_service_mode round) reads the real
+    # interfaces under tinkerglass' GUID (SetupAPI), so real goggles in tinkerglass' USB mode stopped every scene.
+    # The scene's PC publishes none; the guard's hardware-ID check still runs, on the scene's nodes (fake_nodes).
+    real_tg_paths = tinkerglass_guard._windows_paths
+    tinkerglass_guard._windows_paths = lambda guid=tinkerglass_guard.TG_GUID: []
     winpnp.interface_guids = lambda inst: ['{SIMULATED}']
     winpnp.interface_path = lambda guid, inst: inst
     goggles_usb.WinUsbLink = fake_winusb_link
@@ -542,6 +585,7 @@ def run_scene(name):
         time.sleep = real_sleep
         winpnp.usb_nodes = REAL_NODES
         winpnp.dji_assistant_processes = real_assistant
+        tinkerglass_guard._windows_paths = real_tg_paths
         goggles_usb.Goggles.open = REAL_OPEN
         winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink = real_winusb
         (usb.core.find, usb.util.get_string, goggles_usb._libusb0_backend, goggles_usb._system32,

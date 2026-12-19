@@ -13,8 +13,9 @@ and a GPU, so not on hosted CI runners. It opens no USB device.
 G7 (build) and G8 (live goggles) are the lead's and are not run here. Nothing here opens USB
 devices or calls adb against a device. Full output of each gate goes to logs/gates/<gate>.log.
 Exit code 0 only when every selected gate passed. A failed gate also prints its failed tests (pytest's
-FAILED/ERROR lines) and the last lines of its log; a gate longer than --timeout (default 900 s) is ended
-with its whole process tree and names the last test it started.
+FAILED/ERROR lines) and the last lines of its log; a gate longer than its time limit (--timeout, or by
+default 900 s and 5400 s for G4, see GATE_TIMEOUT) is ended with its whole process tree and names the last
+test it started.
 """
 from __future__ import annotations
 
@@ -28,6 +29,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
+
+# Time limit of one gate in seconds when --timeout is not given. G4 runs the whole suite in one process, one test at
+# a time (pytest-xdist is not a dependency of this project, and CI has only ever raised its limit): train 1.8.1
+# measured 3352 s on the lead's Windows PC (18.12.2026, 8115 passed in 0:55:52), the windows CI runner 1590-1792 s
+# (.github/workflows/ci.yml passes --timeout 2700). 5400 s is that PC's run with a 60 % margin; a hung test is still
+# named after 300 s (faulthandler_timeout). Every other gate ends in seconds: 900 s.
+DEFAULT_TIMEOUT = 900.0
+GATE_TIMEOUT = {'G4': 5400.0}
 
 
 def gate_commands(base: str) -> dict[str, list[str]]:
@@ -153,8 +162,9 @@ def main(argv=None) -> int:
     ap.add_argument('--skip', default='', help='comma list of gates to skip')
     ap.add_argument('--with-g9', action='store_true', help='also run G9 (latprobe, fake target; needs desktop + GPU)')
     ap.add_argument('--base', default='origin/main', help='base ref for G6 (default origin/main)')
-    ap.add_argument('--timeout', type=float, default=900.0,
-                    help='time limit of one gate in seconds (default 900); the gate fails with the last test named')
+    ap.add_argument('--timeout', type=float, default=None,
+                    help='time limit of every gate in seconds (default 900, G4 5400: GATE_TIMEOUT); the gate fails '
+                         'with the last test named')
     a = ap.parse_args(argv)
 
     cmds = gate_commands(a.base)
@@ -182,13 +192,14 @@ def main(argv=None) -> int:
             out = '\n'.join(report) + f'\n{len(report)} missing relative link(s)\n'
             log.write_text(out, encoding='utf-8')
         else:
-            rc, out, timed_out = run_gate(cmds[name], log, env, a.timeout)
+            limit = a.timeout if a.timeout is not None else GATE_TIMEOUT.get(name, DEFAULT_TIMEOUT)
+            rc, out, timed_out = run_gate(cmds[name], log, env, limit)
         verdict = 'PASS' if rc == 0 else 'FAIL'
         if rc:
             failed.append(name)
         print(f'{name:<5} {verdict} rc={rc} {time.time() - t0:4.1f}s  {last_line(out)}', flush=True)
         if rc:
-            print('\n'.join(failure_report(name, out, timed_out, a.timeout)), flush=True)
+            print('\n'.join(failure_report(name, out, timed_out, limit)), flush=True)
     ran = len([n for n in names if n not in skip])
     tail = (' (' + ', '.join(failed) + ')') if failed else ''
     print(f'gates: {ran} run, {len(failed)} failed{tail}')

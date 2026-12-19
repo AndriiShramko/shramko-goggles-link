@@ -50,6 +50,31 @@ def test_older_than_0600_does_not_start():
     assert fw.verdict('01.00.0500') == 'wall'
 
 
+def test_gate_allows_only_the_two_picture_firmwares():
+    # bug B-063, decision 1: the experimental path may touch USB only on the firmware where a user
+    # got the picture. gate_refusal does not exist on origin/train-181, so this file fails to import there.
+    assert fw.allowed_firmwares() == ['01.00.0400', '01.00.0900']
+    assert fw.is_allowed('01.00.0900') and fw.is_allowed('01.00.0400')
+    assert fw.is_allowed('01.00.04.00')                  # the alternate spelling resolves too
+    assert fw.gate_refusal('01.00.0900') is None
+    assert fw.gate_refusal('01.00.0400') is None
+
+
+def test_gate_refuses_the_crash_firmware_and_names_the_bug():
+    reason = fw.gate_refusal('01.00.1100')
+    assert reason and not fw.is_allowed('01.00.1100')
+    assert 'B-063' in reason and '01.00.1100' in reason
+    assert fw.GATE_DOC in reason                          # links the rollback guide
+    assert reason.isascii()                               # printed to any console
+
+
+def test_gate_refuses_unknown_firmware_and_an_empty_number():
+    assert fw.gate_refusal('01.00.1000') is not None      # not confirmed -> refused
+    assert fw.gate_refusal('') is not None                # no number -> refused, asks for it
+    assert '--n3-firmware' in fw.gate_refusal(None)
+    assert fw.GATE_DOC in fw.gate_refusal('')
+
+
 def test_summary_is_sorted_and_whole():
     rows = fw.summary()
     assert [r[0] for r in rows] == sorted(fw.FIRMWARE)

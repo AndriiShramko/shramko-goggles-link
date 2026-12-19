@@ -974,6 +974,9 @@ NVENC_OLD_CARD_LINE = ("This program's FFmpeg needs NVIDIA driver %s or newer fo
                        "picture. 50 frames per second leaves the game more of the processor (--fps=50).")
 # Train 1.7.0 I3: this PC's video cards with their driver versions, once per run (gpu_probe.graphics_line)
 VIDEO_CARDS_LINE = 'Video cards: %s'
+# #287: the --source phone session's honest label, logged when it starts (the issue: the window shows the source is
+# experimental until testers check it live). tests/test_phone_integration.py pins it; gui/stream.py may surface it.
+PHONE_EXPERIMENTAL_LINE = 'phone source: experimental, not tested on goggles.'
 
 
 def nvenc_driver_line(needs, analysis=None):
@@ -2726,7 +2729,7 @@ def phone_session(args, log):
     or the finished phone app; the wire format follows phone_source.py until the mobile repo's
     docs/design/phone-stream.md lands.
     """
-    log('phone source: experimental, not tested on goggles.')
+    log(PHONE_EXPERIMENTAL_LINE)
     if not args.phone_pairing:
         raise StreamError('--source phone needs --phone-pairing CODE (the code the phone app shows)')
     import phone_source

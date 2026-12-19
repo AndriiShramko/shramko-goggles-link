@@ -25,6 +25,10 @@ plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
 [ "$(plist CFBundleShortVersionString)" = "$VERSION" ] || die "version $(plist CFBundleShortVersionString)"
 echo "ok  $(plist CFBundleName) $VERSION; core: $(cat "$RES/upstream/CORE_COMMIT")"
 
+# The pinned goggles-side relay is required (build_app.sh only warns without it). Before the signature check, so the
+# reason names the relay; the macOS workflow's negative control relies on that.
+bash "$HERE/check_relay.sh" "$RES" || exit 1
+
 codesign --verify --deep --strict "$APP" || die "the signature of the app does not verify"
 COUNT=0
 MINIMUM="$(plist LSMinimumSystemVersion)"

@@ -198,6 +198,47 @@ REAL_BUS_TEXT = 'REAL-USB-BUS-READ: this test read the PC\'s real USB bus (winpn
 
 
 @pytest.fixture(autouse=True)
+def _no_real_adb_for_the_receive_tab(monkeypatch):
+    """The Goggles -> PC tab asks adb at each Start whether goggles in service mode are there (gui/recv/source.py
+    find_service_goggles). No test reaches the real adb: by default none are found; a test passes its own fake."""
+    try:
+        from gui.recv import source
+    except Exception:  # noqa: BLE001 - a test without gui/ imports
+        return
+    monkeypatch.setattr(source, 'find_service_goggles', lambda: None)
+    try:
+        from gui.recv import api
+    except Exception:  # noqa: BLE001
+        return
+
+    def _no_real_reach(bus, total_s, cancel=None, silent=None):
+        raise AssertionError('a test reached the real service-mode step (gui/recv/api.reach_service)')
+    # Start's service-mode step reads the PnP list (normal_goggles) and reaches the goggles: by default none are found
+    monkeypatch.setattr(api, 'normal_goggles', lambda: None)
+    monkeypatch.setattr(api, 'reach_service', _no_real_reach)
+
+
+@pytest.fixture(autouse=True)
+def _receive_run_log_stays_in_its_test():
+    """G8 59c28050 F2a: a Start of the Goggles -> PC tab opens the tab's own run log (gui/recv/runlog.py) in this test's
+    %LOCALAPPDATA% and points the launcher's LOG['path'] at it; neither outlives the test."""
+    try:
+        from gui.recv import runlog
+    except Exception:  # noqa: BLE001 - a test without gui/ imports
+        yield
+        return
+    launcher = sys.modules.get('shramko_goggles_link')
+    before = launcher.LOG.get('path') if launcher is not None and isinstance(getattr(launcher, 'LOG', None), dict) else None
+    runlog._CUR['path'] = None
+    yield
+    made, runlog._CUR['path'] = runlog._CUR['path'], None
+    launcher = sys.modules.get('shramko_goggles_link')
+    if made is not None and launcher is not None and isinstance(getattr(launcher, 'LOG', None), dict) \
+            and launcher.LOG.get('path') == made:
+        launcher.LOG['path'] = before
+
+
+@pytest.fixture(autouse=True)
 def _no_real_usb_bus_read():
     """Review 26 round 2 (R2-1): no test reads this PC's real USB bus. With a real DJI Goggles Integra plugged in,
     Home's Start check (gui/home.py _start_path -> goggles_on_usb -> winpnp.list_goggles -> usb_nodes) refused every
@@ -315,6 +356,31 @@ def _no_tinkerglass_goggles_by_default(monkeypatch):
     monkeypatch.setattr(tinkerglass_guard, 'present', lambda *a, **k: False)
     # its driver-independent Windows check reads winpnp.usb_nodes (the real bus): none by default either
     monkeypatch.setattr(tinkerglass_guard, '_hardware_ids', lambda: [], raising=False)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _one_copy_guard_of_this_test_run(monkeypatch):
+    """Train 1.8.1: the launcher's one-copy guard is PC-wide (Windows: the mutex Global\\ShramkoGogglesLink-1, POSIX:
+    the lock file in the temp folder). While the owner's own copy of the program runs on this PC (the window holds
+    the guard), every test that starts the launcher's main()/run() with the real take_instance_guard got "already
+    running" (SystemExit 3: test_deploy_guard's launcher restore tests, test_linux_adb_pin's main tests) while CI
+    passed. In tests the guard of the default name is this pytest process's own (ShramkoGogglesLink-pytest-<pid>),
+    so the program's own guard logic still runs, never against a live copy. Calls with an explicit name or a fake
+    kernel32 (tests/test_instance_guard.py) are unchanged."""
+    try:
+        import instance_guard  # noqa: F401 - the flat module the launcher imports
+    except Exception:  # noqa: BLE001 - a test run without orchestrator/ imports
+        yield
+        return
+    for name, mod in list(sys.modules.items()):
+        if name.split('.')[-1] != 'instance_guard' or not hasattr(mod, 'acquire'):
+            continue
+        default, own = mod.DEFAULT_NAME, '%s-pytest-%d' % (mod.DEFAULT_NAME, os.getpid())
+
+        def acquire(name=default, log=None, kernel32=None, _real=mod.acquire, _default=default, _own=own):
+            return _real(_own if name == _default and kernel32 is None else name, log, kernel32)
+        monkeypatch.setattr(mod, 'acquire', acquire)
     yield
 
 

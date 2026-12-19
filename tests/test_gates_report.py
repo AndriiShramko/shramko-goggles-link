@@ -58,6 +58,25 @@ def test_hung_gate_is_ended_and_names_the_hung_test(monkeypatch, tmp_path, capsy
     assert 'G4 hit its time limit of 3 s; last test started: tests/test_b.py::test_hangs' in out
 
 
+def test_each_gate_has_its_own_default_limit_and_timeout_sets_all(monkeypatch, tmp_path, capsys):
+    """Train 1.8.1: the whole suite (G4) takes ~56 min on the lead's PC, so G4's default limit is its own (measured
+    run plus margin), every other gate keeps 900 s, and an explicit --timeout (CI: 2700) is every gate's limit."""
+    seen = {}
+
+    def fake_run_gate(cmd, log, env, timeout):
+        seen[cmd[-1]] = timeout
+        return 0, 'ok\n', False
+
+    monkeypatch.setattr(gates, 'ROOT', tmp_path)
+    monkeypatch.setattr(gates, 'gate_commands', lambda base: {'G1': ['G1'], 'G4': ['G4']})
+    monkeypatch.setattr(gates, 'run_gate', fake_run_gate)
+    assert gates.main(['--only', 'G1,G4']) == 0
+    assert seen == {'G1': 900.0, 'G4': 5400.0}
+    assert gates.main(['--only', 'G1,G4', '--timeout', '2700']) == 0
+    assert seen == {'G1': 2700.0, 'G4': 2700.0}
+    capsys.readouterr()
+
+
 def test_hung_gate_leaves_no_child(monkeypatch, tmp_path, capsys):
     code = HANGING.replace("subprocess.Popen(", "open(sys.argv[1],'w').write(str(subprocess.Popen(").replace(
         "time.sleep(60)']);", "time.sleep(60)']).pid));")

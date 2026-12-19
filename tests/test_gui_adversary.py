@@ -85,6 +85,10 @@ def exposed(monkeypatch, tmp_path):
     monkeypatch.setattr(winpnp, 'dji_devices', lambda nodes=None: [dict(d) for d in DEVICES])
     program = host.build([], guard='held', core=FakeCore())
     program.desktop.goggles._pnp = lambda: [dict(d) for d in DEVICES]
+    # 181-recv review fixes: receive.start answers consent_needed to every fuzz value (none is {'consent': True}), so
+    # no receive session runs and receive.state() reads the Screen Cast presence in its thread (gui/recv/api.py
+    # _refresh_tg -> screencast.available -> tg_usb.choose -> winpnp.usb_nodes): no goggles of that kind here
+    program.desktop.receive._tg_present = lambda: False
     return program.desktop, sessions, exposed_functions(program.desktop)
 
 

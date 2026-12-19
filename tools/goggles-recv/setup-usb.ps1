@@ -3,7 +3,7 @@
 # Part of Shramko Goggles Link (AGPL-3.0-or-later).
 #
 # Run this once, as Administrator, with the goggles plugged in and set to *OTG Wired
-# Connection* + *LiveView sharing*. It adds 192.168.60.1/24 to the goggles' adapter
+# Connection to Computer* + "Share Liveview to Mobile Device via Wi-Fi". It adds 192.168.60.1/24 to the goggles' adapter
 # and nothing else: it never touches Wi-Fi, Ethernet, or any adapter selected by name,
 # and it changes no gateway, DNS, firewall, driver or adapter reset. The previous
 # configuration of that one adapter is saved so `-Restore` can put it back. `-Restore`
@@ -27,7 +27,7 @@ try {
         $_.PNPDeviceID -match '^USB\\VID_2CA3&PID_0020(?:&|\\)'
     })
     if ($devices.Count -eq 0) {
-        throw 'No DJI goggles network adapter was found (VID 2CA3, PID 0020). Plug the goggles in and turn on OTG Wired Connection + LiveView sharing.'
+        throw 'No DJI goggles network adapter was found (VID 2CA3, PID 0020). Plug the goggles in. On the goggles, "OTG Wired Connection to Computer" must be on (Settings > About; change it with the cable out) and "Share Liveview to Mobile Device via Wi-Fi" on (in OTG mode it shares over the cable).'
     }
     if ($devices.Count -gt 1) {
         throw "$($devices.Count) DJI network adapters were found and they all look the same. Unplug every DJI device except the Goggles 3 and run this again. Nothing has been changed."

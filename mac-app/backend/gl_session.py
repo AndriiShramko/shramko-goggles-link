@@ -119,6 +119,10 @@ def wait_for_goggles(deps, events, busy):
             busy()
 
 
+def _no_silent(seconds):
+    """service_mode.reach's on_silent for a caller without a goggles-off line (only the receive tab has one)."""
+
+
 def reach_service_mode(deps, adb, events):
     """Goggles on USB -> temporary service mode (ADB), the Mac launcher's own way: the tinkerglass guard
     first, silent goggles are asked again, a program that holds them is waited for, another model is
@@ -133,7 +137,8 @@ def reach_service_mode(deps, adb, events):
     try:
         return service_mode.reach(adb, lambda: wait_for_goggles(deps, events, busy), events.log,
                                   on_state=events.state, on_device=found, sleep=deps.sleep, clock=deps.clock,
-                                  usb=deps.goggles_usb, guard=deps.tinkerglass_guard)
+                                  usb=deps.goggles_usb, guard=deps.tinkerglass_guard,
+                                  on_silent=getattr(events, 'silent', None) or _no_silent)
     except service_mode.Refused as e:
         raise Fatal(e.code, str(e)) from None
     except deps.device_profiles.TwoGoggles as e:       # adb sees two Goggles 3

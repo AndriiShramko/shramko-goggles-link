@@ -43,6 +43,8 @@ a = Analysis(
               (os.path.join(DEPS, 'libusb-1.0.dylib'), '.')],
     datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3'), 'goggles-mods/dist-n3'),  # N3-only 0002 bridge, --experimental-n3-stream
+           # N3 receiver n3_video0_rx (OpenN3Display, GPL) with its LICENSE, src/ and build.sh, --experimental-n3-stream
+           (os.path.join(ROOT, 'goggles-mods', 'dist-n3-video0'), 'goggles-mods/dist-n3-video0'),
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses'),
            (os.path.join(ROOT, 'gui', 'ui', 'community', 'snapshot.json'), 'gui/ui/community'),
            (os.path.join(INFO_DIR, 'build_info.txt'), '.')],

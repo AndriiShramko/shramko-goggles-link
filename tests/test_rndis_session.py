@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-import rndis
-import rndis_session
-from rndis_session import (
+from gui.recv import rndis
+from gui.recv import rndis_session
+from gui.recv.rndis_session import (
     FailureReason,
     InvalidTransition,
     NegotiatedCapabilities,
@@ -1206,7 +1206,8 @@ def test_module_imports_only_the_codec_and_standard_library():
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             imported.add(node.module)
-    assert imported == {'struct', 'enum', 'typing', 'rndis'}
+    assert imported == {'struct', 'enum', 'typing', 'gui.recv'}     # gui.recv: the codec rndis only
+    assert [a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == 'gui.recv' for a in n.names] == ['rndis']
 
 
 def test_bounded_random_messages_cannot_raise_an_unexpected_exception():

@@ -1,4 +1,4 @@
-// u167-recv-tab: a fake window.pywebview.api for the real shell.html in headless Edge (tests/test_gui_u167_recv_tab.py).
+// u167-recv-tab (181-recv: + receive.state): a fake window.pywebview.api for the real shell.html in headless Edge (tests/test_gui_u167_recv_tab.py).
 // window.RECV (set by the test) = the recv links of the real community.build_with_us. EVERY api call is recorded in
 // `calls` (name only); community.open also records its url. window.BREAK = 'goggles' makes the harness call a device API
 // when the tab opens (negative control: the test must then fail). The harness writes JSON into <pre id="recv-out">.
@@ -12,6 +12,10 @@
            set_settings: () => ok({}), start: () => ok({}), stop: () => ok({})},
     goggles: {devices: () => ok({devices: [], selected: null}), select: () => ok(), pose: () => Promise.resolve({ok: false})},
     update: {state: () => ok({newer: false})},
+    // 181-recv: the tab polls receive.state() while it shows (read-only status; the u167 checks allow only this call)
+    receive: {state: () => ok({phase: 'idle', message: 'shell.rx_msg_idle', detail: '', preview_url: '', recording: false,
+                               record_file: '', folder: '', can_start: true, net: 'unknown',
+                               stats: {width: null, height: null, fps: null, mbps: null, pictures: null, dropped: null, seconds: null}})},
     report: {build: () => ok({ticked: [], groups: {}, preview: '', sha256: 'x', summary: []})},
     sim: {links: () => ok({links: {}}), state: () => ok({})},
     community: {feed: () => ok({source: 'snapshot', generated: '', author: {name: 'x', login: 'x', url: '', about: ''},
