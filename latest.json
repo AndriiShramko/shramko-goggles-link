@@ -1,6 +1,6 @@
-{"schema": 1, "serial": 20, "latest": "1.8.0", "date": "2026-12-18", "safety": false,
- "fixed": ["Analog FPV: Keep comes first, with its button in view",
-           "No endless reconnects: growing pauses between tries, then a stop with Try again",
-           "Report a problem asks for your e-mail, so we can write back when it is fixed",
-           "A Support the project button in the header and on the Community tab"],
+{"schema": 1, "serial": 21, "latest": "1.8.1", "date": "2026-12-19", "safety": false,
+ "fixed": ["Goggles → PC (beta, Goggles 3): the goggles' screen on the PC, recording, Album playback",
+           "Silent goggles on the cable are named as switched off, with how to switch them on",
+           "22 missing window texts in six languages are there now",
+           "Check the PC runs while the program window is open"],
  "rollout_percent": 100}
