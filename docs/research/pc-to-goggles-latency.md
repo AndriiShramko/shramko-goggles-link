@@ -47,8 +47,11 @@ Two boundary cautions the method cannot see:
 
 1. **Equipment:** a phone or action camera with 240 fps slow-motion (120 fps acceptable), a
    tripod or fixed rest, your normal PC + goggles + the released program, a data cable. Nothing
-   to buy. Upstream precedent for exactly this rig: the maintainer's GoPro HERO13 stand at
-   240 fps ([t2-c plan, stage 4](../wip/train-plan/t2-c-latprobe.md)).
+   to buy. Upstream has filmed the screen and the eyepiece together with a GoPro: the 1.6.4
+   delay measurement at 100 pictures per second ([1.6.4 notes](../releases/1.6.4.md)) and a
+   HERO13 checkerboard camera check ([train-2 G8](https://github.com/AndriiShramko/shramko-goggles-link/blob/52c0b48274dfc5f0010b4bfc2347fa225ebf4137/docs/wip/train-2-g8.md#L176)).
+   A 240 fps counter-strip camera stand with 4.2 ms resolution is planned
+   ([t2-c plan, stage 4](../wip/train-plan/t2-c-latprobe.md); not run at the baseline).
 2. Start the program normally and let the picture stabilise in the goggles. Goggles on a stand,
    not worn (the repo's own live checks film a goggles on a desk).
 3. **Stimulus** on the streamed monitor: a large high-contrast change — a full-screen black↔white
@@ -66,8 +69,15 @@ Two boundary cautions the method cannot see:
    the file metadata**: slow-motion playback rate is not capture rate (a 240 fps clip read as its
    30 fps playback inflates every result ×8; Android tags and the iPhone ramp are the usual
    traps — [tembrica](https://tembrica.com/en/camera-lag-test), [toolkitgen
-   guide](https://toolkitgen.com/guide/slowmo-video-input-lag-testing-guide)). If fps cannot be
-   verified, report no numbers at all.
+   guide](https://toolkitgen.com/guide/slowmo-video-input-lag-testing-guide)). Metadata that
+   describes playback does not establish how often the camera actually took frames, and a
+   variable-rate clip (such as the iPhone ramp) has no single rate. So also check the acquisition
+   cadence over the segment you analyse: count camera frames across a long interval of a reference
+   whose timing you know independently of the camera (for example many periods of a stimulus with
+   a known period), and do it per segment for variable-rate footage. An on-screen millisecond
+   timer is not a calibrated reference by itself: it is only as accurate as its source and
+   changes only once per monitor refresh. If the capture rate cannot be verified, report no
+   numbers at all.
 6. **Step frame-by-frame.** For each transition record `k_monitor` = the first camera frame where
    the monitor region has fully changed, and `k_eyepiece` = the first frame where the eyepiece
    region has fully changed — **the same rule for both regions**.
@@ -84,9 +94,10 @@ rule, a transition happening at time t is registered at the next frame boundary 
 `ceil(t/T)·T`. For an **ideal sharp transition sampled at exactly the stated fps**, the reading of
 each transition is quantised to the frame grid, and the measured difference differs from the true
 optical difference by **less than one camera frame** in absolute value. This is a bound on the
-*sampling quantisation only* — see the next section for why total uncertainty is larger. It
-matches upstream's rule "delay = counter difference / camera frame time, 4.2 ms resolution"
-([t2-c plan](../wip/train-plan/t2-c-latprobe.md)).
+*sampling quantisation only* — see the next section for why total uncertainty is larger. The
+first-fully-changed rule is this note's own rule. Upstream's planned stand states its
+computation as "delay = counter difference / camera frame time, 4.2 ms resolution"
+([t2-c plan](../wip/train-plan/t2-c-latprobe.md)); that stand had not been run at the baseline.
 
 Resolution = `1000/fps`:
 
@@ -108,9 +119,11 @@ at 100 fps → 10 ms resolution, [STATUS.md](../STATUS.md) "What 1.6.4 changes".
 - **Accuracy** — closeness of L to the true monitor→eyepiece delay. Limited by *systematic*
   offsets that no sample count removes: rolling-shutter geometry vs screen scan-out order;
   exposure integration smearing the transition edge; a wrong or unverifiable fps; different
-  legibility thresholds between the two regions; the capture-before-display ordering of §boundary.
-  Mitigations: same image height, fixed geometry, short exposure + bright light, metadata fps
-  check, identical reading rule.
+  legibility thresholds between the two regions. Mitigations: same image height, fixed geometry,
+  short exposure + bright light, a verified capture rate, identical reading rule. The
+  capture-before-display ordering of §boundary is **not** an error of the measurement: it is part
+  of what L is (the monitor→eyepiece path difference), so the monitor and its settings go in the
+  conditions table, not in the uncertainty.
 - **Repeatability** — scatter between repeated transitions. Includes the quantisation scatter
   and real variation in the program's own pipeline (buffers, encoder pacing).
 
@@ -118,8 +131,8 @@ The **±1-frame bound applies to ideal sampling quantisation only. It is not the
 uncertainty.** With randomised stimulus phase the quantisation error is zero-mean random, so
 statistics over n transitions shrink its *scatter* (roughly ~1/√n for the mean), but the
 single-shot quantisation bound stays, and no averaging removes the systematic offsets above.
-A claim you may find around the web — that averaging ~10 phone trials "narrows the standard error
-to ±1.3 ms, matching laboratory photodiode accuracy" — conflates random scatter with quantisation
+A claim you may find around the web — that averaging ~10 phone trials "mathematically narrows the
+standard error of the mean down to ±1.3 ms, matching laboratory photodiode accuracy" — conflates random scatter with quantisation
 and systematic error; averaging does not approach photodiode accuracy.
 
 For total uncertainty, report: the resolution (T), the spread you observed, n, and the systematic
@@ -130,7 +143,7 @@ offsets you could not rule out — not a single "±1 frame = total error".
 Recommendations are **practical guidance for home rigs, not statistical guarantees**: what they
 buy you depends on the distribution of your own data.
 
-- **Frame rate:** 240 fps where available (T = 4.2 ms — matches the maintainer's stand);
+- **Frame rate:** 240 fps where available (T = 4.2 ms — the resolution upstream's planned stand states);
   120 fps acceptable (T = 8.3 ms) with the consequence stated next to every number; 100 fps is
   what upstream's published camera runs used (T = 10 ms); 60 fps (T = 16.7 ms) only for coarse
   comparisons, clearly labelled.
@@ -145,8 +158,8 @@ buy you depends on the distribution of your own data.
   least stable of the three at small n.
 - **≥100 before quoting p95:** at n = 10 the "p95" is effectively the maximum; at n = 30 it is
   the 2nd–3rd largest value — one outlier moves it; at n ≈ 100 it sits several ranks below the
-  maximum and stops tracking single failures. Upstream run discipline as precedent: 3×30 s runs
-  per preset, and camera runs judged run-by-run ("2 of 3 runs accepted",
+  maximum and stops tracking single failures. Upstream run discipline: 3×30 s runs per preset
+  in the t2-c plan (planned), and camera runs judged run-by-run ("2 of 3 runs accepted",
   [g8.md](../wip/train-gui/g8.md)).
 - Always report **median (p50), spread, min/max and n**; never report only the best
   transition or the best run; every number accompanied by its resolution.
@@ -162,7 +175,7 @@ it as a number and as multiples of T so readers can see what quantisation contri
 | Region never fully readable | invalid — exclude with reason |
 | Counter discontinuity / skipped stimulus value | invalid for that transition — the reading is mismatched (camera or stimulus dropped a value); record it |
 | Dropped/duplicated camera frames (metadata/timebase discontinuity) | invalidate the affected transitions |
-| fps not verifiable from metadata | no numbers reported at all |
+| capture rate not verified (§Method 1 step 5) | no numbers reported at all |
 | A merely large value, well-formed | **keep** — it is data; the spread and distribution show it |
 
 Report `n_valid`, `n_excluded`, and every exclusion's reason. Exclusion always requires a recorded
@@ -198,9 +211,9 @@ click-injection usage (LDAT-style) measures input→screen instead — a differe
 | Tool | Boundary it measures | Usable for screen→goggles? | Source |
 |---|---|---|---|
 | Phone slow-mo frame counting (this doc) | monitor light → eyepiece light | yes — primary method | [geargeeks](https://geargeeksgaming.com/latency/measuring-latency), [screentest.dev](https://screentest.dev/input-lag-test) |
-| Upstream [`tools/latprobe`](../../tools/latprobe/latprobe.py) (segments A/B/C + clock fit) | capture→send, send→receive, receive→display push; **not panel light** | complementary — the camera stand stage adds the panel | [t2-c plan](../wip/train-plan/t2-c-latprobe.md) |
-| Upstream camera stand (maintainer rig, in the t2-c plan) | monitor → eyepiece, GoPro HERO13 at 240 fps | yes — the precedent for Method 1 | [t2-c plan](../wip/train-plan/t2-c-latprobe.md) |
-| [SLATE](https://github.com/googleinterns/screen-latency-testing) (googleinterns, Apache-2.0, 2020) | OS keypress → screen (Android Camera2 slow-mo) | not directly — different boundary; an adaptation would need a screen-side stimulus and the eyepiece in frame | repo README ("measures … from the point the operating system gets to know a key-press …") |
+| Upstream [`tools/latprobe`](../../tools/latprobe/latprobe.py) (segments A/B/C + clock fit) | capture→send, send→receive, receive→display push; **not panel light** | complementary — the planned camera stand stage would add the panel | [t2-c plan](../wip/train-plan/t2-c-latprobe.md) |
+| Upstream camera stand (planned in the t2-c plan, stage 4; not run at the baseline) | monitor → eyepiece, GoPro HERO13 at 240 fps | yes, once built — the same boundary as Method 1 | [t2-c plan](../wip/train-plan/t2-c-latprobe.md) |
+| [SLATE](https://github.com/googleinterns/screen-latency-testing) (googleinterns, Apache-2.0, 2020) | OS keypress → screen (Android Camera2 slow-mo) | not directly — different boundary; an adaptation would need a screen-side stimulus and the eyepiece in frame | repo README ("… from the point operating system gets to know a key-press …") |
 | Browser click timers / in-game overlays | input → present (+ one modelled scan-out), never panel light | no — excludes the display itself | [onlinehardwaretest](https://onlinehardwaretest.com/input-lag-test), [galaxyoftools](https://galaxyoftools.com/input-lag-test) |
 | OpenLDAT / LDAT / Leo Bodnar class | configurable; input→screen, or screen-light with two-sensor placement | yes with the two-sensor placement of §Method 2 | [DOI 10.1002/jsid.1104](https://doi.org/10.1002/jsid.1104) |
 
@@ -219,8 +232,8 @@ No tool is required to run Method 1; a phone camera is the whole rig.
   separately, and why "best run" is not a result.
 - **Goggles panel latch/scan-out/OLED response** are inside L but not separately visible to the
   camera. Upstream's planning figure "at most ~30 ms" for the panel part is an **estimate, not a
-  measurement** ([t2-c plan](../wip/train-plan/t2-c-latprobe.md); EV-H label as used in the plan's
-  own discipline).
+  measurement** ([t2-c plan](../wip/train-plan/t2-c-latprobe.md); labelled EV-H, an estimate,
+  in this note).
 - A single number without spread hides all of the above; two identical medians with different
   spreads are different systems.
 
@@ -279,15 +292,20 @@ retained values only. Ideal sampling quantisation is bounded by ±1 frame (±4.2
 quote it (see §sample guidance).
 
 Anomaly walkthrough (negative Δ): transition #11 reads `k_monitor = 300`, `k_eyepiece = 297`,
-Δ = −3 frames → L = −12.5 ms. Per the rules: **keep it in the raw table** and investigate. Here
-the eyepiece region sat ~800 px above the monitor region in the frame and the camera scans
-top-down — the geometry rule was violated, so the exclusion has a recorded reason and the
-transition is marked invalid-by-procedure. Had geometry been correct, −12.5 ms would **stay in
-the raw evidence and be reported as a path-order observation** (the program beat the monitor's
-light output), not silently dropped for its sign.
+Δ = −3 frames → L = −12.5 ms. Per the rules: **keep it in the raw table** and investigate. The
+sign alone proves nothing: a negative L can be real (§boundary). Nor can a height offset between
+the regions explain it on its own: a rolling shutter reads every row of a frame within one frame
+period, so a same-height violation moves a reading by less than one frame, while this value sits
+14 frames from the run's typical +11. In this invented run the re-check finds a procedural cause:
+stepping through the clip shows the picture shifting between frames 295 and 302 (the camera was
+knocked), so neither region was read at a fixed position. The fixed-geometry rule was violated;
+the exclusion has that recorded reason, and the transition is marked invalid-by-procedure. Had
+the re-check found the procedure sound, −12.5 ms would **stay in the raw evidence and be reported
+as a path-order observation** (the program beat the monitor's light output), not silently dropped
+for its sign.
 
 Exclusion walkthrough: transition #12 is motion-blurred and the digit never becomes legible →
-invalid, recorded reason "unreadable". Together with #11 (excluded by the geometry cause above),
+invalid, recorded reason "unreadable". Together with #11 (excluded for the camera movement above),
 the run has **n_valid = 10 and n_excluded = 2 of the 12 recorded**; the median/min/max/spread above
 are recomputed from the ten retained values only. Report both exclusions with their reasons.
 
@@ -304,7 +322,9 @@ Summary: median, min, max, spread (= max − min), n_valid, n_excluded + reasons
 Resolution: 1000/fps = __ ms; capture fps verified from: __
 Uncertainty statement: quantisation bound ±1 frame per transition (ideal sampling),
   systematic offsets that remain for this rig: [rolling-shutter residual, exposure,
-  fps calibration, legibility threshold, monitor-lag/path-order effect on L]
+  fps calibration, legibility threshold]
+  (the monitor's own lag is part of L's definition, not an uncertainty: record the monitor in
+  the conditions table)
 ```
 
 ## What has already been measured upstream (attributed)
@@ -363,8 +383,8 @@ A short list of what this note has **not** established (the issue asks for hones
 
 Retrieved 2026-12-19. Method precedent, practice pages, and upstream's own measured records.
 
-1. Upstream at `52c0b482`: [t2-c latprobe plan](../wip/train-plan/t2-c-latprobe.md) (camera-stand
-   precedent, 4.2 ms resolution, negative-control idea, the ≤~30 ms panel **estimate**),
+1. Upstream at `52c0b482`: [t2-c latprobe plan](../wip/train-plan/t2-c-latprobe.md) (planned camera
+   stand, stage 4, not run at the baseline; 4.2 ms resolution; negative-control idea, the ≤~30 ms panel **estimate**),
    [tools/latprobe](../../tools/latprobe/latprobe.py) (14-cell marker strip, DwmFlush ±1
    composition), [STATUS.md](../STATUS.md) + [releases/1.6.4.md](../releases/1.6.4.md) (100 fps
    camera runs), [wip/train-gui/g8.md](../wip/train-gui/g8.md) (Integra numbers),
