@@ -3795,7 +3795,11 @@ def n3_stream_mode(argv):
         # left running on the goggles afterwards. n3_adb.stop_and_revert kills the nc listener and, as a
         # belt-and-braces, restores the screen and removes our folder again.
         session['streaming'] = False
-        n3_adb.stop_and_revert(log=say)
+        try:
+            n3_adb.stop_and_revert(log=say)
+        except OSError as exc:
+            say('[n3] could not close the command channel on stop (%s); '
+                'switch the goggles off and on to be sure.' % type(exc).__name__)
 
 
 def n3_analog_arg(argv, flag=None):

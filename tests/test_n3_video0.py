@@ -245,3 +245,33 @@ def test_a_restore_failure_is_a_plain_line_not_a_traceback(monkeypatch):
     assert code == 1
     assert any("off and on" in m for m in messages)           # a plain recovery hint instead
     assert not any("Traceback" in m for m in messages)
+
+
+def test_n3_stream_mode_does_not_hide_the_original_error_when_cleanup_fails(monkeypatch):
+    import deadman
+    import n3_adb
+    import shramko_goggles_link as launcher
+
+    messages = []
+    monkeypatch.setattr(launcher, 'say', messages.append)
+    monkeypatch.setattr(deadman, 'install', lambda *_a, **_kw: None)
+    monkeypatch.setattr(n3_adb, 'run', lambda **_kw: 0)
+    monkeypatch.setattr(launcher, 'n3_analog_kept', lambda _shot: [])
+
+    def original_error(**_kw):
+        raise RuntimeError('the original failure')
+
+    def cleanup_error(**_kw):
+        raise OSError(10054, 'connection reset')
+
+    monkeypatch.setattr(n3_video0, 'run', original_error)
+    monkeypatch.setattr(n3_adb, 'stop_and_revert', cleanup_error)
+
+    seen = {}
+    try:
+        launcher.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900'])
+    except RuntimeError as exc:
+        seen['error'] = str(exc)
+
+    assert seen['error'] == 'the original failure'
+    assert any('could not close the command channel' in m for m in messages)
