@@ -65,6 +65,15 @@ def test_the_stall_hint_is_one_notice():
     assert [(p['id'], p['n']) for p in notes] == [('encoder_stall', 0)]
 
 
+def test_the_phone_experimental_label_is_one_notice_and_matches_the_sender():
+    # #287: the phone source's honest label becomes ONE 'notice' per session, and the GUI constant must stay the
+    # sender's exact line (eyepiece_pc.PHONE_EXPERIMENTAL_LINE) so the window and the run log say the same thing
+    assert stream.PHONE_EXPERIMENTAL_LINE == 'phone source: experimental, not tested on goggles.'
+    notes = run(stream.PHONE_EXPERIMENTAL_LINE, stream.PHONE_EXPERIMENTAL_LINE)[0]
+    assert notes == [{'kind': 'receiver', 'id': 'phone_experimental', 'n': 0, 'gpu': None,
+                      'text': stream.PHONE_EXPERIMENTAL_LINE}]
+
+
 @pytest.mark.parametrize('inst', ['', ' (installed: 456.71)'])
 def test_the_old_card_line_is_one_notice(inst):
     line = ep.NVENC_OLD_CARD_LINE % ('610', 'GeForce GTX 1060', inst)
@@ -93,7 +102,8 @@ def test_home_and_the_contract_know_each_notice():
     for nid, key, el, names in (('nvenc_old_card', 'home.nvenc_old_card', 'home-pic-oldcard', ('{need}', '{card}')),
                                 ('game_load', 'home.game_load', 'home-pic-gameload', ('{n}', '{fps}')),
                                 ('processor', 'home.processor', 'home-pic-cpu', ('{n}',)),
-                                ('encoder_stall', 'home.encoder_stall', 'home-pic-stall', ())):
+                                ('encoder_stall', 'home.encoder_stall', 'home-pic-stall', ()),
+                                ('phone_experimental', 'home.phone_experimental', 'home-pic-phone', ())):
         assert "%s: ['%s', '%s']" % (nid, el, key) in home and 'id="%s"' % el in home
         assert "'%s'" % nid in jsapi.EVENTS['notice'] and key in jsapi.EVENTS['notice']
         assert all(n in langs['en.json'][key] for n in names), key
