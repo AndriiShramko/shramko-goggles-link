@@ -56,12 +56,20 @@ launcher, goggles, adb or USB in this run.
   known problems in docs/releases/1.8.3.md and docs/STATUS.md (power-cycle half of the permissive memory, Integra
   3+3 pending), "pending live check" replaced in README.md and llms.txt. test_start_notice 12 passed; docs tests
   293 passed, 2 skipped; `--only G1,G5,G6,LINKS --base origin/main` 4 run, 0 failed. CI: see R2.
-- [ ] R2. PR #423 ready, `gh pr merge 423 --merge --admin`; code on main = installer (4684c0db).
-- [ ] R3. Tag v1.8.3 on the merge commit, GitHub release (no installer, latest).
-- [ ] R4. Site: set_release, lacks 1.8.2, check, build, backup, deploy; live check (form SHA, verify-live,
-  outside_check, form_health); site commit.
-- [ ] R5. Update feed serial 23, latest 1.8.3, safety false; read back from Pages, jsDelivr, raw; community feed.
-- [ ] R6. §5 not done here (lane-worker): list with facts returned to the lead.
+- [x] R2. CI on 4334cecf: both runners completed success. PR #423 ready, `gh pr merge 423 --merge --admin` (reason in
+  the merge commit body, no comment): merge 732d3c0f. `git diff --quiet 4684c0db origin/main` minus tests, docs,
+  windows-native, README, llms.txt, AGENTS.md: equal (code = installer).
+- [x] R3. Annotated tag v1.8.3 on 732d3c0f; GitHub release https://github.com/AndriiShramko/shramko-goggles-link/releases/tag/v1.8.3
+  (notes + Issues and pull requests + People, 0 assets, latest). No issue closed (none linked in the PR body).
+- [x] R4. Site release 0.6.26 (live /release.json); set_release 1.8.3, lacks 1.8.2 (4 languages, 268-294 chars),
+  check, build (Node 22.12), backup room, sync-files, sync-api, dist. verify-live --only=gate 321/321 PASS (form
+  download of 1.8.3: 63606788 B, SHA-256 01e42301...8f49 = exe = api = G8), outside check ALL PASS, form_health 60
+  PASS (0 answers other than 200). Site commit bcc9589 pushed.
+- [x] R5. Feed 443f14a5 on update-feed: serial 23, latest 1.8.3, safety false; update_feed_check OK. Read back: Pages 23,
+  raw 23, jsDelivr 22 at first then 23 after a cache purge. community.json rebuilt (71 people), valid, unchanged:
+  raw and jsDelivr equal the local file.
+- [x] R6. §5 not done here (lane-worker): list with facts returned to the lead. Open follow-ups: Integra A/B 3+3,
+  the power-cycle half of the permissive memory.
 
 ## Cost notes
 
@@ -72,3 +80,6 @@ launcher, goggles, adb or USB in this run.
 - train-183 second run: again the waiting (G4 under load took 65 min against 22 on CI) cost about 20 poll turns;
   starting gates in parallel with CI saved wall time. The inventory command in the brief passes build folders, but
   the tool needs the exe or `inventory.json`: name the files in the brief.
+- train-183 release run: most turns went to polling CI (about 50 min for windows) and the site's verify-live (51 min
+  over every version's file); a single background chain that ends with one summary line per step, plus one notification,
+  would cut about 25 poll turns.
