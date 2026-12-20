@@ -1,6 +1,7 @@
-{"schema": 1, "serial": 21, "latest": "1.8.1", "date": "2026-12-19", "safety": false,
- "fixed": ["Goggles → PC (beta, Goggles 3): the goggles' screen on the PC, recording, Album playback",
-           "Silent goggles on the cable are named as switched off, with how to switch them on",
-           "22 missing window texts in six languages are there now",
-           "Check the PC runs while the program window is open"],
+{"schema": 1, "serial": 22, "latest": "1.8.2", "date": "2026-12-20", "safety": false,
+ "fixed": ["Fewer picture drops at the start on Goggles 3: the first picture comes about 3 times sooner",
+           "No short freezes when the encoder hands over several pictures at once",
+           "Under GPU heat only the fps goes down, never the bitrate",
+           "The window shows the real encoder bitrate and the largest picture in KB",
+           "Stop after 360 DeoVR no longer keeps saying \"Problem\""],
  "rollout_percent": 100}
