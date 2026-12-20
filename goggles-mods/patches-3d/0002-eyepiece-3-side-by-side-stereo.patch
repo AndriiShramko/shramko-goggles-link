@@ -1,4 +1,4 @@
-From 67a1a953c4c6a01230e108d7ea752f1c9d5125dc Mon Sep 17 00:00:00 2001
+From e40b073a8b56a532221a41885d5b2108dfb68f8f Mon Sep 17 00:00:00 2001
 From: TNO <95405751+TN000@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 21:51:46 +0100
 Subject: [PATCH] eyepiece: -3 side-by-side stereo in DJI's own 3D display
@@ -22,9 +22,9 @@ Signed-off-by: TNO <95405751+TN000@users.noreply.github.com>
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
 ---
  mods/eyepiece/bridge/bridge.h          |   4 +
- mods/eyepiece/bridge/dispout.c         | 274 ++++++++++++++++++++++++-
- mods/eyepiece/bridge/eyepiece_bridge.c |  11 +-
- 3 files changed, 280 insertions(+), 9 deletions(-)
+ mods/eyepiece/bridge/dispout.c         | 278 ++++++++++++++++++++++++-
+ mods/eyepiece/bridge/eyepiece_bridge.c |  14 +-
+ 3 files changed, 284 insertions(+), 12 deletions(-)
 
 diff --git a/mods/eyepiece/bridge/bridge.h b/mods/eyepiece/bridge/bridge.h
 index 6a29cab..b7b19e6 100644
@@ -42,7 +42,7 @@ index 6a29cab..b7b19e6 100644
  /* headtrack.c — head attitude from the goggles' MCU (100 Hz, no drone).
   * The DJI bus clients run in a forked helper process (isolates DJI's
 diff --git a/mods/eyepiece/bridge/dispout.c b/mods/eyepiece/bridge/dispout.c
-index 67de707..5a9745c 100644
+index 67de707..7b507a0 100644
 --- a/mods/eyepiece/bridge/dispout.c
 +++ b/mods/eyepiece/bridge/dispout.c
 @@ -6,7 +6,7 @@
@@ -63,7 +63,15 @@ index 67de707..5a9745c 100644
  #include "bridge.h"
  
  #define PLANE_VIDEO0 4
-@@ -40,8 +42,50 @@ static struct {
+@@ -33,15 +35,57 @@ typedef int (*pop_cb_t)(void *inst, int8_t plane, void *fb, void *user);
+ static struct {
+     int (*device_open)(const char *name, void *cfg, void **h);
+     int (*display_open)(void *dev, void **disp, uint8_t vop);
+-    int (*display_close)(void *disp);
++    int (*display_close)(void *dev, void **disp);   /* libduml_hal: display_close(dev, &disp), as DisplaySink::deinit */
+     int (*aquire_plane)(void *disp, uint8_t mode, int8_t *plane);
+     int (*release_plane)(void *disp, int8_t plane);
+     int (*register_frame_cycle_callback)(void *disp, int8_t plane, pop_cb_t cb, void *user);
      int (*push_frame)(void *disp, int8_t plane, void *fb);
      int (*blending_set)(void *disp, int8_t plane, void *cfg);
      int (*qsync_set)(void *disp, void *cfg);
@@ -81,7 +89,7 @@ index 67de707..5a9745c 100644
 + * stock player showed a 3D video, and done here in the same order:
 + *   enter: open VOP0 and VOP1, timing_set(1901) on both (1280x720 at 59.9 Hz; 2011 is the 2D 1920x1080 at 100 Hz),
 + *          port 7 on VOP0 and port 3 on VOP1, then the VIDEO0 plane of each
-+ *   leave: release both planes, both ports off, the timings back, close
++ *   leave: release both planes, both ports off, timing res 0 (the display's own) on both, close
 + * The kernel does the rest by itself on timing_set(1901): it restarts the Iris chip that feeds the left eye in its
 + * 3D timing with HDR off ("iris_switch tm_idx 3", "iris_pmu_hdr_set: type 0") and switches the panels ("switch to 3D
 + * mode, reset cpld with 3D mode"). All of it is runtime state, nothing is written to storage.
@@ -199,14 +207,17 @@ index 67de707..5a9745c 100644
          uint32_t seq = o->held[me].seq;
          if (--o->held[me].refs <= 0) { o->held[me].fb = NULL; rel[nrel++] = fb; }
          if (o->nvop == 1)
-@@ -171,11 +256,151 @@ static void metrics_report(dispout_t *o) {
+@@ -171,11 +256,149 @@ static void metrics_report(dispout_t *o) {
      pthread_mutex_unlock(&o->mu);
  }
  
 +void dispout_stereo(int on) { g_stereo = on; }
 +
-+/* Both ports off and the saved timings back, in DJI's order. Idempotent. say = 0 in the crash handler (no log). */
++/* Both ports off, then each output back to the display's own timing (res 0: what DisplaySink::deinit and -2 set,
++ * so the driver picks the panel's native 2D timing, 2011 or 2012 on different units), in DJI's order. Idempotent.
++ * say = 0 in the crash handler (no log). */
 +static void stereo_leave(int say) {
++    static const disp_timing_t own = { 0, 0, 0 };
 +    for (int k = 0; k < MAX_VOP; k++)
 +        if (g_st.port[k]) {
 +            g_st.port[k] = 0;
@@ -216,8 +227,8 @@ index 67de707..5a9745c 100644
 +    for (int k = 0; k < MAX_VOP; k++)
 +        if (g_st.timed[k]) {
 +            g_st.timed[k] = 0;
-+            int r = D.timing_set(g_st.disp[k], &g_st.saved[k]);
-+            if (say) vlog("dispout: -3 vop %d timing back to res %u: %d", k, g_st.saved[k].res, r);
++            int r = D.timing_set(g_st.disp[k], &own);
++            if (say) vlog("dispout: -3 vop %d back to its own timing (res 0; was res %u before 3D): %d", k, g_st.saved[k].res, r);
 +        }
 +}
 +
@@ -263,11 +274,6 @@ index 67de707..5a9745c 100644
 +    for (k = 0; k < MAX_VOP; k++)
 +        if ((r = D.timing_get(d[k], &g_st.saved[k])) != 0) { vlog("dispout: -3 timing_get vop %d: %d", k, r); goto fail; }
 +    vlog("dispout: -3 timings were res %u (vop 0) and res %u (vop 1)", g_st.saved[0].res, g_st.saved[1].res);
-+    for (k = 0; k < MAX_VOP; k++)
-+        if (g_st.saved[k].res == STEREO_TIMING) {        /* left there by a killed -3 run: never "restore" to 3D */
-+            g_st.saved[k] = (disp_timing_t){ 0, 0, 0 };  /* res 0 = the display's own timing */
-+            vlog("dispout: -3 vop %d was already at %d; it goes back to the display's own timing at the end", k, STEREO_TIMING);
-+        }
 +    for (k = 0; k < MAX_VOP; k++) {
 +        g_st.disp[k] = d[k];
 +        if ((r = D.timing_set(d[k], &want)) != 0) { vlog("dispout: -3 timing_set vop %d res %d: %d", k, STEREO_TIMING, r); goto fail; }
@@ -302,7 +308,7 @@ index 67de707..5a9745c 100644
 +fail:
 +    for (k = 0; k < o->nvop; k++) D.release_plane(o->disp[k], o->plane[k]);
 +    stereo_leave(1);
-+    for (k = 0; k < MAX_VOP; k++) if (d[k]) D.display_close(d[k]);
++    for (k = 0; k < MAX_VOP; k++) if (d[k]) D.display_close(o->dev, &d[k]);
 +    free(o);
 +    return NULL;
 +}
@@ -337,7 +343,7 @@ index 67de707..5a9745c 100644
 +        if (r != 0) bad = 1;
 +    }
 +    usleep(400000);                              /* the kernel switches in a delayed work */
-+    for (int k = 0; k < MAX_VOP; k++) if (d[k]) D.display_close(d[k]);
++    for (int k = 0; k < MAX_VOP; k++) if (d[k]) D.display_close(dev, &d[k]);
 +    fflush(stdout);
 +    return bad;
 +}
@@ -351,7 +357,7 @@ index 67de707..5a9745c 100644
      o->release = release; o->user = user;
      o->metrics = getenv("EYEPIECE_METRICS") != NULL;
      /* stream smaller than the panel: 1:1, centred (no plane scaler) */
-@@ -184,6 +409,7 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+@@ -184,6 +407,7 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
      uint32_t zero = 0;
      int r = D.device_open("/dev/dji_display", &zero, &o->dev);
      if (r != 0) { vlog("dispout: open /dev/dji_display: %d", r); free(o); return NULL; }
@@ -359,7 +365,16 @@ index 67de707..5a9745c 100644
      for (int vop = 0; vop < MAX_VOP; vop++) {
          if (!(vop_mask & (1 << vop))) continue;
          void *disp = NULL;
-@@ -222,12 +448,33 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+@@ -193,7 +417,7 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+         }
+         if ((r = D.aquire_plane(disp, ACQUIRE_MODE, &plane)) != 0) {
+             vlog("dispout: acquire VIDEO0 on vop %d: %d (in use by live view?)", vop, r);
+-            D.display_close(disp); continue;
++            D.display_close(o->dev, &disp); continue;
+         }
+         disp_blend_t b = { .enable = 1, .glb_alpha_en = 1, .glb_alpha_val = 255,
+                            .alg = 0, .order = 0, .pos = 0 };
+@@ -222,12 +446,33 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
  }
  
  /* 0 = queued on ≥1 VOP (frame now owned by the display until popped) */
@@ -394,7 +409,7 @@ index 67de707..5a9745c 100644
      pthread_mutex_unlock(&o->mu);
      if (slot < 0) { o->errors++; return -1; }
      /* display timestamp (duss_frame_buffer +0x30, µs). The decoder copies the
-@@ -250,6 +497,7 @@ int dispout_push(dispout_t *o, void *fb) {
+@@ -250,6 +495,7 @@ int dispout_push(dispout_t *o, void *fb) {
          if (o->errors++ < 20) vlog("dispout: push_frame vop#%d: %d", i, r);
          pthread_mutex_lock(&o->mu);                  /* this VOP won't pop it */
          o->held[slot].refs--;
@@ -402,7 +417,7 @@ index 67de707..5a9745c 100644
          pthread_mutex_unlock(&o->mu);
      }
      if (!ok) {
-@@ -259,9 +507,18 @@ int dispout_push(dispout_t *o, void *fb) {
+@@ -259,9 +505,18 @@ int dispout_push(dispout_t *o, void *fb) {
      o->pushed++;
      if (o->pushed == 1) vlog("dispout: first frame pushed to %d VOP(s)", ok);
      if (o->metrics) metrics_report(o);
@@ -422,30 +437,37 @@ index 67de707..5a9745c 100644
      return 0;
  }
  
-@@ -277,8 +534,9 @@ void dispout_qsync_off(void) {
+@@ -277,9 +532,10 @@ void dispout_qsync_off(void) {
  void dispout_close(dispout_t *o) {
      if (!o) return;
      dispout_qsync_off();
 +    if (g_st.o == o) dispout_stereo_end();       /* -3: planes, ports and timings back first */
      for (int i = 0; i < o->nvop; i++) {
 -        D.release_plane(o->disp[i], o->plane[i]);
+-        D.display_close(o->disp[i]);
 +        if (!o->released) D.release_plane(o->disp[i], o->plane[i]);
-         D.display_close(o->disp[i]);
++        D.display_close(o->dev, &o->disp[i]);
      }
      vlog("dispout: closed (pushed %u, popped %u, reclaimed %u, errors %u)",
+          o->pushed, o->popped, o->reclaimed, o->errors);
 diff --git a/mods/eyepiece/bridge/eyepiece_bridge.c b/mods/eyepiece/bridge/eyepiece_bridge.c
-index 90fe2fb..8a9860c 100644
+index 90fe2fb..ef58d04 100644
 --- a/mods/eyepiece/bridge/eyepiece_bridge.c
 +++ b/mods/eyepiece/bridge/eyepiece_bridge.c
-@@ -576,6 +576,7 @@ static char g_flag_path[256];
+@@ -574,8 +574,12 @@ static void on_signal(int sig) { (void)sig; g_exit = 1; }
+  * frozen until a long-hold Back).  Only async-signal-safe calls here.      */
+ static char g_flag_path[256];
  static void on_crash(int sig) {
++    alarm(2);                     /* the HAL calls below log through DJI's logger, which is not async-signal-safe: if
++                                   * one hangs, SIGALRM (default: terminate) ends the process, and with -3 the guard
++                                   * loop on the goggles then puts the display back to 2D */
      if (g_flag_path[0]) unlink(g_flag_path);
      dispout_qsync_off();          /* best effort: don't leave the panel in VRR mode */
 +    dispout_stereo_crash();       /* best effort: the display back to its own timing */
      signal(sig, SIG_DFL);
      raise(sig);
  }
-@@ -601,6 +602,11 @@ static void usage(const char *a0) {
+@@ -601,6 +605,11 @@ static void usage(const char *a0) {
          "  -O plane[:M] zero-copy scan-out on the VIDEO0 plane of VOP mask M (1 = vop0,\n"
          "              3 = both eyes; default: plane:3)\n"
          "  -O fb       convert into fb_shared instead (overlay path; slow with -D hw: uncached)\n"
@@ -457,7 +479,7 @@ index 90fe2fb..8a9860c 100644
          "  -M          log display timing (push→latch, refresh interval) every 3 s\n"
          "  -Q VFP      EXPERIMENTAL: display qsync (variable refresh), max front porch VFP lines\n"
          "  -T          with -O plane: keep the GUI visible over the video (default: GUI made\n"
-@@ -646,7 +652,7 @@ static int take_over(void) {
+@@ -646,7 +655,7 @@ static int take_over(void) {
  
  int main(int argc, char **argv) {
      int o;
@@ -466,7 +488,7 @@ index 90fe2fb..8a9860c 100644
          switch (o) {
          case 'p': opt_port = atoi(optarg); break;
          case 'A': opt_any_addr = 1; break;
-@@ -670,6 +676,8 @@ int main(int argc, char **argv) {
+@@ -670,6 +679,8 @@ int main(int argc, char **argv) {
              }
              break;
          case 'T': opt_gui_transparent = 0; break;
@@ -475,7 +497,7 @@ index 90fe2fb..8a9860c 100644
          case 'M': setenv("EYEPIECE_METRICS", "1", 1); break;   /* display timing metrics */
          case 'Q': setenv("EYEPIECE_QSYNC", optarg, 1); break;  /* experimental VRR, vfp lines */
          case 'S': opt_hw_sync = atoi(optarg); break;
-@@ -780,6 +788,7 @@ int main(int argc, char **argv) {
+@@ -780,6 +791,7 @@ int main(int argc, char **argv) {
      if (ls >= 0) close(ls);
      if (opt_headtrack) headtrack_stop();
      dispout_qsync_off();                 /* panel back to fixed refresh */

@@ -21,7 +21,8 @@ log while it showed a 3D video, does this, and the receiver does the same in the
   VOP0 and port 3 on VOP1, then take the video plane of each and crop the left half (VOP0) and the right half
   (VOP1) of the 2560x720 picture. The kernel itself then restarts the Iris display chip of the left eye and the
   panels in 3D mode.
-- leave: give the planes back, ports off, timings back to the saved ones.
+- leave: give the planes back, ports off, timing `res 0` (the display's own) on both outputs, as the stock
+  `DisplaySink::deinit` does.
 
 **On the PC**: the stream is 2560x720 at 60 fps (DJI's 3D timing runs at 59.9 Hz, not the 100 Hz of 2D), the whole
 screen stretched into it. While streaming, the monitor's desktop goes to 2560x1440 when the monitor offers it: 16:9,
