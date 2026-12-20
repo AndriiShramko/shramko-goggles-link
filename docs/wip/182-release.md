@@ -40,8 +40,17 @@ CI both runners, G7 selfcheck PASS, inventory diff explained, all on 7adef917).
   fb5a9b65). `git diff --quiet 7adef917 origin/main` minus docs paths: equal.
 - [x] R4. Annotated tag v1.8.2 on 09f0629f; `build_feed.py --check` "snapshot up to date" before the tag. Release
   https://github.com/AndriiShramko/shramko-goggles-link/releases/tag/v1.8.2 (notes + sweep, 0 assets, latest).
-- [ ] R5. Site: set_release, 1.8.1 lacks, check, build, backup, deploy; live check; site commit.
-- [ ] R6. Update feed (serial+1, latest 1.8.2, safety false) and community feed; read back from both addresses.
+- [x] R5. Site release 0.6.25 (live `/release.json` sha a4700b1e3fdd): set_release 1.8.2 `--date 2026-12-20`, 1.8.1
+  lacks note (en 319, pl 317, uk 316, ru 314 characters), `--check` rc 0, Astro build with Node 22, backup archive
+  (one old backup moved with SHA match), deploy chain CHAIN OK. Live: `verify-live --only=gate` 310 PASS 0 FAIL, the
+  form download of 1.8.2 63597092 B, SHA-256 e16d8746...2808fc2768 = exe = api/goggles-release.json;
+  `outside_check.sh` ALL PASS; `form_health.sh 60` PASS, 0 answers other than 200. Site commit ad03c74 pushed.
+- [x] R6. update-feed 56df9f7f: serial 22, latest 1.8.2, safety false; `update_feed_check.py` OK against the Pages
+  feed. Read back: Pages, jsDelivr and raw all serial 22 latest 1.8.2. community.json rebuilt: unchanged (71 people,
+  same SHA-256 on raw and jsDelivr as the local file), so no community commit.
+- Not done here (not in this run's steps or blocked): §5 replies in issues and PRs (GitHub comments paused until
+  21.12), Discord news, Facebook, letters to waiting people, lead state and hub entries, GitHub About and Discussions
+  roadmap refresh.
 
 GitHub sweep since v1.8.1 (tag 9cbd3ddc, 2026-12-19): merged PR #417 (heat rule, our laptop tester lane L39-1);
 no issue closed after the tag (#293 was closed by #401, which is in v1.8.1). Related, not closed: #77 (not smooth in
@@ -51,3 +60,7 @@ the goggles at ~100 fps). Open PRs #418, #419, #421, #422 (Mative21, n3) and the
 
 - Most turns went to collecting the facts from four lane files (65 KB) and checking which `1.8.1` hits name the
   current release; a ready "release facts" block at the top of each lane file would have cut that to one read.
+- Release run: most turns went to waiting (Windows CI about 50 min, the live gate check about 45 min because it
+  downloads all 24 versions through the form, about 3 min each), polled in 3-minute sleeps because longer commands
+  go to the background. A `--only-version` flag for verify-live on release day, and a wait helper that blocks until
+  the notification, would cut about 25 turns.
