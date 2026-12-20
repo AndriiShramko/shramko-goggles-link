@@ -32,10 +32,14 @@ CI both runners, G7 selfcheck PASS, inventory diff explained, all on 7adef917).
 - [x] R1. Docs-only commit: `docs/wip/182-g8.md` (masked G8 summary: SHA, verdict table, 3b, 5c and R1 marked
   pre-existing); the three known problems with what to do in docs/STATUS.md, docs/releases/1.8.2.md, README.md and
   llms.txt; "live check pending" replaced with the G8 result. Pushed.
-- [ ] R2. Code = installer (`git diff --quiet 7adef917 HEAD` minus docs paths); gates G1,G5,G6,LINKS vs origin/main;
-  `tests/test_start_notice.py`; CI on the new head, both runners.
-- [ ] R3. PR #420 body, ready, `gh pr merge 420 --merge --admin`; code = installer against origin/main.
-- [ ] R4. Tag v1.8.2 on the merge commit, GitHub release (notes + sweep, no installer).
+  Commit fb5a9b65.
+- [x] R2. On fb5a9b65: `git diff --quiet 7adef917 HEAD` minus docs paths: equal. Gates G1, G5, G6, LINKS vs
+  origin/main: 4 run, 0 failed (G6: 0 hard, 2 notice). `tests/test_start_notice.py`: 12 passed. CI:
+  `gates (ubuntu-24.04)` and `gates (windows-2022)` completed success (Windows took about 50 min), no failure.
+- [x] R3. PR #420 body rewritten, ready, merged `--merge --admin`: merge commit 09f0629f (parents 9cbd3ddc,
+  fb5a9b65). `git diff --quiet 7adef917 origin/main` minus docs paths: equal.
+- [x] R4. Annotated tag v1.8.2 on 09f0629f; `build_feed.py --check` "snapshot up to date" before the tag. Release
+  https://github.com/AndriiShramko/shramko-goggles-link/releases/tag/v1.8.2 (notes + sweep, 0 assets, latest).
 - [ ] R5. Site: set_release, 1.8.1 lacks, check, build, backup, deploy; live check; site commit.
 - [ ] R6. Update feed (serial+1, latest 1.8.2, safety false) and community feed; read back from both addresses.
 
