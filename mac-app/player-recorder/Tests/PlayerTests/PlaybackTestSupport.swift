@@ -256,7 +256,7 @@ final class FakeSessionDriver: DecodeSessionDriver, @unchecked Sendable {
     private var submitCount = 0
     private var invalidationCount = 0
     /// Read under the same lock `submit` writes under: the polling loops in
-    /// DecoderRecoveryTests read these while another thread decodes (F2).
+    /// DecoderRecoveryTests read these while another thread decodes.
     var submits: Int { lock.lock(); defer { lock.unlock() }; return submitCount }
     var invalidations: Int { lock.lock(); defer { lock.unlock() }; return invalidationCount }
     var usesHardwareAcceleratedDecoder: Bool? = true
@@ -334,7 +334,7 @@ final class TestDisplaySink: DisplaySink, @unchecked Sendable {
     private var enqueuedCount = 0
     private var flushCount = 0
     /// Read under the lock the writes use: assertions read these while the display
-    /// scheduler may still be running (the same access pattern as F2).
+    /// scheduler may still be running.
     var enqueued: Int { lock.lock(); defer { lock.unlock() }; return enqueuedCount }
     var flushes: Int { lock.lock(); defer { lock.unlock() }; return flushCount }
 

@@ -1,8 +1,8 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: cross-filesystem publication at a production file size. The R7-14 control
+// Cross-filesystem publication at a production file size. The existing control
 // uses small files; this exercises the same EXDEV refusal with a multi-megabyte recording
-// (the integrated pipeline qualification requirement). It runs only when
+// (the integrated pipeline's large-recording requirement). It runs only when
 // GL_RECORD_TEST_EXDEV_DIR names a writable directory on another filesystem; otherwise it
 // skips visibly (the environment-dependent skip the downstream package documents).
 import Foundation

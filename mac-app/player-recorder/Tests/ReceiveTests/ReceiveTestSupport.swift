@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE test support: a real VideoToolbox encoder stream (genuine pictures for the
+// Test support: a real VideoToolbox encoder stream (genuine pictures for the
 // decode path), owned scratch directories, and a synchronous driver that runs the pipeline
 // to completion and collects its events. No network, no hardware, no media binaries.
 import CoreMedia
@@ -185,7 +185,12 @@ enum ReceiveTestSupport {
         throw RunError.timedOut
     }
 
-    enum RunError: Error { case timedOut }
+    enum RunError: Error {
+        case timedOut
+        /// The run did not report an exit code inside the harness bound. Carries what the
+        /// snapshot said at that moment, so a failed run explains itself.
+        case stuck(state: String, written: Int, delivered: Int, failure: String?)
+    }
 
     final class EventBox: @unchecked Sendable {
         private let lock = NSLock()

@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: unit tests of the read-only automatic-timing probe. Crafted SPS NAL units
+// Unit tests of the read-only automatic-timing probe. Crafted SPS NAL units
 // (bit-written, with controlled VUI timing) pin the resolution semantics: fixed vs nominal,
 // absent VUI, out-of-range/unrepresentable rates (never clamped), contradictory timing,
 // split start codes across chunks, and malformed SPS (never resolved from garbage).

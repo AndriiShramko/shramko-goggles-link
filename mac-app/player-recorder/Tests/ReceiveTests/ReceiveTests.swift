@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE integration tests: the complete receive pipeline over a controlled offline
+// Integration tests: the complete receive pipeline over a controlled offline
 // source. Playback and recording independently and simultaneously; a parameter-set change
 // stops both and publishes only the validated prefix; cancellation discards the recording;
 // the timing policy is labelled and arrival is never presentation. Real decoder and writer
@@ -98,7 +98,7 @@ final class ReceiveTests: XCTestCase {
         XCTAssertEqual(snap.recordingOutcome, .none)
     }
 
-    // MARK: a permanent parameter-set change stops both paths (F1 at pipeline level)
+    // MARK: a permanent parameter-set change stops both paths (at pipeline level)
 
     func testParameterSetChangeStopsBothAndPublishesOnlyThePrefix() throws {
         let dir = try ReceiveTestSupport.scratch("param-change")

@@ -1,8 +1,8 @@
 import GogglesLinkCore
 import SwiftUI
 
-/// The second tab: the picture out of the goggles, received natively (MAC-PIPELINE).
-/// The reviewed USB/RNDIS transport feeds the H.264 receive library; VideoToolbox plays it
+/// The second tab: the picture out of the goggles, received natively.
+/// The USB/RNDIS transport feeds the H.264 receive library; VideoToolbox plays it
 /// and AVFoundation records it, independently and simultaneously. The send tab is unaffected.
 struct ReceiveTab: View {
     let isSending: Bool
@@ -70,12 +70,20 @@ struct ReceiveTab: View {
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Picker("Device", selection: $model.selectedDeviceID) {
+                    if model.selectedDeviceID == nil {
+                        Text("Choose goggles…").tag(String?.none)
+                    }
                     ForEach(model.candidates) { candidate in
                         Text(candidate.place).tag(Optional(candidate.id))
                     }
                 }
                 .pickerStyle(.menu)
                 .disabled(model.isRunning)
+                if model.needsDeviceChoice {
+                    Text("More than one DJI device is connected. Choose the goggles to receive from; nothing is opened until you do.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .panel()
@@ -125,6 +133,9 @@ struct ReceiveTab: View {
                     .font(.caption).foregroundStyle(.orange)
             case .failed(let reason, _):
                 Label("Recording failed: \(reason)", systemImage: "xmark.circle").font(.caption).foregroundStyle(.red)
+            case .none where model.snapshot.recordingVerificationPending:
+                Label("Recording stopped; verifying it against the transport's loss reports before saving",
+                      systemImage: "clock").font(.caption).foregroundStyle(.secondary)
             case .cancelled, .none:
                 EmptyView()
             }

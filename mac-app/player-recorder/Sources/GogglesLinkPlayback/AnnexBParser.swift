@@ -259,8 +259,28 @@ public final class AnnexBParser: @unchecked Sendable {
     /// Unparsed bytes: garbage, padding, and at most the one NAL unit still incomplete.
     private var pending: [UInt8] = []
     private var openUnitPayloadStart: Int?
+    /// Absolute position (bytes fed) of the start code of the unit `openUnitPayloadStart`
+    /// begins: recorded when the code is found, so it survives compaction of `pending`.
+    private var openUnitCodeStart = 0
     /// A known loss that has not yet been attached to a subsequent access unit.
     private(set) var knownLossPending = false
+    /// Absolute offset, in bytes fed since the parser was created, of `pending[0]`.
+    private var pendingBase = 0
+    /// Absolute offset of the start code of the NAL unit being placed (or, at a flush, the end
+    /// of the stream): the position that confirms whatever access unit it closes.
+    private var currentNALStart = 0
+    /// Absolute offset where the lead-in (parameter sets waiting for a picture) began.
+    private var leadInStart = 0
+    /// Absolute offset where the open access unit began (its first lead-in unit or slice).
+    private var openGroupStart = 0
+    /// Where the most recently emitted access unit began and the position that confirmed its
+    /// end (the start code of the next unit, or the end of the stream at a flush). Offsets
+    /// count every byte fed since the parser was created, so they do not depend on chunking.
+    public private(set) var lastEmittedSpan: (start: Int, confirmedAt: Int)?
+    /// True while a picture is open: its end is not yet confirmed by a following unit.
+    /// True when any access unit is unconfirmed: a picture whose end has not been seen, parsed
+    /// prefix units waiting for their picture, or a unit still being received.
+    public var hasOpenPicture: Bool { pictureOpen || !leadIn.isEmpty || openUnitPayloadStart != nil }
 
     public init(maxPendingBytes: Int = 8 << 20, maxLeadInBytes: Int = 1 << 20,
                 maxOpenAUBytes: Int = 4 << 20, maxOpenAUSlices: Int = 64,
@@ -320,15 +340,34 @@ public final class AnnexBParser: @unchecked Sendable {
 
     func flush(onAccessUnit: AccessUnitHandler) {
         drain(final: true, onAccessUnit: onAccessUnit)
+        // At the natural end the stream's end is what closes the last access unit.
+        currentNALStart = stats.bytesFed
         closeAndEmit(onAccessUnit)
         stats.unusedLeadInBytesAtEOF += leadInBytes
         leadIn = []
         leadInBytes = 0
     }
 
+    /// Ends a LIVE transport: drains the trailing bytes exactly like `flush`
+    /// — the final unterminated NAL of at least two bytes is emitted as it stands (the established
+    /// contract), so every picture whose end a REAL following start code confirmed is emitted
+    /// as usual — but the access unit still open afterwards is NOT closed: its end would be
+    /// proven by nothing but the end of the stream, and a live stop or a duration expiry is
+    /// not the file EOF the flush contract was defined for. Returns true when a picture was
+    /// withheld; its bytes stay in `retainedBytes` for the caller to discard and count.
+    func flushWithholdingFinalPicture(onAccessUnit: AccessUnitHandler) -> Bool {
+        drain(final: true, onAccessUnit: onAccessUnit)
+        let withheld = pictureOpen
+        stats.unusedLeadInBytesAtEOF += leadInBytes
+        leadIn = []
+        leadInBytes = 0
+        return withheld
+    }
+
     /// Releases pending input after a terminal selection without parsing it.
     func discardRetainedInput() -> Int {
         let bytes = retainedBytes
+        pendingBase += pending.count
         pending.removeAll()
         openUnitPayloadStart = nil
         resetOpenGroup()
@@ -358,6 +397,7 @@ public final class AnnexBParser: @unchecked Sendable {
         // the rest, and make the parser resynchronise on the next start code it finds.
         let excess = pending.count - maxPendingBytes + maxPendingBytes / 2
         pending.removeFirst(excess)
+        pendingBase += excess
         stats.overflowDroppedBytes += excess
         // The removed bytes can include a continuation of the open picture. Its
         // already parsed slices cannot establish sync, even when they are IDR slices.
@@ -383,6 +423,7 @@ public final class AnnexBParser: @unchecked Sendable {
             if let start = openUnitPayloadStart {
                 let extent = pending[start..<boundary]
                 if let unit = NALUnit(bytes: Data(extent)) {
+                    currentNALStart = openUnitCodeStart
                     process(unit, onAccessUnit: onAccessUnit)
                 } else if !extent.isEmpty {
                     classifyStray(Array(extent))
@@ -391,6 +432,7 @@ public final class AnnexBParser: @unchecked Sendable {
                 classifyStray(Array(pending[0..<boundary]))
             }
             openUnitPayloadStart = code.payloadIndex
+            openUnitCodeStart = pendingBase + code.index
             searchFrom = code.payloadIndex
         }
         if final {
@@ -403,6 +445,7 @@ public final class AnnexBParser: @unchecked Sendable {
                 // unit and is withheld and counted, as is a tail of only zeros.
                 let tail = Array(pending[start...])
                 if let unit = NALUnit(bytes: Data(tail)) {
+                    currentNALStart = openUnitCodeStart
                     process(unit, onAccessUnit: onAccessUnit)
                 } else if tail.allSatisfy({ $0 == 0 }) {
                     stats.zeroPaddingBytes += tail.count
@@ -413,6 +456,7 @@ public final class AnnexBParser: @unchecked Sendable {
                 // Nothing here ever became a unit: a start code the stream never finished.
                 classifyStray(Array(pending))
             }
+            pendingBase += pending.count
             pending.removeAll()
             openUnitPayloadStart = nil
         } else if openUnitPayloadStart == nil {
@@ -424,9 +468,11 @@ public final class AnnexBParser: @unchecked Sendable {
             let stray = Array(pending.dropLast(keep))
             classifyStray(stray)
             pending.removeFirst(stray.count)
+            pendingBase += stray.count
         }
         if let start = openUnitPayloadStart {
             pending.removeFirst(start)
+            pendingBase += start
             openUnitPayloadStart = 0
         }
         stats.pendingHighWaterBytes = max(stats.pendingHighWaterBytes, pending.count)
@@ -482,6 +528,7 @@ public final class AnnexBParser: @unchecked Sendable {
             closeAndEmit(onAccessUnit)
             parameterSets.update(with: unit)
             syncParameterSetStats()
+            if leadIn.isEmpty { leadInStart = currentNALStart }
             leadIn.append(unit)
             leadInBytes += unit.bytes.count
             shedLeadIn()                    // r4 (R4-PARSER): the lead-in stays bounded
@@ -491,6 +538,7 @@ public final class AnnexBParser: @unchecked Sendable {
             let startsPicture = Self.startsWithFirstMacroblock(unit) ?? !pictureOpen
             if startsPicture {
                 closeAndEmit(onAccessUnit)
+                openGroupStart = leadIn.isEmpty ? currentNALStart : leadInStart
                 openGroup(with: leadIn + [unit], sliceCount: 1)
             } else if pictureOpen {
                 // A further slice of the picture that is already open — unless the open
@@ -499,6 +547,7 @@ public final class AnnexBParser: @unchecked Sendable {
                 if pictureSliceCount + 1 > maxOpenAUSlices
                     || pictureUnitBytes + unit.bytes.count > maxOpenAUBytes {
                     abandonOpenGroup()
+                    openGroupStart = currentNALStart
                     openGroup(with: [unit], sliceCount: 1)
                 } else {
                     pictureUnits.append(unit)
@@ -509,6 +558,7 @@ public final class AnnexBParser: @unchecked Sendable {
             } else {
                 // Slices without a leading slice (joined mid-picture or a lost first
                 // slice): still one picture, the decoder judges its content.
+                openGroupStart = leadIn.isEmpty ? currentNALStart : leadInStart
                 openGroup(with: leadIn + [unit], sliceCount: 1)
             }
         default:
@@ -574,6 +624,7 @@ public final class AnnexBParser: @unchecked Sendable {
         resetOpenGroup()
         guard closed.hasPicture else { return }
         knownLossPending = false
+        lastEmittedSpan = (openGroupStart, currentNALStart)
         noteEmitted(closed.nalUnits)
         onAccessUnit(closed, parameterSets)
     }

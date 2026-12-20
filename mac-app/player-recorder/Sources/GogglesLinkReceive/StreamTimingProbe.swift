@@ -1,8 +1,8 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE automatic timing: a READ-ONLY observer that derives the stream's declared
+// Automatic timing: a READ-ONLY observer that derives the stream's declared
 // picture rate from its own SPS/VUI timing evidence. It never selects, validates or alters
-// pictures — the reviewed receive library keeps its explicit-rate contract and its
+// pictures — the receive library keeps its explicit-rate contract and its
 // "ignores VUI for selection" stance unchanged. This probe is the integration layer's
 // evidence source for the `.automatic` timing policy: it scans Annex-B start codes, extracts
 // SPS NAL units and parses just enough of the SPS to reach vui_parameters() timing_info.
@@ -125,7 +125,7 @@ public final class StreamTimingProbe: @unchecked Sendable {
         return out
     }
 
-    // MARK: SPS → VUI timing (read-only; mirrors the reviewed SPS prefix, then reads VUI)
+    // MARK: SPS → VUI timing (read-only; mirrors the SPS prefix, then reads VUI)
 
     private struct ParsedSPSTiming {
         let spsID: Int
@@ -242,7 +242,7 @@ public final class StreamTimingProbe: @unchecked Sendable {
     }
 }
 
-/// A self-contained bit reader for the probe (the reviewed library's BitReader is internal to
+/// A self-contained bit reader for the probe (the library's BitReader is internal to
 /// its module). Same semantics: nil on a short read, never a wrong value.
 private struct ProbeBitReader {
     let bytes: [UInt8]

@@ -76,6 +76,11 @@ public struct ReceiveOutcomes: Equatable, Sendable {
     /// Bytes the parser still held when the selection ended without a flush (abort, or
     /// a finish after an intentional cutoff): discarded as bytes, never as pictures.
     public var retainedDiscardedBytes = 0
+    /// Pictures that were still open (end unconfirmed) when a recording cutoff had to be
+    /// sealed without waiting for the next unit (`sealNow`). Their bytes are in
+    /// `retainedDiscardedBytes`; they never reached selection, so they are not in
+    /// `picturesSeen`. Zero for a cutoff sealed at a confirmed boundary.
+    public var cutoffWithheldOpenPictures = 0
 
     /// Pictures that reached selection, in stream order (the denominator of the
     /// picture accounting; the pictures that never reach selection — abandoned groups,
@@ -177,6 +182,16 @@ public final class ReceiveSession: @unchecked Sendable {
     private var activePPS: Data?
     private var activeFormat: CMVideoFormatDescription?
     private var nextPictureID = 0
+    /// A recording cutoff waiting for its boundary: the position (bytes fed) of the request.
+    /// Every access unit begun before it is admitted once confirmed; the first unit confirmed
+    /// at or after it ends the selection.
+    private var cutoffOffset: Int?
+    /// Where the first admitted picture began, and the position that confirmed the end of the
+    /// last admitted one, in absolute bytes fed to this session (chunking-independent).
+    public private(set) var firstAdmittedOffset: Int?
+    public private(set) var lastAdmittedConfirmedOffset: Int?
+    /// Total bytes this session's parser has been fed.
+    public var bytesFed: Int { parser.stats.bytesFed }
 
     public init(rate: VideoRate, limit: ExactDuration? = nil,
                 limits: ParserLimits = .default) {
@@ -230,6 +245,63 @@ public final class ReceiveSession: @unchecked Sendable {
         return emitted
     }
 
+    /// Ends the selection at a LIVE transport end: a whole-session stop, a
+    /// duration expiry — an end that is NOT the ordinary file/standalone EOF `finish()` was
+    /// defined for. The parser's trailing bytes are drained exactly as at a natural end — the
+    /// final unterminated NAL is emitted as it stands, so every picture whose end a REAL
+    /// following start code confirmed is emitted as usual — but a picture still open
+    /// afterwards is withheld and counted (`cutoffWithheldOpenPictures`): its end is proven
+    /// by nothing but the end of the stream, and Annex-B carries no lengths, so a complete
+    /// tail and a truncated one are indistinguishable at this point. Its bytes are discarded
+    /// and counted (`retainedDiscardedBytes`). The selection ends as `.recordingCutoff` — a
+    /// clean, deliberate end, never a flush of an unconfirmed tail. EOF while synchronization
+    /// is still required finishes as `.failed`, exactly like `finish()`. Calling this twice is
+    /// safe; after an intentional cutoff or a failure there is nothing to drain, as there.
+    @discardableResult
+    public func finishAtLiveEnd() throws -> [ReceiveSample] {
+        defer { settleOutcomes() }
+        guard case .active = selection.end else { return [] }
+        var withheld = false
+        let emitted = try receive { withheld = parser.flushWithholdingFinalPicture(onAccessUnit: $0) }
+        if withheld { outcomes.cutoffWithheldOpenPictures += 1 }
+        if selection.syncRequired {
+            selection.close(to: .failed(reason: "input ended with synchronization unresolved: no eligible IDR picture followed the last loss or discontinuity"))
+        } else {
+            selection.close(to: .recordingCutoff)
+        }
+        return emitted
+    }
+
+    /// Ends the selection at the next confirmed access-unit boundary, for a recording that is
+    /// stopped while its source keeps running. A chunk boundary is not a picture boundary:
+    /// the picture still open here may be incomplete, and only the next unit can confirm
+    /// its end. With no picture open the selection ends now; otherwise the open picture is
+    /// admitted once a following unit confirms it, and the selection then ends as
+    /// `.recordingCutoff`. Bytes after the boundary are discarded and counted, never
+    /// flushed. Returns true when the selection is already sealed.
+    @discardableResult
+    public func sealAtNextBoundary() -> Bool {
+        defer { settleOutcomes() }
+        guard case .active = selection.end else { return true }
+        if parser.hasOpenPicture {
+            cutoffOffset = parser.stats.bytesFed
+            return false
+        }
+        selection.close(to: .recordingCutoff)
+        return true
+    }
+
+    /// Seals a pending recording cutoff now, without the confirming unit (its source has
+    /// stalled). The open picture's end was never confirmed, so it is withheld: its bytes are
+    /// discarded and counted, and `cutoffWithheldOpenPictures` says so.
+    public func sealNow() {
+        defer { settleOutcomes() }
+        guard case .active = selection.end else { return }
+        if cutoffOffset != nil, parser.hasOpenPicture { outcomes.cutoffWithheldOpenPictures += 1 }
+        cutoffOffset = nil
+        selection.close(to: .recordingCutoff)
+    }
+
     /// Reports a read error or an intentional cutoff: nothing is flushed, the bytes
     /// the parser still holds are discarded and counted as bytes, and the selection
     /// ends as `.aborted(reason)` — truncated, never silently complete.
@@ -249,9 +321,21 @@ public final class ReceiveSession: @unchecked Sendable {
             do {
                 if let sample = try process(unit, parameterSets: parameterSets) {
                     samples.append(sample)
+                    if let span = parser.lastEmittedSpan {
+                        if firstAdmittedOffset == nil { firstAdmittedOffset = span.start }
+                        lastAdmittedConfirmedOffset = span.confirmedAt
+                    }
                 }
             } catch {
                 failure = error
+            }
+            // A recording cutoff ends at the first access unit whose end is confirmed at or
+            // after the request: the next unit began after the stop, so the clip holds every
+            // picture begun before it, each confirmed whole.
+            if let cutoff = cutoffOffset, case .active = selection.end,
+               let span = parser.lastEmittedSpan, span.confirmedAt >= cutoff {
+                cutoffOffset = nil
+                selection.close(to: .recordingCutoff)
             }
         }
         if let failure { throw failure }

@@ -1,7 +1,7 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: the app's receive session. It runs the integrated GogglesLinkReceive
-// pipeline IN-PROCESS (the reviewed receive library, VideoToolbox player and AVFoundation
+// The app's receive session. It runs the integrated GogglesLinkReceive
+// pipeline IN-PROCESS (the receive library, VideoToolbox player and AVFoundation
 // recorder), hosting the player's display layer in the receive view. The only subprocess is
 // the Python USB/RNDIS bridge, which the pipeline supervises. This mirrors how the app keeps
 // Swift logic in-process and delegates the Python/USB part to a supervised child (the send
@@ -65,6 +65,11 @@ final class ReceiveSessionModel {
     var devFileURL: URL?
 
     private var pipeline: ReceivePipeline?
+    /// Identifies the current run. Events of an earlier run are ignored: a late event from a
+    /// finished pipeline can never change the state of the one that replaced it.
+    private(set) var runGeneration = 0
+    /// The newest snapshot applied for this run (`ReceiveSnapshot.sequence`).
+    private var appliedSequence = -1
     private let pythonPath: String
     private let bridgeScriptPath: String
     private let libusbPath: String?
@@ -133,18 +138,30 @@ final class ReceiveSessionModel {
             timing: timing, playbackEnabled: true, recordingURL: recordURL,
             recordingFileType: recordURL?.pathExtension.lowercased() == "mov" ? .mov : .mp4,
             allowSoftwareFallback: true, pacePlayback: true)
+        // Events reach the model in the order the pipeline emitted them, through one stream per
+        // run consumed by one main-actor task (not one task per event, whose order is not
+        // guaranteed).
+        runGeneration += 1
+        appliedSequence = -1
+        let generation = runGeneration
+        let (events, continuation) = AsyncStream<ReceiveEvent>.makeStream()
         let pipeline = ReceivePipeline(
             configuration: config, source: source, display: displaySink,
             scheduler: StreamPlayer.mainQueueScheduler,
-            onEvent: { [weak self] event in
-                Task { @MainActor in self?.handle(event) }
+            onEvent: { event in
+                continuation.yield(event)
+                if case .exit = event { continuation.finish() }
             })
+        Task { @MainActor [weak self] in
+            for await event in events { self?.handle(event, generation: generation) }
+        }
         self.pipeline = pipeline
         do {
             try pipeline.start()
             isRunning = true
             isStarting = false
         } catch {
+            continuation.finish()
             lastError = String(describing: error)
             isStarting = false
             self.pipeline = nil
@@ -166,32 +183,61 @@ final class ReceiveSessionModel {
     }
 
     /// Read-only discovery of DJI device candidates via the bridge's --list mode.
+    ///
+    /// The spawn itself lives in the receive package (`BridgeDiscovery`), beside the
+    /// streaming supervisor: the app does not create processes for the goggles outside the
+    /// boundary, and a hung enumeration is bounded and killed there.
     func discoverDevices() {
         guard !isDiscovering else { return }
         isDiscovering = true
-        let python = pythonPath
-        let script = bridgeScriptPath
-        let libusb = libusbPath
-        let root = upstreamRoot
+        let configuration = BridgeDiscoveryConfiguration(
+            pythonPath: pythonPath, bridgeScriptPath: bridgeScriptPath,
+            libusbPath: libusbPath, upstreamRoot: upstreamRoot)
         Task.detached {
-            let result = ReceiveSessionModel.runDiscovery(python: python, script: script,
-                                                         libusb: libusb, upstream: root)
+            let result = BridgeDiscovery.discover(configuration: configuration)
             await MainActor.run {
-                self.candidates = result.candidates
-                if self.selectedDeviceID == nil { self.selectedDeviceID = result.candidates.first?.id }
-                if let diagnostic = result.diagnostic, result.candidates.isEmpty {
-                    self.lastError = "Discovery: \(diagnostic)"
-                }
+                self.applyDiscovery(result)
                 self.isDiscovering = false
             }
         }
     }
 
+    /// True when discovery found more than one device and none is chosen yet: Start stays
+    /// disabled until the user picks one (the view says so).
+    var needsDeviceChoice: Bool { candidates.count > 1 && selectedDevice == nil }
+
+    /// Installs one discovery result. Selection follows the repository's no-guess rule (never
+    /// "the first DJI device"): a remembered choice is kept only while that exact bus/port is
+    /// still present; a single candidate is the unambiguous choice; with several and no valid
+    /// remembered choice nothing is selected, so Start is disabled until the user chooses.
+    func applyDiscovery(_ result: BridgeDiscoveryResult) {
+        candidates = result.candidates.map {
+            ReceiveDeviceCandidate(bus: $0.bus, portPath: $0.portPath)
+        }
+        selectedDeviceID = Self.resolveSelection(previous: selectedDeviceID, candidates: candidates)
+        if let diagnostic = result.diagnostic, result.candidates.isEmpty {
+            lastError = "Discovery: \(diagnostic)"
+        }
+    }
+
+    /// The selection after a discovery: the remembered one if still present, else the only
+    /// candidate, else none (zero candidates, or several with no deliberate choice).
+    static func resolveSelection(previous: String?, candidates: [ReceiveDeviceCandidate]) -> String? {
+        if let previous, candidates.contains(where: { $0.id == previous }) { return previous }
+        return candidates.count == 1 ? candidates[0].id : nil
+    }
+
     // MARK: events
 
-    private func handle(_ event: ReceiveEvent) {
+    /// Applies one event of run `generation`. The run is over (Start is offered again) only once
+    /// its terminal snapshot — the one carrying the exit code — has been applied: by then the
+    /// pipeline has settled its bridge child and decided its recording.
+    func handle(_ event: ReceiveEvent, generation: Int) {
+        guard generation == runGeneration else { return }
         switch event {
         case .snapshot(let snap):
+            guard snap.sequence > appliedSequence else { return }
+            appliedSequence = snap.sequence
             snapshot = snap
             if snap.exitCode != nil {
                 isRunning = false
@@ -200,7 +246,7 @@ final class ReceiveSessionModel {
                 if let reason = snap.failureReason, !snap.cancelled { lastError = reason }
             }
         case .state(let state, _):
-            if state == .failed { isRunning = false; isStarting = false }
+            if state == .failed { isStarting = false }
         case .error(_, let text):
             lastError = text
         case .log, .exit:
@@ -264,46 +310,5 @@ final class ReceiveSessionModel {
             }
         }
         return nil
-    }
-
-    private nonisolated static func runDiscovery(python: String, script: String, libusb: String?,
-                                     upstream: String?) -> (candidates: [ReceiveDeviceCandidate], diagnostic: String?) {
-        guard FileManager.default.isExecutableFile(atPath: python) else {
-            return ([], "Python not found at \(python)")
-        }
-        guard FileManager.default.fileExists(atPath: script) else {
-            return ([], "bridge script not found at \(script) (set GL_DEV_ROOT to the mac-app directory)")
-        }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: python)
-        var args = ["-B", "-s", "-u", script, "--list"]
-        if let libusb { args += ["--libusb", libusb] }
-        process.arguments = args
-        var env = ProcessInfo.processInfo.environment
-        if let upstream { env["GL_UPSTREAM"] = upstream }
-        process.environment = env
-        let out = Pipe()
-        let err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        do { try process.run() } catch {
-            return ([], "could not start the bridge: \(error.localizedDescription)")
-        }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        let errData = err.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let text = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            return ([], "bridge --list exited \(process.terminationStatus): \(text)")
-        }
-        guard let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            return ([], "bridge --list returned no parseable candidates")
-        }
-        let candidates = array.compactMap { entry -> ReceiveDeviceCandidate? in
-            guard let bus = entry["bus"] as? Int, let path = entry["port_path"] as? [Int]
-            else { return nil }
-            return ReceiveDeviceCandidate(bus: bus, portPath: path)
-        }
-        return (candidates, candidates.isEmpty ? "no DJI device found on USB" : nil)
     }
 }

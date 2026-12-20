@@ -3,7 +3,7 @@
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 
 The struct sizes and offsets are the values measured from libusb.h with a C
-offsetof probe on this machine (see VERIFICATION.md of the #262 transport job):
+offsetof probe on this machine:
 a ctypes layout that drifts from the header would corrupt memory on a real bus,
 so the numbers are pinned as literals. No test loads a real library.
 

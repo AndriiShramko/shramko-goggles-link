@@ -104,6 +104,7 @@ func describe(_ end: SelectionEnd) -> String {
     case .active: return "still active"
     case .endOfStream: return "end of stream"
     case .durationLimitReached: return "duration limit reached"
+    case .recordingCutoff: return "recording cutoff at a confirmed picture boundary"
     case .aborted(let reason): return "aborted: \(reason)"
     case .failed(let reason): return "failed: \(reason)"
     }
@@ -232,7 +233,7 @@ func runPlayback(_ arguments: Arguments) -> Int32 {
                         }
                         break readLoop
                     }
-                    // F1: a permanent parameter-set change ends output for this session.
+                    // A permanent parameter-set change ends output for this session.
                     // The batch's samples (all from before the change) were just played,
                     // so nothing delivered is left unplayed; stop feeding now and latch
                     // the reason so a later interrupt cannot hide it.
@@ -324,7 +325,7 @@ func runPlayback(_ arguments: Arguments) -> Int32 {
         print("          first frame: stream \(String(format: "%.3f", CMTimeGetSeconds(first))) s")
     }
     // The receiver's exclusion buckets, so a user can see why pictures were not
-    // delivered (F1: a parameter-set change is visible here, not a silent freeze).
+    // delivered (a parameter-set change is visible here, not a silent freeze).
     print("          receiver exclusions: lead-in \(outcomes.leadInPicturesExcluded), "
         + "pre-sync \(outcomes.preSyncPicturesExcluded), "
         + "B/non-IP \(outcomes.unsupportedBOrNonIPPictures), field \(outcomes.unsupportedFieldPictures), "

@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE integration behaviour: delayed/bursty transport arrival, a transport failure
+// Integration behaviour: delayed/bursty transport arrival, a transport failure
 // mid-stream, and a slow display consumer. These exercise the bounded buffering and
 // backpressure of the integrated pipeline with controlled offline producers and a fake
 // bridge — no hardware. The recorder's own writer-backpressure and cross-filesystem cases
@@ -50,14 +50,15 @@ final class IntegrationBehaviorTests: XCTestCase {
             sys.stdout.buffer.write(struct.pack('<I', len(chunk)) + chunk)
             sys.stdout.buffer.flush(); n += 1
             time.sleep(\(delay))
-        ev('stats', units=n, bytes=len(data), dropped=0)
-        ev('state', state='stopped'); ev('exit', code=0)
+        ev('stats', units=n, accepted=n, bytes=len(data), dropped=0,
+           protocol_dropped=0, refused_after_error=0, framing_skipped_bytes=0, framing_errors=0, stalls=0)
+        ev('state', state='stopped'); ev('ended', reason='duration', code=0); ev('exit', code=0)
         """
         try body.write(to: script, atomically: true, encoding: .utf8)
         return script
     }
 
-    func testBurstyDelayedArrivalRecordsEveryPicture() throws {
+    func testBurstyDelayedArrivalRecordsEveryConfirmedPicture() throws {
         let dir = try ReceiveTestSupport.scratch("bursty")
         defer { try? FileManager.default.removeItem(at: dir) }
         let stream = dir.appendingPathComponent("s.h264")
@@ -72,11 +73,19 @@ final class IntegrationBehaviorTests: XCTestCase {
                                                       bus: 1, portPath: [1])),
             display: HeadlessDisplaySink(), scheduler: StreamPlayer.inlineScheduler, onEvent: { _ in })
         let snap = try ReceiveTestSupport.run(pipeline)
-        XCTAssertEqual(snap.exitCode, 0, "bursty arrival is healthy: \(snap.failureReason ?? "none")")
-        XCTAssertEqual(snap.picturesWritten, 48, "every picture of the bursty stream is recorded")
+        // Bursty arrival stays healthy; the duration end is a live end, so
+        // the one unconfirmed final picture is withheld and accounted and the verified
+        // prefix is retained as incomplete — never published as complete.
+        XCTAssertEqual(snap.exitCode, 1,
+                       "an incomplete recording is not a complete success: "
+                       + "\(snap.failureReason ?? "none")")
+        XCTAssertEqual(snap.picturesWritten, 47,
+                       "every confirmed picture of the bursty stream is recorded")
+        XCTAssertEqual(snap.recordingCutoffWithheldPictures, 1,
+                       "the unconfirmed final picture is withheld and accounted")
         XCTAssertGreaterThan(snap.arrival.maxInterval, 0.04, "the delayed bursts are observed in arrival diagnostics")
-        if case .published = snap.recordingOutcome {} else {
-            XCTFail("expected publication, got \(snap.recordingOutcome)")
+        if case .publishedIncomplete = snap.recordingOutcome {} else {
+            XCTFail("expected the verified prefix retained as incomplete, got \(snap.recordingOutcome)")
         }
     }
 

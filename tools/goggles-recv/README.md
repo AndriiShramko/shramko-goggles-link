@@ -152,11 +152,11 @@ confirmation, a video unit reassembled and its acknowledgement sent back).
 The USB feasibility numbers and the interface layout above are the owner's measurements
 in [issue #262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262).
 Live video reception through this native transport has since been demonstrated on real
-Goggles 3 + O4 hardware (M1 MacBook Pro) during physical qualification of the earlier
-integrated Mac receive candidates (`70a1996a` / `3830d3bf`): responsive live playback and
+Goggles 3 + O4 hardware (M1 MacBook Pro) during earlier physical testing of the
+integrated Mac receive path: responsive live playback and
 simultaneous native MP4 recording, acquisition in about 1.5 s, and a live framing
-resynchronisation. Those results belong to the earlier tested candidates, not to this
-reconciled head. A production receiver entry point now exists:
+resynchronisation. Those results were measured on earlier builds, not on this
+exact code. A production receiver entry point now exists:
 `mac-app/backend/gl_usb_bridge.py` builds this transport stack and feeds reassembled H.264
 to the integrated receive pipeline (`mac-app/player-recorder`, `GogglesLinkReceive` /
 `gl-receive`), which the native app runs in-process. Sustained-operation and
@@ -171,7 +171,7 @@ disconnect/reconnect qualification continue.
 - The [PLAN.md](../../docs/goggles-to-device/PLAN.md) targets (resolution, fps, bitrate,
   latency, dropped frames): the Mac native receive path has been physically qualified on
   real Goggles 3 + O4 (1920x1080, 30 fps, an independently verified 390-frame / 13 s MP4)
-  on the earlier integrated-pipeline candidates; sustained bitrate/latency/dropped-frame
+  with earlier builds of the integrated pipeline; sustained bitrate/latency/dropped-frame
   characterisation, and this Windows tool's own real-hardware run, are still outstanding.
   The protocol is verified against the reference implementation's own test vectors
   (`tests/test_goggles_recv.py`), and the receive-and-record path end to end against a

@@ -161,3 +161,21 @@ class LiveProtocol:
         unit.parts = [None] * count
         unit.complete = True
         return PacketResult(frame, ack, False)
+
+    def abandon_unfinished(self):
+        """Count and forget the units that can no longer complete: those still missing parts
+        although a unit that began after them has completed. A unit is otherwise counted only
+        when it is evicted, so a stream that ends, or is asked for again, would forget these
+        silently. Units after the last completed one may still be in flight and are kept.
+        Returns how many were counted (also added to ``dropped_units``)."""
+        keys = list(self._order)
+        done = [i for i, key in enumerate(keys) if self._units[key].complete]
+        if not done:
+            return 0                       # nothing completed: every unit may be in flight
+        lost = [key for key in keys[:done[-1]] if not self._units[key].complete]
+        for key in lost:
+            del self._units[key]
+        if lost:
+            self._order = deque(key for key in keys if key in self._units)
+        self.dropped_units += len(lost)
+        return len(lost)

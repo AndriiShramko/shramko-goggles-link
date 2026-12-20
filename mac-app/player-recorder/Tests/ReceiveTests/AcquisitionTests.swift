@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: phase-separated initial acquisition. The pipeline waits for the first
+// Phase-separated initial acquisition. The pipeline waits for the first
 // validated IDR in a "waitingForVideo" startup state (NOT the recovery sync window),
 // bounded by a provisional configurable monotonic acquisition deadline that fires even
 // with no data. Recording is armed independently and never gates acquisition. Stopping

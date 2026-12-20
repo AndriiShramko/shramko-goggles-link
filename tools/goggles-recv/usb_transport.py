@@ -659,7 +659,7 @@ class UsbRndisTransport:
                 self._on_message(message, arrival)
 
     def _recover_boundary_stray(self, data):
-        """Narrowest boundary-aware recovery (MAC262 physical-qualification finding).
+        """Narrowest boundary-aware recovery (a finding from physical testing on real hardware).
 
         The observed device quirk: one complete RNDIS message followed by a single
         extraneous trailing byte at a USB transfer boundary, the next transfer

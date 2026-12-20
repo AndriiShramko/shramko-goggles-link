@@ -65,6 +65,14 @@ drains compressed samples within the count and byte limits, including the
 sample currently being appended. Refusals retry with a bounded wait. The
 writer uses exact rate-derived media and movie timescales.
 
+The count bound caps *queued* work, not what one `feed` may carry. A chunk
+that yields more pictures than the bound is offered in runs that fit and the
+caller waits (bounded by `maxBackpressureWait`, never a busy spin) for the
+writer to make room in between, so one oversized batch can no longer be
+mistaken for writer backpressure. Only a writer that makes no room within the
+bound latches the loss, through the normal overflow bucket. The byte bound
+stays a hard limit (a single sample larger than it can never be waited for).
+
 A known loss closes the selection at the last provable continuous prefix.
 A picture-ID hole blocks all later pictures. If the parser reports a loss
 without identifying its location inside a batch, that entire batch is

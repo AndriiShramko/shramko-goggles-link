@@ -184,7 +184,7 @@ public enum PlaybackRun {
         /// Set when the decoder was still waiting for a validated IDR when the run ended.
         public var endedAwaitingIDR: String?
         /// Pictures the receiver rejected because the stream's parameter sets changed
-        /// mid-stream (F1). Output cannot resume in that session; a nonzero count is a
+        /// mid-stream. Output cannot resume in that session; a nonzero count is a
         /// latched material failure that survives a later cancellation.
         public var parameterSetChangePictures: Int
 
@@ -231,13 +231,13 @@ public enum PlaybackRun {
         let cancellationExplainsEnd: Bool
         switch summary.end {
         case .active, .aborted: cancellationExplainsEnd = summary.cancelled
-        case .endOfStream, .durationLimitReached, .failed: cancellationExplainsEnd = false
+        case .endOfStream, .durationLimitReached, .recordingCutoff, .failed: cancellationExplainsEnd = false
         }
         if summary.inputFailed { failures.append("the input could not be read to the end") }
         if let reason = summary.decoderUnavailable {
             failures.append("the decoder is unavailable, nothing was decoded (\(reason))")
         }
-        // F1: a permanent parameter-set change ends output for the session. It is a
+        // A permanent parameter-set change ends output for the session. It is a
         // latched material failure, reported even when a later interrupt cut the run
         // short, and it explains the end so the zero-output gates do not add a
         // secondary reason for samples that were delivered and played before it.
@@ -274,7 +274,7 @@ public enum PlaybackRun {
             if !explained, !summary.cancelled {
                 failures.append("the selection was aborted before its end")
             }
-        case .active, .endOfStream, .durationLimitReached: break
+        case .active, .endOfStream, .durationLimitReached, .recordingCutoff: break
         }
         return failures
     }

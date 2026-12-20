@@ -17,6 +17,11 @@ public enum SelectionEnd: Equatable, Sendable {
     /// The whole-slot rule reached the exact duration limit; the stream was cut on
     /// purpose, not consumed to its end.
     case durationLimitReached
+    /// An intentional recording cutoff sealed at a confirmed access-unit boundary: the last
+    /// picture was admitted only once the next unit confirmed its end, and whatever the
+    /// parser still held after that boundary was discarded and counted. A clean, deliberate
+    /// end — never a natural end of the stream, never a flush of an unconfirmed tail.
+    case recordingCutoff
     /// The caller reported a read error or an intentional cutoff (`abort`). The pending
     /// tail was discarded, never flushed, and the selection is truncated.
     case aborted(reason: String)
@@ -35,7 +40,7 @@ public enum SelectionEnd: Equatable, Sendable {
     public var isTruncated: Bool {
         switch self {
         case .aborted, .failed: return true
-        case .active, .endOfStream, .durationLimitReached: return false
+        case .active, .endOfStream, .durationLimitReached, .recordingCutoff: return false
         }
     }
 }

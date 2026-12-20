@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: a display sink for headless operation (the gl-receive command without a
+// A display sink for headless operation (the gl-receive command without a
 // window, and offline qualification). It accepts enqueued pictures and counts them but
 // presents nothing: enqueue is never presentation, so every picture stays presentation-
 // unknown. The real display is AVSampleBufferDisplaySink in the player library, hosted in

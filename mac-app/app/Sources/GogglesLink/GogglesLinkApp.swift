@@ -51,8 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let receiveRunning = ReceiveSessionModel.shared.isRunning
         guard sendRunning || receiveRunning else { return .terminateNow }
         if sendRunning { AppModel.shared.stop() }
-        // Cancel the receive run: the recorder discards its staging (nothing published on a
-        // quit), the player stops, and the supervised bridge sees its stdin close and halts.
+        // A quit is the graceful Stop for the receive run, not a Cancel: the recording is
+        // finalised and published (or published as its validated contiguous prefix), the
+        // player stops, and the supervised bridge sees its stdin close and halts. The wait
+        // below is bounded; a run that outlives it is left to the bridge's own stop, and an
+        // abrupt death can leave the recorder's hidden staging file behind.
         if receiveRunning { ReceiveSessionModel.shared.stop() }
         Task { @MainActor in
             let deadline = ContinuousClock.now + Self.quitTimeout

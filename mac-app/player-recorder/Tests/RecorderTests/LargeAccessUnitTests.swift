@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Multi-kilobyte access-unit coverage for MAC264-D. The shared fixture generator
+// Multi-kilobyte access-unit coverage. The shared fixture generator
 // writes access units of about a hundred bytes so the receiver's small-pending
 // controls stay deterministic; the original encoder-output vectors carried
 // 0.4-3.7 kB units. This control restores the larger-unit dimension with a
@@ -25,8 +25,8 @@ final class LargeAccessUnitTests: XCTestCase {
     /// prevention bytes like every other unit.
     private static func largeSEI(payloadSize: Int) -> Data {
         precondition(payloadSize > 16)
-        let text = Array("MAC264-D large-access-unit coverage: readable deterministic filler. ".utf8)
-        var payload: [UInt8] = Array("MAC264-D-LARGE-U".utf8)   // the 16-byte UUID
+        let text = Array("Large access unit coverage: readable, deterministic filler content. ".utf8)
+        var payload: [UInt8] = Array("GL-LARGE-AU-TEST".utf8)   // the 16-byte UUID
         while payload.count < payloadSize {
             payload.append(contentsOf: text.prefix(payloadSize - payload.count))
         }

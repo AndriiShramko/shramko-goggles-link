@@ -18,7 +18,10 @@ public final class StreamRecorder: @unchecked Sendable {
         public var fileType: AVFileType = .mp4
         /// Byte bound of the pending queue (the writer's own backpressure buffer).
         public var maxPendingBytes: Int = 32 << 20
-        /// Picture-count bound of the pending queue.
+        /// Picture-count bound of the pending queue. A batch larger than the bound is
+        /// offered in runs that fit and the caller waits (bounded) for the writer to make
+        /// room, so the bound caps queued work without making the outcome depend on how
+        /// the input was chunked.
         public var maxPendingPictures: Int = 512
         /// How long a refused append may keep being retried before the run is
         /// latched as lost: bounded, never a busy spin, never unbounded retries.
@@ -26,6 +29,11 @@ public final class StreamRecorder: @unchecked Sendable {
         /// An existing file at the destination is refused unless the caller
         /// explicitly authorises replacing it. The default never destroys a file.
         public var allowOverwrite = false
+        /// Consulted (without any recorder lock held) while waiting for pending-queue room.
+        /// A destructive owner action — Cancel — sets it, so discarding a run is never
+        /// delayed by a slow writer. It is never consulted on the normal acceptance path,
+        /// and it never changes a bucket: abandoned samples are still offered and counted.
+        public var shouldAbandon: (@Sendable () -> Bool)?
         /// The receive session's parser bounds (loss detection honours them).
         public var parserLimits: ParserLimits = .default
         public init() {}
@@ -75,9 +83,12 @@ public final class StreamRecorder: @unchecked Sendable {
         public var samplesQueued = 0
         /// Queued successors discarded when a loss/build failure was latched.
         public var samplesDiscardedOnLoss = 0
-        /// Queued but never attempted because the run was cancelled or timed out.
+        /// Queued but never attempted because the run was cancelled or timed out,
+        /// including an append the bounded discard gave up on: its late result is
+        /// not recorded, so it is counted here once and not as an append attempt.
         public var samplesCancelled = 0
         // Append accounting: attempts are counted separately from their outcomes.
+        // An attempt is counted when its result is recorded.
         public var appendAttempts = 0
         /// Refused appends that were re-queued and retried (never dropped).
         public var appendRefusals = 0
@@ -197,6 +208,13 @@ public final class StreamRecorder: @unchecked Sendable {
     public var lossReason: String? { lock.lock(); defer { lock.unlock() }; return latchedReason }
     /// Pictures currently waiting between offer and append (the pre-roll gauge).
     public var pendingPictures: Int { lock.lock(); defer { lock.unlock() }; return pending.count }
+    /// A single atomic snapshot of the statistics and pending depth — the two are read under one
+    /// lock so that a draining writer cannot advance between them and fabricate an accounting
+    /// deficit. Callers that need both MUST use this, never two separate accessors.
+    public var statsWithPending: (stats: Stats, pending: Int) {
+        lock.lock(); defer { lock.unlock() }
+        return (stateStats, pending.count)
+    }
     public var pendingHighWater: (pictures: Int, bytes: Int) {
         lock.lock(); defer { lock.unlock() }
         return (peakPendingPictures, peakPendingBytes)
@@ -250,6 +268,16 @@ public final class StreamRecorder: @unchecked Sendable {
     /// already recorded is preserved: call `finish()` afterwards to finalise it.
     /// The session's `samplesEmitted` is never treated as a delivery count when
     /// this throws: only `stateStats.picturesWritten` is writer acceptance.
+    ///
+    /// A chunk can carry more pictures than the pending bound (a local file read,
+    /// a burst over the transport, or a source whose pictures are small). The
+    /// bound is a bound on *queued* work, not on what one `feed` may contain, so
+    /// the batch is offered in runs that fit the room left and the caller waits —
+    /// bounded, never a busy spin — for the writer to make room in between. The
+    /// bound itself is unchanged: a writer that accepts no media for
+    /// `maxBackpressureWait` still latches a loss through the normal overflow
+    /// bucket. Offering a whole batch atomically instead would make the outcome
+    /// depend on how the input happened to be chunked.
     public func feed(_ chunk: Data) throws {
         lock.lock()
         guard started else { lock.unlock(); throw RecorderError.notStarted }
@@ -257,6 +285,48 @@ public final class StreamRecorder: @unchecked Sendable {
         guard !finishRequested else { return }
         try receiveLocked { try session.feed(chunk) }
         schedulePumpLocked()
+    }
+
+    /// Waits (bounded, lock released) for room in the pending queue: picture room and byte
+    /// room. Called with the lock held and returns with it held. False when the wait is over —
+    /// the deadline passed, the run is stopping/finishing, or a loss or writer failure was
+    /// latched — so the caller offers the rest through the normal path and every sample still
+    /// lands in exactly one explicit bucket. Never a busy spin.
+    ///
+    /// Waiting for byte room is what removes the last chunking dependence of the picture bound:
+    /// a cumulative byte-bound drop would otherwise still depend on how the input was
+    /// chunked. A single sample larger than the whole byte bound can never be waited for, so it
+    /// is offered at once and dropped through the normal overflow bucket (unchanged).
+    private func waitForRoomLocked(deadline: DispatchTime, nextBytes: Int) -> Bool {
+        // A degenerate picture bound cannot be waited for: the normal offer path drops and
+        // latches it at once, exactly as before.
+        guard options.maxPendingPictures > 0 else { return false }
+        while true {
+            let pictureFull = pending.count >= options.maxPendingPictures
+            let byteFull = options.maxPendingBytes > 0
+                && nextBytes <= options.maxPendingBytes
+                && pendingBytes + nextBytes > options.maxPendingBytes
+            guard pictureFull || byteFull else { return true }
+            if stopping || finishRequested || writerFailed != nil || latchedReason != nil {
+                return false
+            }
+            if DispatchTime.now() >= deadline { return false }
+            let abandon = options.shouldAbandon
+            lock.unlock()
+            if abandon?() ?? false {
+                lock.lock()
+                return false
+            }
+            Thread.sleep(forTimeInterval: retryBackoff)
+            lock.lock()
+        }
+    }
+
+    /// The media bytes of one sample as the writer will account them (0 when it carries no
+    /// data buffer, which `offerLocked` refuses before the bound check).
+    private static func mediaBytes(_ sample: ReceiveSample) -> Int {
+        guard let buffer = CMSampleBufferGetDataBuffer(sample.sample) else { return 0 }
+        return CMBlockBufferGetDataLength(buffer)
     }
 
     /// The direct offer seam used by writer tests.
@@ -269,6 +339,12 @@ public final class StreamRecorder: @unchecked Sendable {
     /// Reconcile only arrays actually returned by the session. Parser losses can
     /// omit a picture ID entirely, and the batch counters cannot locate that
     /// boundary. Keep the previously established prefix in that case.
+    ///
+    /// The batch is offered in runs that fit the pending bound: a chunk larger than
+    /// the bound (a file read, a transport burst) is not itself an overflow, exactly as
+    /// A judges a chunk larger than its own parser bound. Between runs the writer pump
+    /// gets a bounded chance to drain; only a writer that makes no room within
+    /// `maxBackpressureWait` latches the loss.
     private func receiveLocked(_ receive: () throws -> [ReceiveSample]) throws {
         let before = session.outcomes
         let samples: [ReceiveSample]
@@ -283,12 +359,79 @@ public final class StreamRecorder: @unchecked Sendable {
             || after.parser.abandonedGroups > before.parser.abandonedGroups {
             latch("the parser reported a loss within the input batch")
         }
-        for sample in samples { offerLocked(sample) }
+        let deadline = DispatchTime.now() + options.maxBackpressureWait
+        let sizes = samples.map(Self.mediaBytes)
+        var index = 0
+        while index < samples.count {
+            guard waitForRoomLocked(deadline: deadline, nextBytes: sizes[index]) else {
+                // No room within the bound, or the run is ending: the rest goes through the
+                // normal path so the overflow/loss/failure bucket explains it.
+                while index < samples.count {
+                    offerLocked(samples[index])
+                    index += 1
+                }
+                break
+            }
+            var take = min(max(1, options.maxPendingPictures - pending.count),
+                           samples.count - index)
+            if options.maxPendingBytes > 0 {
+                // Take only what fits the byte room (all samples are known to fit an empty
+                // queue here; a sample larger than the bound keeps the old drop behaviour).
+                var room = options.maxPendingBytes - pendingBytes
+                var fits = 0
+                while fits < take, sizes[index + fits] <= room {
+                    room -= sizes[index + fits]
+                    fits += 1
+                }
+                if fits > 0 { take = fits }
+            }
+            for sample in samples[index..<(index + take)] { offerLocked(sample) }
+            index += take
+            schedulePumpLocked()
+        }
         if let lastOfferedPictureID,
            after.picturesSeen - after.cutoffPicturesExcluded > lastOfferedPictureID + 1 {
             latch("the receive session withheld a picture after the recorded prefix")
         }
         observeOutcomesLocked()
+    }
+
+    /// Stops the recording at the next confirmed picture boundary while the source keeps
+    /// running (an individual "stop recording"). A read boundary is not a picture boundary,
+    /// so the picture still open here is admitted only once the next unit confirms its end;
+    /// keep feeding until `isCutoffSealed`, then `finish()`. `finish()` never flushes a
+    /// sealed tail as if the stream had ended. If the source stalls, `sealCutoffNow()`
+    /// withholds the unconfirmed picture (counted) instead.
+    public func requestCutoff() {
+        lock.lock(); defer { lock.unlock() }
+        guard started, !finishRequested else { return }
+        session.sealAtNextBoundary()
+        observeOutcomesLocked()
+    }
+
+    /// Seals a requested cutoff without waiting for the confirming unit: the open picture is
+    /// withheld and counted (`receiveOutcomes.cutoffWithheldOpenPictures`).
+    public func sealCutoffNow() {
+        lock.lock(); defer { lock.unlock() }
+        guard started, !finishRequested else { return }
+        session.sealNow()
+        observeOutcomesLocked()
+    }
+
+    /// True once a requested cutoff has been sealed at a picture boundary.
+    public var isCutoffSealed: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return session.outcomes.end == .recordingCutoff
+    }
+
+    /// The recorded span in bytes fed to this recorder: where its first admitted picture
+    /// began and the position that confirmed the end of its last admitted picture. Nil until
+    /// a picture has been admitted. Offsets do not depend on how the input was chunked.
+    public var admittedByteSpan: (start: Int, confirmedEnd: Int)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let start = session.firstAdmittedOffset,
+              let end = session.lastAdmittedConfirmedOffset else { return nil }
+        return (start, end)
     }
 
     /// Reports a read error or an intentional cutoff: nothing is flushed, the
@@ -320,7 +463,24 @@ public final class StreamRecorder: @unchecked Sendable {
     /// The writer deadline bounds append retries and AVFoundation finish waiting.
     /// Cleanup joins the owned queue before returning. The optional cancellation
     /// check runs at the publication boundary, after the structural walk.
+    ///
+    /// `publicationVeto` is the caller's evidence that its source lost data this recorder
+    /// could not see (for example, transport loss reported upstream of the receive session).
+    /// It is asked once, at the publication boundary after structural verification. A
+    /// non-nil reason withholds publication under ANY name: the finalised file is retained
+    /// under the visible unpublished name and reported as `verificationFailed`, because a
+    /// loss at an unknown position means no prefix of it is verified.
+    ///
+    /// `liveEndTail`: the input ended because a LIVE transport ended (a
+    /// whole-session stop, a duration expiry), not because a file or standalone stream ran to
+    /// its own EOF. The session then withholds a final picture no following unit confirmed
+    /// instead of flushing it, and when it did, this recorder latches that truthful reason:
+    /// the recording is the verified contiguous prefix, published only as explicitly
+    /// incomplete (the incomplete-prefix policy). A tail whose last picture WAS confirmed publishes complete —
+    /// the final picture is never deleted blindly.
     public func finish(timeout: TimeInterval = 15,
+                       liveEndTail: Bool = false,
+                       publicationVeto: () -> String? = { nil },
                        isInterrupted: () -> Bool = { false },
                        checkDestination: () throws -> Void = {}) throws -> FinishOutcome {
         lock.lock()
@@ -338,8 +498,19 @@ public final class StreamRecorder: @unchecked Sendable {
         // EOF can produce the very first selected picture. Run the tail before
         // checking whether the writer exists.
         acceptingFinishTail = true
-        do { try receiveLocked { try session.finish() } }
+        let withheldBefore = session.outcomes.cutoffWithheldOpenPictures
+        do {
+            if liveEndTail {
+                try receiveLocked { try session.finishAtLiveEnd() }
+            } else {
+                try receiveLocked { try session.finish() }
+            }
+        }
         catch { /* receiveLocked latches the first construction failure. */ }
+        if liveEndTail, latchedReason == nil,
+           session.outcomes.cutoffWithheldOpenPictures > withheldBefore {
+            latch(Self.liveEndWithheldTailReason)
+        }
         acceptingFinishTail = false
 
         let deadline = DispatchTime.now() + timeout
@@ -420,6 +591,13 @@ public final class StreamRecorder: @unchecked Sendable {
             throw RecorderError.verificationFailed(
                 report.failureSummary, retainedUnpublished: retained)
         }
+        if let veto = publicationVeto() {
+            // Structurally sound, but the source reported a loss this recorder could not
+            // locate: neither the requested name nor the incomplete-prefix name is
+            // defensible, so the file is retained unpublished and reported.
+            let retained = retainStaging()
+            throw RecorderError.verificationFailed(veto, retainedUnpublished: retained)
+        }
 
         let destination = reason == nil ? url : incompleteURL()
         let mode: DestinationPublisher.Mode = reason == nil && options.allowOverwrite ? .overwrite : .createOnly
@@ -447,6 +625,14 @@ public final class StreamRecorder: @unchecked Sendable {
         let stats = self.stats
         return stats.samplesQueued == written && stats.samplesOffered == written
     }
+
+    /// The truthful incomplete-prefix reason latched when a LIVE transport ended with its
+    /// final picture unconfirmed: the picture was withheld, and what is
+    /// published is the verified contiguous prefix that ends before it (the incomplete-prefix policy).
+    static let liveEndWithheldTailReason =
+        "the live stream ended with its final picture unconfirmed: no following unit proved "
+        + "its access unit complete, so the picture was withheld and the recording is the "
+        + "verified prefix that ends before it"
 
     private func recordWarnings(_ warnings: [String]) {
         guard !warnings.isEmpty else { return }
@@ -570,7 +756,7 @@ public final class StreamRecorder: @unchecked Sendable {
         case .aborted(let reason):
             latch("the input ended unrecoverably: \(reason)")
             return
-        case .active, .endOfStream, .durationLimitReached:
+        case .active, .endOfStream, .durationLimitReached, .recordingCutoff:
             break
         }
         if outcomes.syncRequired {
@@ -624,6 +810,11 @@ public final class StreamRecorder: @unchecked Sendable {
                 }
             } catch {
                 lock.lock()
+                if pending.isEmpty {
+                    // Swept by a discard that gave up on this append: already counted.
+                    lock.unlock()
+                    continue
+                }
                 stateStats.appendAttempts += 1
                 stateStats.samplesTerminalFailure += 1
                 removeHeadLocked()
@@ -634,6 +825,17 @@ public final class StreamRecorder: @unchecked Sendable {
             }
 
             lock.lock()
+            // The append ran without the lock. A discard whose bounded join gave up on it
+            // (`cancelAndDiscard`) sweeps the queue from another thread, so the head this
+            // append took may already be counted in `samplesCancelled` and gone from
+            // `pending`. Its late result changes nothing: removing the head again would trap
+            // on the empty queue, and counting it (as an attempt or an outcome) would count
+            // it twice. Only the sweep empties the queue off this queue, and no sample is
+            // queued after it.
+            if pending.isEmpty {
+                lock.unlock()
+                continue
+            }
             stateStats.appendAttempts += 1
             switch result {
             case .appended(let bytes):
@@ -705,17 +907,39 @@ public final class StreamRecorder: @unchecked Sendable {
         signal?.signal()
     }
 
+    /// Discards everything the run produced: the queue is swept, the writer cancelled and the
+    /// owned staging removed. The join is **bounded**: a writer pump wedged inside a
+    /// synchronous AVFoundation append must not make Cancel or a finish-timeout cleanup wait
+    /// for ever. On expiry the work is abandoned with an explicit warning and the hidden
+    /// staging file is left in place — an abrupt stop can leave one, and silently blocking
+    /// instead would be worse than saying so.
     private func cancelAndDiscard() {
-        queue.sync {
+        let done = DispatchSemaphore(value: 0)
+        queue.async { [weak self] in
+            guard let self else { done.signal(); return }
+            self.lock.lock()
+            self.sweepCancelledLocked()
+            let writer = self.engine
+            self.engine = nil
+            self.lock.unlock()
+            writer?.cancel()
+            self.discardStaging()
+            done.signal()
+        }
+        if done.wait(timeout: .now() + Self.discardTimeout) == .timedOut {
+            // Account the work here instead (the abandoned block may run later and find an
+            // empty queue); the engine reference stays with the block so it is cancelled once.
+            recordWarnings(["the writer did not answer within \(Int(Self.discardTimeout)) s; "
+                + "the writer is abandoned and the hidden staging file (if any) is left in place"])
             lock.lock()
             sweepCancelledLocked()
-            let writer = engine
-            engine = nil
             lock.unlock()
-            writer?.cancel()
-            discardStaging()
         }
     }
+
+    /// Bound on the discard join. Long enough for a normal cancel, short enough that a
+    /// wedged writer cannot hold the owner past any reasonable shutdown budget.
+    private static let discardTimeout: TimeInterval = 2
 
     // MARK: owned-file helpers (R7 names, R7 semantics)
 

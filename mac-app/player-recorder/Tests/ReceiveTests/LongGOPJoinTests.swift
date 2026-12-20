@@ -1,7 +1,7 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE Stage B root-cause reproduction (offline, deterministic): the live
-// camera uses a long GOP (Burst 1: 1 IDR in 415 pictures / 13.8 s). Joining mid-GOP,
+// Root-cause reproduction (offline, deterministic): the live
+// camera uses a long GOP (a captured burst: 1 IDR in 415 pictures / 13.8 s). Joining mid-GOP,
 // the receiver correctly withholds dependent pictures until a validated IDR; the
 // player's sync window (10 s of stream = 300 pictures at 30 fps) is applied to the
 // INITIAL join as well as recovery, so it expires before the next IDR arrives.

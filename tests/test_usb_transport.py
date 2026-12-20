@@ -458,7 +458,7 @@ class BulkTest(unittest.TestCase):
 
 
 class BoundaryStrayRecoveryTest(unittest.TestCase):
-    """MAC262 physical-qualification finding: one trailing stray byte at a validated
+    """Finding from physical testing on real hardware: one trailing stray byte at a validated
     USB transfer boundary. The narrowest recovery (exactly one pending byte, a valid
     new-transfer PACKET_MSG header that frames a whole message) is counted and
     observable; every ambiguous/truncated/malformed case keeps the strict fatal

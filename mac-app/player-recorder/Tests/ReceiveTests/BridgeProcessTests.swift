@@ -1,12 +1,12 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: the USB bridge supervision and the pipeline-over-bridge path, exercised
+// The USB bridge supervision and the pipeline-over-bridge path, exercised
 // against a FAKE bridge script (no hardware, no libusb). The fake speaks the bridge's
 // documented channel contract — length-prefixed binary units on stdout, JSON events on
 // stderr, parent-watch stdin — so these tests pin the Swift supervisor's deframing, event
 // parsing, cancellation and child reaping, and the complete receive→record path over a
-// supervised transport source. The real USB path is qualified by the MAC262 transport
-// tests and the separately approved physical procedure.
+// supervised transport source. The real USB path is qualified by the transport
+// tests and a separate physical-hardware procedure.
 import Foundation
 import XCTest
 import GogglesLinkPlayback
@@ -29,6 +29,12 @@ final class BridgeProcessTests: XCTestCase {
         p.parse_args()
         def ev(e, **k):
             sys.stderr.write(json.dumps({'event': e, **k}) + '\\n'); sys.stderr.flush()
+        # The SIGINT handler is installed BEFORE streaming, as in the production bridge. The
+        # stdin watcher is started only when the bridge will wait for a stop: a daemon thread
+        # blocked in `read()` at interpreter shutdown makes `Py_FinalizeEx` abort (SIGABRT).
+        stop = threading.Event()
+        def onsig(*a): stop.set()
+        signal.signal(signal.SIGINT, onsig)
         ev('state', state='starting')
         data = open('\(stream.path)', 'rb').read()
         ev('state', state='streaming')
@@ -37,11 +43,9 @@ final class BridgeProcessTests: XCTestCase {
             chunk = data[i:i+4096]
             sys.stdout.buffer.write(struct.pack('<I', len(chunk)) + chunk)
             sys.stdout.buffer.flush(); n += 1
-        ev('stats', units=n, bytes=len(data), dropped=0)
-        \(exitAfter ? "ev('state', state='stopped'); ev('exit', code=0); sys.exit(0)" : "")
-        stop = threading.Event()
-        def onsig(*a): stop.set()
-        signal.signal(signal.SIGINT, onsig)
+        ev('stats', units=n, accepted=n, bytes=len(data), dropped=0,
+           protocol_dropped=0, refused_after_error=0, framing_skipped_bytes=0, framing_errors=0, stalls=0)
+        \(exitAfter ? "ev('state', state='stopped'); ev('ended', reason='duration', code=0); ev('exit', code=0); sys.exit(0)" : "")
         def watch():
             try:
                 while sys.stdin.buffer.read(4096): pass
@@ -49,7 +53,7 @@ final class BridgeProcessTests: XCTestCase {
             stop.set()
         threading.Thread(target=watch, daemon=True).start()
         while not stop.is_set(): time.sleep(0.02)
-        ev('state', state='stopped'); ev('exit', code=0)
+        ev('state', state='stopped'); ev('ended', reason='stop_requested', code=0); ev('exit', code=0)
         """
         try body.write(to: script, atomically: true, encoding: .utf8)
         return script
@@ -108,11 +112,20 @@ final class BridgeProcessTests: XCTestCase {
             display: HeadlessDisplaySink(), scheduler: StreamPlayer.inlineScheduler,
             onEvent: { _ in })
         let snap = try ReceiveTestSupport.run(pipeline)
-        XCTAssertEqual(snap.exitCode, 0, "failure: \(snap.failureReason ?? "none")")
-        XCTAssertEqual(snap.picturesWritten, 48, "the bridge-delivered fixture records fully")
+        // The live transport ended with its final access unit unconfirmed —
+        // no following unit proved picture 48's end, so it is withheld and accounted and the
+        // verified 47-picture prefix is retained as explicitly incomplete (the incomplete-prefix policy). The
+        // bridge path itself recorded every confirmed picture of the delivered stream.
+        XCTAssertEqual(snap.exitCode, 1,
+                       "an incomplete recording is not a complete success: "
+                       + "\(snap.failureReason ?? "none")")
+        XCTAssertEqual(snap.picturesWritten, 47,
+                       "every confirmed picture of the bridge-delivered fixture is recorded")
+        XCTAssertEqual(snap.recordingCutoffWithheldPictures, 1,
+                       "the unconfirmed final picture is withheld and accounted")
         XCTAssertGreaterThan(snap.bridgeUnits, 0, "bridge unit counters are observed")
-        if case .published = snap.recordingOutcome {} else {
-            XCTFail("expected publication over the bridge, got \(snap.recordingOutcome)")
+        if case .publishedIncomplete = snap.recordingOutcome {} else {
+            XCTFail("expected the verified prefix retained as incomplete, got \(snap.recordingOutcome)")
         }
     }
 

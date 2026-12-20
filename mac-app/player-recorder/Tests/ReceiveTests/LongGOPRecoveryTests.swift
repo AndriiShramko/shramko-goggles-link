@@ -1,18 +1,18 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE U1 investigation: long-GOP RECOVERY after an established-stream loss, distinguished
-// from initial acquisition (N11). These exercise the production receiver + player + batch driver
-// through the pipeline. They CHARACTERISE the consequence of the reviewed bounded recovery window
+// Investigation: long-GOP RECOVERY after an established-stream loss, distinguished
+// from initial acquisition. These exercise the production receiver + player + batch driver
+// through the pipeline. They CHARACTERISE the consequence of the bounded recovery window
 // (10 s of stream) on a long-GOP source — they do NOT widen it, relax validation, or change policy.
 //
 //   * A loss whose next IDR arrives within the recovery window recovers (output resumes).
 //   * A loss on a long GOP whose next IDR is beyond the window expires the recovery window: an
 //     honest failure, and the recording keeps only its validated contiguous prefix.
 //
-// Initial acquisition is bounded by the pipeline's acquisition deadline (N11), NOT this window;
-// recovery after a known loss uses the reviewed window. The remaining recovery-policy decision
-// (whether a long-GOP source warrants a different recovery bound) is an owner decision informed
-// by the live IDR-interval measurement — see FINDINGS-DISPOSITION U1.
+// Initial acquisition is bounded by the pipeline's acquisition deadline, NOT this window;
+// recovery after a known loss uses the window. The remaining recovery-policy decision
+// (whether a long-GOP source warrants a different recovery bound) is a product decision, to be informed
+// by a live IDR-interval measurement.
 import CoreMedia
 import Foundation
 import XCTest
@@ -21,9 +21,9 @@ import GogglesLinkPlayer
 import GogglesLinkRecorder
 @testable import GogglesLinkReceive
 
-final class U1RecoveryTests: XCTestCase {
+final class LongGOPRecoveryTests: XCTestCase {
     private func scratch() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("u1-recovery-\(UUID().uuidString)")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("long-gop-recovery-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
@@ -149,7 +149,7 @@ final class U1RecoveryTests: XCTestCase {
         XCTAssertGreaterThan(snap.frameNumDiscontinuities, 0, "the loss was observed")
         XCTAssertFalse(snap.failureReason?.contains("sync window") == true,
                        "recovery within the window does not expire: \(snap.failureReason ?? "none")")
-        // The recorder's reviewed integrity policy: after a known loss it keeps only its verified
+        // The recorder's integrity policy: after a known loss it keeps only its verified
         // contiguous prefix (it does not resume recording across the gap), so the run is exit 1
         // with an incomplete prefix — distinct from the beyond-window playback FAILURE below.
         if case .publishedIncomplete = snap.recordingOutcome {} else {
@@ -165,7 +165,7 @@ final class U1RecoveryTests: XCTestCase {
     func testLongGOPRecoveryBeyondTheWindowExpiresAndKeepsThePrefix() throws {
         let dir = try scratch(); defer { try? FileManager.default.removeItem(at: dir) }
         // A single IDR (long GOP); drop picture 50 -> no further IDR; >300 pictures withheld
-        // (>10 s at 30 fps) -> the reviewed recovery window expires.
+        // (>10 s at 30 fps) -> the recovery window expires.
         let full = try ReceiveTestSupport.encode(frames: 500, keyframeInterval: 1000)
         let stream = dropPicture(full, at: 50)
         let file = dir.appendingPathComponent("s.h264"); try stream.write(to: file)
@@ -190,7 +190,7 @@ final class U1RecoveryTests: XCTestCase {
         XCTAssertLessThan(snap.picturesWritten, 200, "only the contiguous prefix, not the whole stream")
     }
 
-    // MARK: initial acquisition is NOT the recovery window (the N11 distinction)
+    // MARK: initial acquisition is NOT the recovery window
 
     func testInitialAcquisitionUsesTheAcquisitionDeadlineNotTheRecoveryWindow() throws {
         let dir = try scratch(); defer { try? FileManager.default.removeItem(at: dir) }

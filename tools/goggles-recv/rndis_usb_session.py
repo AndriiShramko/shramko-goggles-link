@@ -49,7 +49,7 @@ from usb_transport import TransportError
 DEFAULT_PACKET_FILTER = 0x0000000F
 
 #: How often the control channel is polled for a pending device message (the
-#: RNDIS interrupt endpoint is deliberately not used; see DESIGN.md).
+#: RNDIS interrupt endpoint is deliberately not used).
 CONTROL_POLL_SECONDS = 0.05
 
 #: One complete RNDIS message: MessageType, MessageLength. The 8-byte header is

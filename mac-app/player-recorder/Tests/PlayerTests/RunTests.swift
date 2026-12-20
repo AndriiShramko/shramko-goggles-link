@@ -289,7 +289,7 @@ final class RunTests: XCTestCase {
     /// correction touches. Only the cancel ends the read; the writer never closes.
     func testANamedPipeReaderCancelsWhileItsWriterStaysOpen() {
         let path = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mac264c-fifo-cancel-\(UUID().uuidString)").path
+            .appendingPathComponent("fifo-cancel-\(UUID().uuidString)").path
         XCTAssertEqual(mkfifo(path, 0o600), 0, "a test FIFO")
         defer { unlink(path) }
         let readEnd = open(path, O_RDONLY | O_NONBLOCK)

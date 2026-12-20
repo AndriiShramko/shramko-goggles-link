@@ -1,17 +1,16 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE timing architecture. The receive library and the recorder require an
-// explicit rational rate (their reviewed contract, unchanged): the integration layer is
+// Timing architecture. The receive library and the recorder require an
+// explicit rational rate (their contract, unchanged): the integration layer is
 // the caller that chooses it. This type records WHERE the rate came from and keeps arrival
 // timing strictly separate from presentation timing. USB arrival intervals are diagnostic
 // only — they are never treated as authoritative source timestamps, and no silent
-// frame-rate default is introduced. See ARCHITECTURE.md (timing) for the evidence,
-// limitations and the live observations still required before final acceptance.
+// frame-rate default is introduced. Live observations on real goggles are still outstanding.
 import Foundation
 import GogglesLinkPlayback
 
 /// The caller's timing CHOICE for one run, resolved by the pipeline to an explicit rational
-/// rate before the receiver/recorder are created (their reviewed contract is unchanged: they
+/// rate before the receiver/recorder are created (their contract is unchanged: they
 /// always receive an explicit rate). `.automatic` derives the rate from the stream's own
 /// SPS/VUI timing evidence; it never silently assumes a fixed rate. `.nominal` and
 /// `.override` are the explicit choices preserved from the interim design.
@@ -141,7 +140,7 @@ public struct ArrivalDiagnostics: Sendable, Equatable {
 /// Delivered-picture cadence diagnostics: the rate at which the receiver actually delivers
 /// supported pictures, measured over host wall time. This is distinct from unit ARRIVAL
 /// (ArrivalDiagnostics) and from the declared stream rate: it lets the next physical test
-/// compare the source-declared nominal rate against the actual picture cadence (e.g. Burst B
+/// compare the source-declared nominal rate against the actual picture cadence (e.g. a captured live burst
 /// delivered ~25 fps against a nominal 30). It is a diagnostic only — it never drives the
 /// stream clock or the recording timestamps. Bounded: running aggregates only.
 public struct PictureCadence: Sendable, Equatable {

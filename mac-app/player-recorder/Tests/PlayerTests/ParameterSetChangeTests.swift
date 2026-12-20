@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// F1 regression (MAC-PIPELINE): a permanent mid-stream parameter-set change must not
+// Regression: a permanent mid-stream parameter-set change must not
 // end as a healthy run. The receiver rejects every picture after the change and output
 // cannot resume in that session; the player must stop feeding, latch an explicit failure
 // that survives a later interrupt, report the receiver's exclusion count, and still play
@@ -25,7 +25,7 @@ final class ParameterSetChangeTests: XCTestCase {
         XCTAssertGreaterThan(deliveredA.count, 0, "the first stream plays")
         _ = try session.feed(b)
         // A different-resolution stream binds different parameter sets: the receiver rejects
-        // those pictures as a definite parameter-set change (the F1 trigger). The exact
+        // those pictures as a definite parameter-set change. The exact
         // placement of parameter sets in real encoder output varies, so the robust property
         // is that the change is counted, not a per-picture delivery tally.
         XCTAssertGreaterThan(session.outcomes.unsupportedParameterSetChangePictures, 0,
@@ -82,7 +82,7 @@ final class ParameterSetChangeTests: XCTestCase {
 
     /// Mirrors the command's read loop: feed a batch, play its samples, then stop on a
     /// change. The samples delivered before the change must all be played — the defect
-    /// the reviewer flagged in the scratch prototype was stopping before playing them.
+    /// found in an earlier prototype was stopping before playing them.
     func testSamplesDeliveredBeforeTheChangeAreStillPlayed() throws {
         let a = try RealStream.encode(frames: 60, keyframeInterval: 30, width: 160, height: 90)
         let b = try RealStream.encode(frames: 60, keyframeInterval: 30, width: 320, height: 180)
@@ -131,7 +131,7 @@ final class ParameterSetChangeTests: XCTestCase {
 
     private func runPlayer(_ stream: Data, label: String) throws -> (status: Int32, stdout: String, stderr: String) {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("f1-\(label)-\(UUID().uuidString)")
+            .appendingPathComponent("parameter-set-\(label)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let input = dir.appendingPathComponent("stream.h264")

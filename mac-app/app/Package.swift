@@ -6,8 +6,8 @@ let package = Package(
     name: "GogglesLink",
     platforms: [.macOS(.v14)],
     dependencies: [
-        // The reviewed receive/playback/recording package and the integrated receive
-        // pipeline (MAC-PIPELINE). A local path dependency: the app runs the pipeline
+        // The receive/playback/recording package and the integrated receive
+        // pipeline. A local path dependency: the app runs the pipeline
         // in-process and hosts its display layer; only the Python USB bridge is a child.
         .package(path: "../player-recorder"),
     ],

@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: hosts the receive player's AVSampleBufferDisplayLayer in a SwiftUI view.
+// Hosts the receive player's AVSampleBufferDisplayLayer in a SwiftUI view.
 // The layer is owned by the ReceiveSessionModel's display sink and touched only on the main
 // actor (the player's display scheduler is the main queue). Enqueue is not presentation:
 // this view shows whatever the layer presents; the UI labels decoded/enqueued counts as

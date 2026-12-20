@@ -192,7 +192,7 @@ class NativePumpTest(unittest.TestCase):
         self.pump()
         self.assertIn('event handling failed', self.transport.failure)
         # a broken event loop cannot complete cancelled transfers, so close()
-        # must report the incomplete reap and leave the handle alone (R1)
+        # must report the incomplete reap and leave the handle alone
         self.transport.close()
         self.assertTrue(self.transport.reap_incomplete)
         self.assertEqual(self.dll.closed, [])
@@ -216,7 +216,7 @@ class NativeCloseTest(unittest.TestCase):
         try:
             self.lib.close()
         except ln.LibUsbError:
-            pass        # the R1 test deliberately leaves a handle unreaped
+            pass        # this test deliberately leaves a handle unreaped
 
     def test_close_cancels_reaps_frees_releases_and_closes_in_order(self):
         self.transport.open()

@@ -1,9 +1,9 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: command-level contract of gl-receive (the built executable). Pins the automatic
+// Command-level contract of gl-receive (the built executable). Pins the automatic
 // timing default for the supported --usb live path, the --auto choice for file sources, the
 // preserved explicit-rate requirement for file/pipe, and the deliberate-duration clean stop
-// (N13) end-to-end through the command's exit code and JSON events.
+// end-to-end through the command's exit code and JSON events.
 import Foundation
 import XCTest
 import GogglesLinkPlayback

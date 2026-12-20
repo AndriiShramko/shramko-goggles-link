@@ -1,11 +1,11 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE commissioning corrections, exercised on the PRODUCTION state-transition path
+// Commissioning corrections, exercised on the PRODUCTION state-transition path
 // with a scripted fake bridge (real length-prefixed stdout + JSON stderr, no hardware):
-//   N12 — transport state is independent of media acquisition; a transport "streaming" event
+//   (1) transport state is independent of media acquisition; a transport "streaming" event
 //         never sets the media state, and a late transport event never regresses an acquired
 //         media state. Media stays waitingForVideo until the first validated IDR.
-//   N13 — a deliberate duration expiry is a clean stop (before AND after acquisition), while an
+//   (2) a deliberate duration expiry is a clean stop (before AND after acquisition), while an
 //         unexpected EOF / transport failure stays a failure and cannot be concealed by a
 //         coincident duration expiry or Stop.
 //   Loss observability — the bridge stats counters (writer-queue, reassembly, framing) and the
@@ -93,7 +93,7 @@ final class CommissioningTests: XCTestCase {
                                       pacePlayback: false, acquisitionTimeout: timeout)
     }
 
-    // MARK: N12 — transport state independent of media acquisition
+    // MARK: transport state independent of media acquisition
 
     func testTransportStreamingDoesNotSetMediaStreaming() throws {
         let dir = try scratch(); defer { try? FileManager.default.removeItem(at: dir) }
@@ -185,7 +185,7 @@ final class CommissioningTests: XCTestCase {
         XCTAssertFalse(regressed, "a late transport event must not regress the media state")
     }
 
-    // MARK: N13 — deliberate duration expiry vs unexpected EOF
+    // MARK: deliberate duration expiry vs unexpected EOF
 
     func testDurationExpiryBeforeAcquisitionIsCleanStop() throws {
         let dir = try scratch(); defer { try? FileManager.default.removeItem(at: dir) }
@@ -213,8 +213,15 @@ final class CommissioningTests: XCTestCase {
         let dir = try scratch(); defer { try? FileManager.default.removeItem(at: dir) }
         let record = dir.appendingPathComponent("clip.mp4")
         let hex = try idrUnitHex()
+        // The expiry is a live end — the stream's last picture is confirmed by
+        // a following delimiter unit and the bridge's terminal statistics are truthful,
+        // so the recording publishes complete, exactly as a checked close should.
         let script = try scriptBridge(dir: dir, steps: [
             ["unit": hex],
+            ["unit": "0000000109f00000000167"],
+            ["event": "stats", "fields": ["units": 2, "accepted": 2, "dropped": 0,
+                                           "protocol_dropped": 0, "refused_after_error": 0,
+                                           "framing_skipped_bytes": 0, "framing_errors": 0, "stalls": 0]],
             ["sleep": 0.3],
             ["event": "ended", "fields": ["reason": "duration", "code": 0]],
             ["exit": 0],

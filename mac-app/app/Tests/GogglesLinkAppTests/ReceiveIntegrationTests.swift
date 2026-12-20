@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE: the app's receive session exercised end-to-end on its offline path (a file
+// The app's receive session exercised end-to-end on its offline path (a file
 // source, no hardware). Proves the in-process pipeline the app runs — receive → VideoToolbox
 // playback → AVFoundation recording — drives the observable model state and publishes a
 // verified recording. The USB source is qualified by the bridge tests and the physical
@@ -290,5 +290,75 @@ struct ReceiveIntegrationTests {
         #expect(snap.failureReason?.contains("--fps") == true,
                 "asks for an explicit rate: \(snap.failureReason ?? "nil")")
         #expect(!FileManager.default.fileExists(atPath: record.path))
+    }
+}
+// Lifecycle and event-order rules of the app's receive model (offline, file source).
+extension ReceiveIntegrationTests {
+    private func runningModel(frames: Int, in dir: URL) throws -> ReceiveSessionModel {
+        let stream = dir.appendingPathComponent("s-\(UUID().uuidString).h264")
+        try encode(frames: frames).write(to: stream)
+        let model = ReceiveSessionModel()
+        model.devFileURL = stream
+        model.useNominal = true
+        model.start()
+        return model
+    }
+
+    private func waitForEnd(_ model: ReceiveSessionModel) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while model.isRunning, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    @Test("A failed state event does not release the Start guard before the terminal snapshot")
+    func failedStateKeepsTheGuardUntilTerminal() async throws {
+        let dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = try runningModel(frames: 600, in: dir)
+        #expect(model.isRunning)
+        model.handle(.state(.failed, detail: nil), generation: model.runGeneration)
+        #expect(model.isRunning, "the run is over only with its terminal snapshot")
+        #expect(!model.canStart)
+        model.cancel()
+        try await waitForEnd(model)
+        #expect(!model.isRunning)
+        #expect(model.snapshot.exitCode != nil)
+    }
+
+    @Test("An older snapshot never overwrites a newer one")
+    func staleSnapshotIsIgnored() async throws {
+        let dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = try runningModel(frames: 30, in: dir)
+        try await waitForEnd(model)
+        let terminal = model.snapshot
+        #expect(terminal.exitCode != nil)
+        var stale = ReceiveSnapshot()
+        stale.sequence = 1
+        model.handle(.snapshot(stale), generation: model.runGeneration)
+        #expect(model.snapshot == terminal, "the terminal snapshot stays")
+    }
+
+    @Test("Events of an earlier run never change the run that replaced it")
+    func earlierRunEventsAreIgnored() async throws {
+        let dir = try scratch()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = try runningModel(frames: 30, in: dir)
+        try await waitForEnd(model)
+        let firstGeneration = model.runGeneration
+        let firstTerminal = model.snapshot
+        let stream = dir.appendingPathComponent("second.h264")
+        try encode(frames: 600).write(to: stream)
+        model.devFileURL = stream
+        model.start()
+        #expect(model.isRunning)
+        var late = firstTerminal
+        late.sequence = Int.max
+        model.handle(.snapshot(late), generation: firstGeneration)
+        #expect(model.isRunning, "a late terminal snapshot of the first run is ignored")
+        model.cancel()
+        try await waitForEnd(model)
+        #expect(!model.isRunning)
     }
 }

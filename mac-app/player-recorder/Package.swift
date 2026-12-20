@@ -27,7 +27,7 @@ let package = Package(
         .library(name: "GogglesLinkPlayback", targets: ["GogglesLinkPlayback"]),
         .library(name: "GogglesLinkRecorder", targets: ["GogglesLinkRecorder"]),
         .executable(name: "gl-record", targets: ["gl-record"]),
-        // MAC-PIPELINE: the integrated receive pipeline and its headless command.
+        // The integrated receive pipeline and its headless command.
         .library(name: "GogglesLinkReceive", targets: ["GogglesLinkReceive"]),
         .executable(name: "gl-receive", targets: ["gl-receive"]),
     ],
@@ -53,12 +53,16 @@ let package = Package(
         .target(name: "GogglesLinkRecorder", dependencies: ["GogglesLinkPlayback"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
         .executableTarget(name: "gl-record", dependencies: ["GogglesLinkPlayback", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
         .testTarget(name: "RecorderTests", dependencies: ["GogglesLinkPlayback", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
-        // MAC-PIPELINE: the integrated receive pipeline (transport supervision, fan-out,
+        // The integrated receive pipeline (transport supervision, fan-out,
         // timing policy, lifecycle) and its headless command. Its tests reuse the receiver's
         // tracked encoder-output vectors (resolved relative to the source tree) and a real
         // VideoToolbox encoder; no separate fixture target is involved.
         .target(name: "GogglesLinkReceive", dependencies: ["GogglesLinkPlayback", "GogglesLinkPlayer", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
         .executableTarget(name: "gl-receive", dependencies: ["GogglesLinkReceive", "GogglesLinkPlayback", "GogglesLinkPlayer", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
-        .testTarget(name: "ReceiveTests", dependencies: ["GogglesLinkReceive", "GogglesLinkPlayback", "GogglesLinkPlayer", "GogglesLinkRecorder"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
+        // Harness/ holds the regression material
+        // (byte-identical copies) and the reconstructed simulation source; the tests resolve
+        // them relative to the compiled source file (the ReceiveTestSupport.fixture pattern),
+        // so they are excluded from the bundle rather than declared as resources.
+        .testTarget(name: "ReceiveTests", dependencies: ["GogglesLinkReceive", "GogglesLinkPlayback", "GogglesLinkPlayer", "GogglesLinkRecorder"], exclude: ["Harness"], swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
     ]
 )

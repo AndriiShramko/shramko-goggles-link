@@ -1,10 +1,10 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC-PIPELINE automatic source-rate handling, on the production pipeline path. The `.automatic`
+// Automatic source-rate handling, on the production pipeline path. The `.automatic`
 // policy derives the explicit rate from the stream's own SPS/VUI timing (never a silent fixed
 // default), labels its source honestly (vuiFixed exact / vuiNominal source-declared), and fails
 // honestly asking for an explicit rate when timing evidence is absent or contradictory. The
-// reviewed receiver/recorder explicit-rate contract is preserved; explicit/nominal choices are
+// receiver/recorder explicit-rate contract is preserved; explicit/nominal choices are
 // unchanged. Crafted VUI-bearing SPS fixtures make the resolution deterministic; real encoder
 // pictures exercise acquisition + recording downstream of resolution.
 import CoreMedia

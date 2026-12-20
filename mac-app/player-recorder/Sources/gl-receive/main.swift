@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// gl-receive (MAC-PIPELINE): the integrated receive command. It runs the complete native
+// gl-receive: the integrated receive command. It runs the complete native
 // pipeline — transport source → H.264 receive → VideoToolbox playback and AVFoundation
 // recording — headless (or with --window), emitting JSON-line events on stdout. It is the
 // offline-qualification and CLI entry point; the native app runs the same GogglesLinkReceive
@@ -117,7 +117,9 @@ let usage = """
 
     Events are JSON lines on stdout. Exit 0 on a clean end, a deliberate duration expiry or Ctrl-C;
     exit 1 on a material failure (a parameter-set change, an unresolved sync window, an unreadable
-    input, an unexpected EOF, a recording that could not be published); exit 2 on a usage error.
+    input, an unexpected EOF, a recording that could not be published, a bridge child that could
+    not be confirmed reaped); exit 2 on a usage error. With --usb the command exits only after
+    the bridge child has been reaped, or after the bounded escalation reported that it was not.
     """
 
 func report(_ text: String) {
@@ -202,10 +204,16 @@ func run() -> Int32 {
     if arguments.noPlayback { config.pacePlayback = false }
 
     let out = FileHandle.standardOutput
+    // Signalled once the terminal `exit` event has been written. The command waits for it, bounded
+    // (`terminalEventWait`) so a reader that stopped reading stdout cannot hold the process; if
+    // the bound expires that is said on stderr. The process exit status is the authoritative
+    // result either way.
+    let exitWritten = DispatchSemaphore(value: 0)
     let pipeline = ReceivePipeline(configuration: config, source: source, display: display,
                                    scheduler: scheduler,
                                    onEvent: { event in
                                        out.write(Data((event.jsonLine + "\n").utf8))
+                                       if case .exit = event { exitWritten.signal() }
                                    })
 
     // Cancellation armed before anything slow: SIGINT cancels the run (exit 0).
@@ -221,7 +229,7 @@ func run() -> Int32 {
 
     // A wall-clock duration timer for file/pipe sources. For --usb the bridge owns the duration
     // and announces a deliberate completion (the `ended` event), so no duplicate timer is armed
-    // here — the pipeline classifies that completion as a clean stop (N13), not an EOF failure.
+    // here — the pipeline classifies that completion as a clean stop, not an EOF failure.
     var timer: DispatchSourceTimer?
     if let duration = arguments.duration, !arguments.usb {
         let t = DispatchSource.makeTimerSource(queue: .main)
@@ -248,6 +256,12 @@ func run() -> Int32 {
     watcher.start()
     while done.wait(timeout: .now() + 0.05) == .timedOut {
         RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+    }
+    // The exit code is set just before the last snapshot and the `exit` event are written.
+    let terminalEventWait: TimeInterval = 2
+    if exitWritten.wait(timeout: .now() + terminalEventWait) == .timedOut {
+        report("gl-receive: the final snapshot and exit events were not written to stdout within "
+            + "\(Int(terminalEventWait)) s; the exit status (\(exitBox.value)) is the result")
     }
     timer?.cancel()
     interrupt.cancel()
