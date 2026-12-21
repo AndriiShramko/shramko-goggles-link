@@ -66,13 +66,31 @@ Template: `docs/wip/183-release.md` on origin/train-183. No launcher run against
   README. Checks: test_start_notice 12 passed; docs tests 313 passed, 6 skipped; `--only G1,G5,G6,LINKS --base
   origin/main` 4 run, 0 failed; `git diff --name-only f8b4511a` outside tests, docs, windows-native, README,
   llms.txt, AGENTS.md: empty.
-- [ ] R2. CI on the docs head, both runners green (flaky watchdog test: one rerun of the failed job allowed); PR #424
-  ready; `gh pr merge 424 --merge --admin`; code = installer: `git diff --quiet f8b4511a origin/main -- . ':!tests'
-  ':!docs' ':!windows-native' ':!README.md' ':!llms.txt' ':!AGENTS.md'`.
-- [ ] R3. `build_feed.py --check`; annotated tag v1.8.4 on the merge; GitHub release (notes, no installer, latest).
-- [ ] R4. Site: set_release 1.8.4 (exe of build-f8b4511), lacks 1.8.3, check, build, backup, sync-files, sync-api,
-  dist; verify-live --only=gate, outside_check, form_health 60; site commit pushed.
-- [ ] R5. Update feed serial +1, latest 1.8.4, safety false; community.json rebuilt; both read back.
+- [x] R2. CI on 62a941c5 (docs head): `gates (ubuntu-24.04)` and `gates (windows-2022)` completed success, no rerun
+  needed (the flaky watchdog test failed on 5452595b only; it goes to the 1.8.5 lane, test code unchanged here).
+  origin/main was still 732d3c0f (ancestor of the head). PR #424 marked ready, `gh pr merge 424 --merge --admin`
+  (reason in the merge commit body, no comment): merge 690f4a3f. `git diff --quiet f8b4511a origin/main -- .
+  ':!tests' ':!docs' ':!windows-native' ':!README.md' ':!llms.txt' ':!AGENTS.md'`: equal (code = installer
+  38627e78...d099); main tree = 62a941c5.
+- [x] R3. `build_feed.py --check`: snapshot up to date. Annotated tag v1.8.4 on 690f4a3f (tag object f330302e);
+  GitHub release https://github.com/AndriiShramko/shramko-goggles-link/releases/tag/v1.8.4 (notes from
+  docs/releases/1.8.4.md with absolute links + Issues and pull requests + People, 0 assets, latest).
+- [x] R4. Site release 0.6.27 (live /release.json, before 0.6.26): set_release 1.8.4 (exe of build-f8b4511 =
+  manifest = G8, 63617268 B), lacks 1.8.3 (4 languages, 243-255 chars), check, build (Node 22.12), backup room,
+  sync-files, sync-api, dist (`C:/dev/ggl-wt/logs-184/site184.sh`, log `site184.log`). verify-live --only=gate
+  332/332 PASS (pages en/pl/uk/ru show 1.8.4 and its SHA-256; offer = goggles-release.json 1.8.4). The chain's bash
+  died after verify-live (its background wrapper ended at 04:44 while the chain went on), so outside_check and
+  form_health ran once by hand afterwards: outside check ALL PASS (79 PASS; 1.8.4 from the hub's address: 200,
+  63617268 B, SHA-256 38627e78...), form_health 60 PASS (0 answers other than 200, 5 browsers 200). Site commit
+  713e7ba pushed.
+- [x] R5. Feed 22338983 on update-feed: serial 24, latest 1.8.4, safety false; update_feed_check OK. Read back: Pages 24,
+  raw 24, jsDelivr 23 at first then 24 after a cache purge. community.json rebuilt (71 people), validates, unchanged:
+  raw and jsDelivr equal the local file. (The feed commit carries only the Co-Authored-By trailer, as the 1.8.3 feed
+  commit did; no Signed-off-by. Not amended: no force push.)
+- [ ] R6. §5 not done here (lane-worker): the lead hands it out. Open follow-ups for the lead: F1 and the flaky
+  `test_watchdog_sh` total-cap test (1.8.5 lane), F2, N1 (B-070 note text), Integra A/B for 1.8.4 (late watcher on
+  the bench; not part of this release), the replies on the 12 PRs (still open on GitHub) and issues #69, #27, #28,
+  #33, #34, #241.
 
 ## Notes
 
@@ -86,3 +104,7 @@ Template: `docs/wip/183-release.md` on origin/train-183. No launcher run against
   CI poll that ran `gh` outside the repo without `-R`. One background chain (lock, gates, wait for CI, G7, inventory,
   reruns) plus one CI loop cut the waiting to two notifications. Cheaper: keep the chain and poll scripts in
   `lead-tools/` with the repo passed by `-R`, and name them in the brief.
+- train-184 release run (~30 replies): the most turns went to the docs commit (finding and softening Stop claims in
+  three files, G8 facts into five) and to the site chain, whose bash died when its background wrapper ended, so the
+  last two checks ran by hand. Cheaper: start long chains with `nohup`/`setsid` and a summary file, and keep one
+  `release_184.sh` template (tag, release body from the notes, site, feed) in lead-tools.
