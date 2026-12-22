@@ -1,5 +1,5 @@
-{"schema": 1, "serial": 24, "latest": "1.8.4", "date": "2026-12-21", "safety": false,
- "fixed": ["Reports no longer carry the goggles' serial number",
-           "Goggles 3 that Windows has not set up yet: step 2 waits and explains (up to 5 minutes)",
-           "Another program's adb is named; Ask for analog goes as a request, not an error"],
+{"schema": 1, "serial": 25, "latest": "1.8.5", "date": "2026-12-22", "safety": true,
+ "fixed": ["Goggles 3 no longer stay in their relaxed security mode after Stop (a rare case)",
+           "Goggles 3: a frozen USB link reconnects instead of ending the session",
+           "Integra and Goggles 2: the screen capture starts again when Windows stops it"],
  "rollout_percent": 100}

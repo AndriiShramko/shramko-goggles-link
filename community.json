@@ -5,7 +5,7 @@
   "name": "Andrii Shramko",
   "url": "https://github.com/AndriiShramko"
  },
- "generated": "2026-12-17",
+ "generated": "2026-12-21",
  "join": [
   {
    "action": "Test on your goggles",
@@ -156,6 +156,31 @@
    "kinds": {
     "bug_report": 0,
     "code": 0,
+    "goggles_test": 0,
+    "help": 1,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-21",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/411",
+     "what": "Beginners have a step-by-step guide to 360 video in DJI Goggles 3"
+    }
+   ],
+   "login": "ayoobekerja8-sys",
+   "name": "ayoobekerja8-sys",
+   "tier": "supporter",
+   "url": "https://github.com/ayoobekerja8-sys",
+   "what": "Beginners have a step-by-step guide to 360 video in DJI Goggles 3"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
@@ -292,7 +317,7 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
-    "code": 7,
+    "code": 9,
     "goggles_test": 2,
     "help": 0,
     "idea": 0,
@@ -300,6 +325,18 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-21",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/403",
+     "what": "A second copy of the Mac launcher is refused before it touches the goggles"
+    },
+    {
+     "date": "2026-12-21",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/404",
+     "what": "On Linux a run with sudo after a normal one no longer claims that a copy is already running"
+    },
     {
      "date": "2026-12-14",
      "kind": "code",
@@ -1480,6 +1517,49 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
+    "code": 4,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-21",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/418",
+     "what": "An N3 stream that sends no picture now ends as an error that says why"
+    },
+    {
+     "date": "2026-12-21",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/419",
+     "what": "Closing the window during an N3 stream no longer waits too long for slow goggles"
+    },
+    {
+     "date": "2026-12-21",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/421",
+     "what": "If stopping an N3 stream fails too, you still see the error that ended it first"
+    },
+    {
+     "date": "2026-12-21",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/422",
+     "what": "PCs without an NVIDIA card can try the experimental N3 stream too"
+    }
+   ],
+   "login": "Mative21",
+   "name": "Mative21",
+   "tier": "builder",
+   "url": "https://github.com/Mative21",
+   "what": "An N3 stream that sends no picture now ends as an error that says why"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
     "code": 1,
     "goggles_test": 0,
     "help": 0,
@@ -1843,6 +1923,31 @@
    "kinds": {
     "bug_report": 0,
     "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-21",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/416",
+     "what": "Pilots who read Bengali have a guide in their own language"
+    }
+   ],
+   "login": "shahemtiaj",
+   "name": "shahemtiaj",
+   "tier": "supporter",
+   "url": "https://github.com/shahemtiaj",
+   "what": "Pilots who read Bengali have a guide in their own language"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
@@ -1887,6 +1992,31 @@
    "tier": "first-pr",
    "url": "https://github.com/Stevenfrancis2",
    "what": "Thought of holding every game at the pace of the goggles"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-21",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/409",
+     "what": "The Mac app shows one Dock icon while it captures instead of two"
+    }
+   ],
+   "login": "suhanoves",
+   "name": "suhanoves",
+   "tier": "first-pr",
+   "url": "https://github.com/suhanoves",
+   "what": "The Mac app shows one Dock icon while it captures instead of two"
   },
   {
    "area": "",
