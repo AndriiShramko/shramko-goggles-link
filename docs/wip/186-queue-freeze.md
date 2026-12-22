@@ -111,10 +111,10 @@ about 20 s a minute, and p95 allows 3 s of them late. By the lead's rule the lat
 | 0.02 (now) | 10 / 16 / 58 | 14.7 s | 979 ms |
 | 1.0 | 12 / 62 / 65 | 0 | 90 ms |
 
-Ways to have all three, for the lead to decide, neither built:
-- **On this PC:** `-nonref_p 1` of h264_nvenc makes every second picture one that nothing refers to, so a burst can be thinned
-  without waiting for a key. Simulated: 12 / 21 / 43, nothing still, longest 80 ms at 43 holes. The option is in the shipped
-  ffmpeg 9.1; not tried on the encoder or the goggles, and it costs some compression.
+Ways out, for the lead to decide, neither built:
+- **On this PC:** pictures nothing refers to, so a burst can be thinned without waiting for a key. `-nonref_p 1` of h264_nvenc
+  does not give them: tried on 22.12.2026, ignored without a message (`186-nonref.md`). Temporal layers of NVENC might, but
+  the shipped ffmpeg has no option for them, and in the replay even they do not hold all three limits.
 - **In the receiver:** let the display queue show the newest decoded picture when more than one or two wait, instead of one
   per refresh in order. Then a burst costs nothing on either side and `PanelLead` could go.
 
