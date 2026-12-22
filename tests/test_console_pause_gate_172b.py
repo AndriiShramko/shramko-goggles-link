@@ -11,7 +11,7 @@ import pytest
 import shramko_goggles_link as app
 import test_analog_read as trd
 import winpnp
-from gui import analog as an
+from analog import panel as an
 
 A = 'Goggles3-753XN9N702FSPF'
 KEY_A = an.bus_key(A)

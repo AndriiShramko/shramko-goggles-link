@@ -1,5 +1,5 @@
 {
- "about": "Spec 1.7.1 A2: facts -> row and primary button (gui/analog.py choose_row). Stage 6 drives the DOM test from the same table.",
+ "about": "Spec 1.7.1 A2: facts -> row and primary button (analog/panel.py choose_row). Stage 6 drives the DOM test from the same table.",
  "cases": [
   {"name": "nothing on USB", "facts": {"usb": "none", "channel_present": true}, "row": "none", "primary": null},
   {"name": "two DJI devices", "facts": {"usb": "two", "channel_present": true}, "row": "two", "primary": null},

@@ -13,7 +13,7 @@ import pytest
 
 import goggles_usb
 import test_analog_read as trd
-from gui import analog as an
+from analog import panel as an
 
 E3_ID = 'USB\\VID_2CA3&PID_0020\\E3G'
 E3_BUS = 'e3t-753XN9N702FSPF'

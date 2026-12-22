@@ -1242,7 +1242,7 @@ TG_NO_ANSWER = 'the goggles did not answer the read-only check for Analog FPV (t
 # user's language; pinned equal by tests/test_analog_coexist_1412c.py.
 ANALOG_IN_MEMORY_TEXT = ('Analog FPV may still run on the goggles until they are switched off. Switch the goggles '
                          'off and on, then press Check my goggles and start again.')
-ANALOG_PANEL_STATE = ('ShramkoGogglesLink', 'analog', 'panel-state.json')     # gui/analog_runner.default_base()
+ANALOG_PANEL_STATE = ('ShramkoGogglesLink', 'analog', 'panel-state.json')     # analog.runner.default_base()
 _PANEL_FACTS = ('analog_seen', 'keep', 'try_up', 'power_cycle_unknown', 'keep_goggles', 'power_cycle_goggles')
 
 
@@ -1265,7 +1265,7 @@ def analog_in_memory(st, out):
 
 def analog_seen():
     """D13: True when the Analog FPV panel of this PC ever saw the analog on goggles: its panel-state.json
-    (%LOCALAPPDATA%, gui/analog_runner.default_base) holds `analog_seen` or any fact, or exists and cannot be read.
+    (%LOCALAPPDATA%, analog.runner.default_base) holds `analog_seen` or any fact, or exists and cannot be read.
     PC-wide: the adb serial cannot tell goggles apart (D2), so the deploy has no goggles key. No file: never seen."""
     import json
     root = os.environ.get('LOCALAPPDATA') or str(Path.home())

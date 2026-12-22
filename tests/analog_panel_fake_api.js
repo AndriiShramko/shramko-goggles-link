@@ -1,5 +1,5 @@
 // lane 171-analog 6b-2: a fake window.pywebview.api for the real shell.html in headless Edge (tests/test_analog_panel.py).
-// window.CASES (set by the test) = [{name, snap}] where snap is the snapshot gui/analog.py would send for an A2 fixture
+// window.CASES (set by the test) = [{name, snap}] where snap is the snapshot analog/panel.py would send for an A2 fixture
 // row (choose_row of its facts). The harness opens the panel, shows every snapshot through ggl.analogRender and writes,
 // per case, the visible action buttons, the primary ones, the row text and the visible links out into
 // <pre id="analog-out"> as JSON.

@@ -35,7 +35,7 @@ def test_readme_leads_through_the_program_not_to_the_old_release():
 
 def test_the_builtin_channel_still_marks_v031_old():
     import json
-    chan = json.loads((ROOT / 'gui' / 'analog_channel_builtin.json').read_text(encoding='utf-8'))
+    chan = json.loads((ROOT / 'analog' / 'analog_channel_builtin.json').read_text(encoding='utf-8'))
     text = json.dumps(chan)
     assert 'v0.3.1-alpha' in text
     assert '"status": "old"' in text

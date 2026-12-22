@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from gui import analog_channel as ch
+from analog import channel as ch
 
 _KIT = Path(__file__).parent / 'fixtures' / 'analog' / 'channel_kit.py'
 _spec = importlib.util.spec_from_file_location('analog_channel_kit', _KIT)

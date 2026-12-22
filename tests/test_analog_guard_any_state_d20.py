@@ -6,8 +6,8 @@ import pytest
 
 import test_analog_read as trd
 import test_analog_runner as tr
-from gui import analog as an
-from gui import analog_runner as ar
+from analog import panel as an
+from analog import runner as ar
 from test_analog_keep_per_goggles import A, SwitchAdb, nodes_of
 
 NEVER = ('start', 'install', 'update', 'boot_switch', 'try')

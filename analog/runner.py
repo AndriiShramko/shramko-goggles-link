@@ -47,7 +47,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from gui import analog_channel as ch
+from . import channel as ch
 
 CONTRACT = 1
 PROTOCOL = 'menu-cli/1'

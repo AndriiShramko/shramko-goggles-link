@@ -57,7 +57,7 @@ LINKS = {                             # fixed links of the Join block and the au
     'start_here': REPO + '/discussions/55',
     'ideas': REPO + '/discussions/categories/ideas',
     # u166-analog (owner 08.12): the sibling project's pages. 1.7.1 (lane 171-analog): the Windows Analog FPV panel has
-    # no doors any more (its one link out is gui/analog.py more()); these three stay for the Mac app's ProjectLink.swift
+    # no doors any more (its one link out is analog/panel.py more()); these three stay for the Mac app's ProjectLink.swift
     'analog_repo': ANALOG_REPO,
     'analog_issues': ANALOG_REPO + '/issues',
     'analog_join': ANALOG_REPO + '/issues/28',

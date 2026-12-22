@@ -40,8 +40,8 @@ import threading
 import time
 from pathlib import Path
 
-from gui import analog_channel as ch
-from gui import analog_runner as ar
+from . import channel as ch
+from . import runner as ar
 
 GOGGLES3_DEVICE = 'e3t_zv902'
 GOGGLES3_CODE = 'zv902'             # the model code of its USB identity answer "E3T ZV902" (item 6)

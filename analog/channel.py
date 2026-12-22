@@ -3,7 +3,7 @@
 A new analog version reaches this program as a new signed `analog-channel.json` on the `channel` branch of the analog
 repository, with no new Goggles Link release. This module fetches it (raw.githubusercontent.com, else jsDelivr),
 checks it in the contract's order and keeps the last good copy. It never runs anything (the runner is
-gui/analog_runner.py): the package part below downloads a version's zip, checks it and unpacks it for the runner.
+analog/runner.py): the package part below downloads a version's zip, checks it and unpacks it for the runner.
 
 Checks, in order; the serial and the cache are written only after all of them pass:
 1. bytes: at most MAX_FILE; Ed25519 over SIG_PREFIX + the bytes exactly as fetched, by one of TRUSTED_KEYS; the

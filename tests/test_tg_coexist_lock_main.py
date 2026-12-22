@@ -163,7 +163,7 @@ def test_our_own_line_is_reentrant(monkeypatch, lock):
 # -- the kill-server rule: a live other owner of lock L -> no adb kill-server ------------------------------------------
 @pytest.fixture
 def no_journal(monkeypatch):
-    from gui import analog_runner
+    from analog import runner as analog_runner
     monkeypatch.setattr(analog_runner, 'journal_live', lambda *a, **k: None)
 
 
@@ -222,7 +222,7 @@ def test_exit_stops_no_bundled_adb_while_another_program_holds_the_lock(monkeypa
 
 
 def test_runner_lock_path_is_the_launchers(monkeypatch, tmp_path):
-    from gui import analog_runner
+    from analog import runner as analog_runner
     monkeypatch.setenv('ANALOG_LOCK', str(tmp_path / 'x'))
     monkeypatch.setenv('TMP', str(tmp_path / 't'))
     assert analog_runner.default_lock_path() == tc.lock_path() == tmp_path / 'x'

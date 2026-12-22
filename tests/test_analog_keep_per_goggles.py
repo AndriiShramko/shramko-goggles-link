@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 import test_analog_read as trd
 import test_analog_runner as tr
-from gui import analog as an
-from gui import analog_runner as ar
+from analog import panel as an
+from analog import runner as ar
 from test_gui_launcher_hook import real_launcher  # noqa: F401 - the fixture of the launcher's real main()
 
 A = 'Goggles3-753XN9N702FSPF'          # trd.G3's bus name

@@ -27,7 +27,7 @@ class Clock:
 
 
 def _store(tmp_path, net, clock=None, builtin=None):
-    from gui import analog_channel as ch
+    from analog import channel as ch
     return ch.ChannelStore(tmp_path / 'channel', keys=kit.keys(), urlopen=net, clock=clock or Clock(),
                            builtin_path=builtin, ggl_version='1.7.1', adb_version=kit.ADB)
 
@@ -49,7 +49,7 @@ def _serve_both(net, data, sig):
 
 
 def test_production_keys_are_the_contract_keys():
-    from gui import analog_channel as ch
+    from analog import channel as ch
     assert {k: v.hex() for k, v in ch.TRUSTED_KEYS.items()} == {
         'mainpc-2026-12': 'e0ccf3d058580853d959675e989da6e4b1081f663fe6afdb6ba32a33be1a3071',
         'laptop-2026-12': 'a4e84f41879d8f2e76a616d1dd4efe615136be3a72c770658a84e0ff20b05400'}
@@ -231,9 +231,9 @@ def test_raw_fails_jsdelivr_is_used(tmp_path):
 def _offered_after_http_404(tmp_path, monkeypatch, net):
     """What the program would download when every fetch answers HTTP 404, and what it asked for."""
     try:
-        from gui import analog_channel as ch
-    except ImportError:  # negative control only: PR #301's gui/analog.py (manifest with a pinned fallback)
-        from gui import analog
+        from analog import channel as ch
+    except ImportError:  # negative control only: PR #301's analog/panel.py (manifest with a pinned fallback)
+        from analog import panel as analog
         monkeypatch.setattr(analog.urllib.request, 'urlopen', net)
         m = analog.AnalogApi(None, None)._manifest()
         return [m.get('url')], str(m)

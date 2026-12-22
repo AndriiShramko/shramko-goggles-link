@@ -15,7 +15,7 @@ import time
 
 import test_analog_read as trd
 import test_analog_runner as tr
-from gui import analog as an
+from analog import panel as an
 from test_analog_keep_per_goggles import A, B, SwitchAdb, _keep_on_a, nodes_of, plug
 
 

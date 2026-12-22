@@ -42,9 +42,9 @@ SKIP = {'report.send'}      # the hub upload (network); it builds no session
 def fake_analog_panel(base, spawned):
     """Lane 171-analog: the window's analog panel on fakes for the sweep (no USB bus, no network, no adb); a spawn of
     the analog CLI is recorded in `spawned` instead of run."""
-    from gui import analog as analog_mod
-    from gui import analog_channel as ch
-    from gui import analog_runner as ar
+    from analog import panel as analog_mod
+    from analog import channel as ch
+    from analog import runner as ar
 
     def popen(argv, **_k):
         spawned.append(list(argv))
@@ -64,7 +64,7 @@ def exposed(monkeypatch, tmp_path):
     sessions = []
     analog_spawns = []
     monkeypatch.setattr(host, 'analog_panel', fake_analog_panel(tmp_path, analog_spawns))
-    monkeypatch.setattr('gui.analog.ACTIVE', None)
+    monkeypatch.setattr('analog.panel.ACTIVE', None)
 
     def run_session(self, kind, options):
         sessions.append((kind, [str(o) for o in options]))

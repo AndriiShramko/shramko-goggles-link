@@ -17,7 +17,7 @@ import time
 import pytest
 
 import test_analog_read as tar
-from gui import analog as an
+from analog import panel as an
 from test_analog_wiring import _installed_world
 
 G3_BUS = 'Goggles3-753XN9N702FSPF'

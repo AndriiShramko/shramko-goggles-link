@@ -12,9 +12,9 @@ from pathlib import Path
 
 import test_analog_read as trd
 import test_analog_runner as tr
-from gui import analog as an
-from gui import analog_channel as ch
-from gui import analog_runner as ar
+from analog import panel as an
+from analog import channel as ch
+from analog import runner as ar
 
 REPO = Path(__file__).resolve().parents[1]
 FIX = REPO / 'tests' / 'fixtures' / 'analog'

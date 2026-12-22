@@ -22,7 +22,7 @@ import shramko_goggles_link as app
 import test_analog_read as trd
 import test_analog_runner as tr
 import winpnp
-from gui import analog as an
+from analog import panel as an
 from gui import stream
 
 OURS = 'gl-20261214-1'

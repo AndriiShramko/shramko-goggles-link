@@ -17,7 +17,7 @@ import pytest
 
 import test_analog_read as trd
 import test_analog_runner as tr
-from gui import analog as an
+from analog import panel as an
 
 HERE = Path(__file__).resolve().parent
 UI = HERE.parent / 'gui' / 'ui'

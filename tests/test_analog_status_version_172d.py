@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from gui.analog import AnalogApi
+from analog.panel import AnalogApi
 
 FIX = Path(__file__).resolve().parent / 'fixtures' / 'analog' / 'status_live_ours_172d.json'
 

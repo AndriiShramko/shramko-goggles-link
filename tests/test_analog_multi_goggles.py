@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from gui import analog as an
+from analog import panel as an
 from test_analog_read import G3, INTEGRA, SERIAL, FakeAdb, World, node
 
 G3_BUS = 'Goggles3-753XN9N702FSPF'

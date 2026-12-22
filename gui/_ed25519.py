@@ -1,7 +1,7 @@
 """Verification-only, pure-Python Ed25519 (RFC 8032), stdlib only.
 
-Used by gui/analog.py to check the signed analog-manifest.json it fetches before trusting
-anything in it, without pulling `cryptography` (or any other heavy dependency, pynacl included)
+Used by analog/channel.py to check the signed channel JSON (analog-channel.json) it fetches
+before trusting anything in it, without pulling `cryptography` (or any other heavy dependency, pynacl included)
 into the frozen build: this program has no other use for either. Tested against `cryptography`'s
 own Ed25519 implementation (valid and tampered signatures, wrong and truncated keys) rather than
 shipped with its own tests here, since the only thing worth testing is "does this agree with a

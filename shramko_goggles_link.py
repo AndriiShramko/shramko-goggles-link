@@ -30,9 +30,9 @@ from pathlib import Path
 
 if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     # 1.7.1 Analog FPV panel: this exe in its hidden mode runs one verb of a checked analog package
-    # (gui/analog_runner.py). Before anything else: no window, no console, no log, no adb, no instance guard, and
+    # (analog/runner.py). Before anything else: no window, no console, no log, no adb, no instance guard, and
     # nothing at its exit (no adb kill-server).
-    from gui.analog_runner import hidden_main
+    from analog.runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
 __version__ = '1.7.3'
@@ -2730,7 +2730,7 @@ def _owns_console():
 
 
 def _analog_run_live():
-    """True while an analog step of this PC still runs (its journal, gui/analog_runner.py) or when that cannot be
+    """True while an analog step of this PC still runs (its journal, analog/runner.py) or when that cannot be
     asked: its adb must not lose the server in the middle of a write to the goggles (1.7.1 spec A0 "Journal").
     171 coexist kill-server rule: also True while lock L names a live owner that is not this process (an analog CLI
     run by hand, the panel), read-only."""
@@ -2741,13 +2741,13 @@ def _analog_run_live():
     except Exception:  # noqa: BLE001
         return True
     try:
-        from gui import analog_runner
+        from analog import runner as analog_runner
         return analog_runner.journal_live() is not None
     except Exception:  # noqa: BLE001
         return True
 
 
-ANALOG_GATE_TEXTS = {   # review 7f: the console PC screen asks the Analog FPV panel's gate too (gui/analog.py)
+ANALOG_GATE_TEXTS = {   # review 7f: the console PC screen asks the Analog FPV panel's gate too (analog/panel.py)
     'after_try': 'Analog FPV may still run on the goggles. Switch the goggles off and on (or press End in Analog FPV '
                  'in the program window), then press Check my goggles and start again.',
     # 172 item 2 follow-up (lead 38): name the way forward for a Keep owner, never "press Remove"
@@ -2766,14 +2766,14 @@ ANALOG_BUSY_CLI_TEXT = 'The Analog FPV panel is using the goggles. Start again w
 
 
 def analog_gate(bus=None, pause_ok=False):
-    """gui/analog.py pc_screen_gate(bus) for the PC screen of this process: None, or why it must not start
+    """analog/panel.py pc_screen_gate(bus) for the PC screen of this process: None, or why it must not start
     ('analog_busy', 'after_try', 'keep', 'power_cycle'). `bus`: the --goggles bus name (D2 key; None: unknown, every
     stored fact blocks). It reads the panel's facts also with no window. A build without the panel has nothing to
     wait for; a gate that cannot be asked keeps the goggles to the panel. `pause_ok` (172 item 2): the person's yes to
     P1 given on the console (PAUSE_ANALOG_FLAG): a Keep fact no longer refuses; a Try, a power-cycle fact and facts
-    that cannot be read still do (gui/analog.py keep_gate)."""
+    that cannot be read still do (analog/panel.py keep_gate)."""
     try:
-        from gui import analog
+        from analog import panel as analog
     except ImportError:
         return None
     try:

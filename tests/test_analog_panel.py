@@ -1,5 +1,5 @@
 """Lane 171-analog stage 6b-2: the Analog FPV panel in shell.html (spec 171-analog-panel.md A1-A5, A7 "DOM" and "i18n").
-The A2 fixture table (tests/fixtures/analog/a2_rows.json, the same one gui/analog.py choose_row is tested with) drives a
+The A2 fixture table (tests/fixtures/analog/a2_rows.json, the same one analog/panel.py choose_row is tested with) drives a
 DOM test in headless Edge: per row at most one primary button, it is the row's primary, exactly one link out. Static
 checks: textContent only, no doors, banned words in the built-in English, every row/state/code has its English, the
 removed keys are gone in all 8 languages. No goggles, no adb, no network."""
@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from gui import analog as an
-from gui import analog_channel as ch
+from analog import panel as an
+from analog import channel as ch
 from gui import community
 from test_gui_ui_rules import SHELL, UI
 

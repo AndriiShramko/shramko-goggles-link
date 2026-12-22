@@ -18,9 +18,9 @@ import test_analog_read as tar
 import test_analog_runner as tr
 from test_analog_runner import no_force, real  # noqa: F401 - fixtures: the fake host over the fake package
 import gui.jsapi as js
-from gui import analog as an
-from gui import analog_channel as ch
-from gui import analog_runner as ar
+from analog import panel as an
+from analog import channel as ch
+from analog import runner as ar
 from gui import host
 from gui import stream
 from test_gui_spec_lane_modules import _spec_hiddenimports
@@ -106,7 +106,7 @@ def test_the_page_sees_only_the_page_methods_of_the_panel(tmp_path, monkeypatch)
 
 def test_the_build_has_the_panel_modules_and_the_packages_stdlib(tmp_path):
     listed = _spec_hiddenimports(tmp_path)
-    assert {'gui._ed25519', 'gui.analog', 'gui.analog_channel', 'gui.analog_runner'} <= listed
+    assert {'gui._ed25519', 'analog.panel', 'analog.channel', 'analog.runner'} <= listed
     assert set(ANALOG_STDLIB) <= listed, sorted(set(ANALOG_STDLIB) - listed)
 
 
@@ -264,7 +264,7 @@ def test_the_builtin_copy_is_the_signed_channel_serial_2(tmp_path):
 def test_the_build_ships_the_builtin_copy_and_its_signature():
     spec = (ch.BUILTIN_COPY.parents[1] / 'packaging' / 'ShramkoGogglesLink-Setup.spec').read_text(encoding='utf-8')
     for name in ('analog_channel_builtin.json', 'analog_channel_builtin.json.sig'):
-        assert "(os.path.join(ROOT, 'gui', '%s'), 'gui')" % name in spec, name
+        assert "(os.path.join(ROOT, 'analog', '%s'), 'analog')" % name in spec, name
 
 
 # -- item 4: contract 1 has no needs_channel, menu-cli/1 no --channel: nothing passes --channel or --band -------------------
@@ -343,7 +343,7 @@ def test_every_value_we_pass_matches_the_cli_patterns(tmp_path):
 
 
 class _OddSerialAdb(tar.FakeAdb):
-    def devices(self):          # 171-multi-panel: the panel takes the serial from adb's one row (gui/analog.one_adb)
+    def devices(self):          # 171-multi-panel: the panel takes the serial from adb's one row (analog.panel.one_adb)
         return [('-oddserial', st, d) for _s, st, d in super().devices()]
 
 

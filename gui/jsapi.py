@@ -63,10 +63,10 @@ EVENTS = {
                    "M1: 'p1 ull', 'veryfast low_delay_brc'), never the plan's raw words; preset on the bridge = the chip "
                    "its start passed ('' = Auto); chain = the picture stays on the screen's GPU or is copied",
     # lane 171-analog (issue #302 item 1): the Analog FPV panel's own status, pushed while a run is under way, so the
-    # drawer needs no analog.status() polling (gui/analog.py AnalogApi._set/_progress/_on_event through host's Bus)
+    # drawer needs no analog.status() polling (analog/panel.py AnalogApi._set/_progress/_on_event through host's Bus)
     'analog':      "the panel snapshot {'state': str, 'still_working': bool, 'step': dict|None, 'last_code': str|None, "
                    "'last': dict|None, 'row': dict, 'news': dict|None, 'read': dict, 'goggles': str|None} "
-                   "(gui/analog.py AnalogApi.snapshot; the drawer renders it with ggl.on('analog', …))",
+                   "(analog/panel.py AnalogApi.snapshot; the drawer renders it with ggl.on('analog', …))",
 }
 
 SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report', 'n3_stream')
@@ -358,7 +358,7 @@ class UpdateApi:
 
 
 class AnalogApi:
-    """Lane 171-analog (gui/analog.py AnalogPage over AnalogApi): the Analog FPV panel's page methods only. Each
+    """Lane 171-analog (analog/panel.py AnalogPage over AnalogApi): the Analog FPV panel's page methods only. Each
     answers the panel snapshot {state, still_working, step, last_code, last, row, news, read} with ok, or
     fail(code, ...) of a refusal; nothing here waits for a run (runs report through the `analog` event). The PC
     screen's gate, the window-close wait and the panel's own facts are not page methods (gui/report.py rule)."""
@@ -435,9 +435,9 @@ class Desktop:
         self._session = session
         self._version = version
         if analog is not None:
-            # lane 171-analog: the window's Analog FPV panel (gui/analog.py AnalogApi). Active = the PC screen's Start
+            # lane 171-analog: the window's Analog FPV panel (analog/panel.py AnalogApi). Active = the PC screen's Start
             # asks it (stream._analog_gate), the exit waits for its run, and its slot asks this Session.busy first.
-            from gui import analog as analog_mod
+            from analog import panel as analog_mod
             inner = getattr(analog, '_api', analog)
             analog_mod.set_active(inner, session_busy=session.busy)
             # the page sees only the AnalogApi contract above (closing, pc_screen_gate, facts, status stay Python's)

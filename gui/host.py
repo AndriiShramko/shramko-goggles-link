@@ -623,7 +623,7 @@ def analog_panel(bus):
     """Lane 171-analog: the Analog FPV panel (jsapi namespace `analog`) with its production parts; Desktop makes it the
     window's active panel. None when it cannot load: the PC screen's gate then reads only the analog journal."""
     try:
-        from gui import analog
+        from analog import panel as analog
         return analog.window_api(emit=bus.emit)
     except Exception:  # noqa: BLE001 - a broken panel never stops the window
         return None
@@ -681,10 +681,10 @@ def start_version_stats(argv, begin=None):
 
 
 def analog_closing():
-    """1.7.1 lead item 4: every exit waits for an analog step (gui/analog.py closing: during a Try one Stop, during a
+    """1.7.1 lead item 4: every exit waits for an analog step (analog/panel.py closing: during a Try one Stop, during a
     write verb no Stop; never a kill). Never raises."""
     try:
-        from gui import analog
+        from analog import panel as analog
         return analog.closing()
     except Exception:  # noqa: BLE001
         return False
@@ -726,9 +726,9 @@ def winforms_caller(window):
 
 
 def wire_analog_shutdown(on_window_thread):
-    """The analog runner's PowerBlock gets this window's shutdown block hooks (gui/analog.py set_shutdown_hooks)."""
+    """The analog runner's PowerBlock gets this window's shutdown block hooks (analog/panel.py set_shutdown_hooks)."""
     try:
-        from gui import analog
+        from analog import panel as analog
         block = ShutdownBlock(on_window_thread)
         analog.set_shutdown_hooks(block.create, block.destroy)
         return block

@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from gui import analog_channel as ch
-from gui import analog_runner as ar
+from analog import channel as ch
+from analog import runner as ar
 
 REPO = Path(__file__).resolve().parents[1]
 FIX = REPO / 'tests' / 'fixtures' / 'analog'
@@ -191,7 +191,7 @@ def real(tmp_path, monkeypatch, no_force):
 
 # -- the no-kill rule --------------------------------------------------------------------------------------------------
 def test_no_way_to_end_a_run_by_force_in_the_analog_modules():
-    mods = [REPO / 'gui' / n for n in ('analog_channel.py', 'analog_runner.py', 'analog.py')]
+    mods = [REPO / 'analog' / n for n in ('channel.py', 'runner.py', 'panel.py')]
     present = [m for m in mods if m.exists()]
     assert len(present) >= 2
     for m in present:
@@ -584,6 +584,6 @@ def test_launcher_dispatches_the_hidden_mode_before_anything_else():
     i = next(k for k, n in enumerate(body) if not isinstance(n, (ast.Import, ast.ImportFrom)))
     src = ast.unparse(body[i])
     assert isinstance(body[i], ast.If) and "__name__ == '__main__'" in src and "sys.argv[1:2] == ['--analog-run']" in src
-    assert 'from gui.analog_runner import hidden_main' in src and 'sys.exit(hidden_main(sys.argv[2:]))' in src
+    assert 'from analog.runner import hidden_main' in src and 'sys.exit(hidden_main(sys.argv[2:]))' in src
     assert {a.name for n in body[:i] for a in n.names} <= {'math', 'os', 'platform', 'subprocess', 'sys', 'time',
                                                             'Path'}

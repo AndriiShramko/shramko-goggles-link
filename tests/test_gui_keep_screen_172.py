@@ -20,7 +20,7 @@ import shramko_goggles_link as app  # noqa: F401 - puts orchestrator/ on sys.pat
 import test_analog_read as trd
 import tg_coexist
 import winpnp
-from gui import analog as an
+from analog import panel as an
 from gui import home
 from gui import stream
 
@@ -30,7 +30,7 @@ KEY_A = an.bus_key(A)
 
 
 class Core:
-    """Stands in for LauncherCore: in the session thread it asks the launcher's own gate (gui/analog.py
+    """Stands in for LauncherCore: in the session thread it asks the launcher's own gate (analog/panel.py
     pc_screen_gate with no explicit yes, as shramko_goggles_link.analog_gate does) and P1 through WindowHooks."""
 
     def __init__(self):

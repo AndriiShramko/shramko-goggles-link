@@ -11,8 +11,9 @@ import pytest
 import deploy_goggles3 as dg
 import test_analog_read as trd
 import tg_coexist as tc
-from gui import analog, stream
-from gui import analog_channel as ch
+from analog import panel as analog
+from gui import stream
+from analog import channel as ch
 from test_analog_facts_1412b import _facts_of, _stock
 from test_analog_keep_per_goggles import A, B, SwitchAdb, nodes_of, plug
 from test_tg_coexist_detect import SL, SV, UI_START, base, flock
@@ -142,7 +143,7 @@ def test_the_refusal_text_is_the_windows_power_cycle_text():
 
 def test_analog_seen_reads_the_panel_state_of_this_pc(tmp_path, monkeypatch):
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
-    from gui import analog_runner
+    from analog import runner as analog_runner
     path = analog_runner.default_base() / analog.PANEL_STATE
     assert path == tmp_path.joinpath(*dg.ANALOG_PANEL_STATE)
     assert dg.analog_seen() is False                    # no panel ever ran here

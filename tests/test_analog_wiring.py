@@ -15,9 +15,9 @@ import pytest
 import test_adb_not_seen as ans          # puts orchestrator/ on sys.path; its Clock and fake adb
 import test_analog_read as tar
 import test_analog_runner as tr
-from gui import analog as an
-from gui import analog_channel as ch
-from gui import analog_runner as ar
+from analog import panel as an
+from analog import channel as ch
+from analog import runner as ar
 from gui import host
 from gui import stream
 
@@ -354,7 +354,7 @@ def test_update_needs_a_newer_keep_version(tmp_path):
 # -- 7. the `analog` event is pushed while a run is under way (issue #302 item 1) ------------------------------------------
 def test_the_panel_pushes_the_analog_event_while_a_run_is_under_way(tmp_path):
     """The drawer needs no analog.status() polling: every run status the panel reaches is pushed as the `analog`
-    event (gui/jsapi.EVENTS), including the runner's still_working status (gui/analog.py AnalogApi._on_event)."""
+    event (gui/jsapi.EVENTS), including the runner's still_working status (analog/panel.py AnalogApi._on_event)."""
     events = []
     ticks = iter(range(0, 10 ** 6, 400))          # a fake clock: each runner poll advances it 400 s
     w = tar.World(tmp_path, script={'install': {'polls': 8}}, emit=lambda name, payload: events.append((name, payload)),

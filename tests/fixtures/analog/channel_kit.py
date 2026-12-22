@@ -1,6 +1,6 @@
 """Test-only helpers for the analog channel: Ed25519 key pairs made for the tests, a signer, a channel builder in the
 contract's canonical form and a fake urlopen. Nothing here is a production key: the seeds below are sha256 of a fixed
-label, the program never trusts them (gui/analog_channel.TRUSTED_KEYS holds only the contract's public keys); tests
+label, the program never trusts them (analog.channel.TRUSTED_KEYS holds only the contract's public keys); tests
 hand them to ChannelStore(keys=...) under the production key names so the mainpc/laptop rule is exercised.
 """
 from __future__ import annotations

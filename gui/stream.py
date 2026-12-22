@@ -79,7 +79,7 @@ ANALOG_KEEP_TEXT = ('Analog FPV (Keep) is installed on goggles used with this PC
 ANALOG_POWER_CYCLE_TEXT = ('Analog FPV may still run on the goggles until they are switched off. Switch the goggles '
                            'off and on, then press Check my goggles and start again.')
 ANALOG_GATE_TEXTS = {'after_try': ANALOG_AFTER_TRY_TEXT, 'keep': ANALOG_KEEP_TEXT,
-                     'power_cycle': ANALOG_POWER_CYCLE_TEXT}   # gui/analog.py pc_screen_gate(); else ANALOG_BUSY_TEXT
+                     'power_cycle': ANALOG_POWER_CYCLE_TEXT}   # analog/panel.py pc_screen_gate(); else ANALOG_BUSY_TEXT
 # 172-keep-screen: a PC screen start on goggles with Analog FPV (Keep) asks P1 (orchestrator/tg_coexist.py TEXTS['P1'],
 # the same words; tests/test_gui_keep_screen_172.py pins them) instead of the Remove text. The page (shell.html
 # analogPause) shows it with Continue / Cancel; Continue = home.pause_analog(True), then the same start again.
@@ -100,11 +100,11 @@ PAUSE_ANALOG_FLAG = '--pause-analog'   # shramko_goggles_link.PAUSE_ANALOG_FLAG:
 
 
 def _analog_gate(bus=None, pause_ok=False):
-    """gui/analog.py pc_screen_gate(bus): None, or why the PC screen must not start now. `bus`: this session's
+    """analog/panel.py pc_screen_gate(bus): None, or why the PC screen must not start now. `bus`: this session's
     --goggles bus name (D2 key), None when not chosen. `pause_ok`: the person's yes to P1 for this start. A build
     without the panel has no analog run to wait for; a gate that fails otherwise keeps the goggles to the panel."""
     try:
-        from gui import analog
+        from analog import panel as analog
     except ImportError:
         return None
     try:
@@ -114,9 +114,9 @@ def _analog_gate(bus=None, pause_ok=False):
 
 
 def _pause_scope(on):
-    """The session thread's P1 consent (gui/analog.py pause_consent): the launcher's own gate in main() sees it."""
+    """The session thread's P1 consent (analog/panel.py pause_consent): the launcher's own gate in main() sees it."""
     try:
-        from gui import analog
+        from analog import panel as analog
     except ImportError:
         return contextlib.nullcontext()
     return analog.pause_consent(on is True)

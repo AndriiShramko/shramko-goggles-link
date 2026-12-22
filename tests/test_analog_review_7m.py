@@ -3,8 +3,8 @@
 Failing tests written by the reviewer: each one fails on 7309fe2 and names the decision it holds the code to.
 No goggles, no adb, no network: the stage-5 World of tests/test_analog_read.py.
 """
-from gui import analog as an
-from gui import analog_channel as ch
+from analog import panel as an
+from analog import channel as ch
 from orchestrator import tg_coexist
 from test_analog_facts_1412b import _remove
 from test_analog_keep_per_goggles import A, _keep_on_a

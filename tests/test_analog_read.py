@@ -14,9 +14,9 @@ from pathlib import Path
 import pytest
 
 import test_analog_runner as tr
-from gui import analog as an
-from gui import analog_channel as ch
-from gui import analog_runner as ar
+from analog import panel as an
+from analog import channel as ch
+from analog import runner as ar
 
 kit = tr.kit
 SERIAL = tr.SERIAL
@@ -425,6 +425,6 @@ def test_journal_write_survives_a_reader(tmp_path):
 
 
 def test_module_has_no_kill_and_no_kill_server():
-    src = (REPO / 'gui' / 'analog.py').read_text(encoding='utf-8').lower()
+    src = (REPO / 'analog' / 'panel.py').read_text(encoding='utf-8').lower()
     for word in tr.BANNED + ('kill_server', 'kill-server', 'close_dji_assistant'):
         assert word not in src, word

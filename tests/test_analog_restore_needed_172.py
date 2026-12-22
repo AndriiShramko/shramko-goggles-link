@@ -15,7 +15,7 @@ import pytest
 
 import test_analog_read as trd
 import test_analog_runner as tr
-from gui import analog as an
+from analog import panel as an
 
 OURS = 'gl-20261214-1'
 STATES = {   # name -> the status read-back of the goggles (needs_power_cycle true: never a stock read that clears facts)

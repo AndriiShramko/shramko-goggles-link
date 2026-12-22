@@ -1,5 +1,5 @@
 """u166-analog (train 1.6.6, owner 08.12): the highlighted "Analog FPV in your goggles" button on every screen and its
-drawer from the right. Since 1.7.1 (lane 171-analog) the drawer is the Analog FPV panel (gui/analog.py through
+drawer from the right. Since 1.7.1 (lane 171-analog) the drawer is the Analog FPV panel (analog/panel.py through
 api.analog): the five GitHub doors of 1.6.6 (community.ANALOG_DOORS, `data-door`, `#analog [data-door]`) are removed,
 the one link out is More on GitHub (`#ana-more` -> api.analog.more(), the page never passes an address), and the
 dialog, drawer, focus, Escape and backdrop rules stay. Its English still promises nothing (lead's honesty rule: no
