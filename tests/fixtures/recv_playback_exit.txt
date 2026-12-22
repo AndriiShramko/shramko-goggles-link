@@ -1,0 +1,15 @@
+12-18 15:12:20.692 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.doExit 1"
+12-18 15:12:20.692 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.OnSetPageState 25:", enum:0x00000006
+12-18 15:12:20.699 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.stop 1: to stop"
+12-18 15:12:20.710 W/OmxPlayerDriver(  975): [release:851] release:851 Start Player Resource release(0x72ef423000) at state STAET_PLAYBACK_COMPLETE
+12-18 15:12:20.932 F/OmxPlayerCore(  975): [onEos:6013] onEos:6013 No Video Sink Resource Found: /mnt/media_rw/sdcard0/DCIM/100MEDIA/DJI_0294.MOV,audio:0,video:0
+12-18 15:12:20.932 E/OmxPlayerCore(  975): [onEos:6019] onEos:6019 No clock node
+12-18 15:12:20.953 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.OnSetState 5: old state ", 6, " new state ", 9
+12-18 15:12:20.953 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::BasePlayerPage.onEnterReleasedState"
+12-18 15:12:20.965 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.onStopAck 1: ", true
+12-18 15:12:20.965 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.OnSetPageState 25:", enum:0x00000007
+12-18 15:12:21.222 I/DUSS4A  ( 2397): trace: "[player] WorkMode changed to ", 1
+12-18 15:12:21.222 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.OnSetPageState 25:", enum:0x00000002
+12-18 15:12:21.226 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.exit 1"
+12-18 15:12:21.235 I/DUSS4A  ( 2397): trace: "[player] resume the Gallery Page"
+12-18 15:12:21.290 I/DUSS4A  ( 2397): trace: "[player]Player page is destroyed"

@@ -35,15 +35,15 @@ def _gop(cmd, encoder):
 def test_defaults_unchanged(encoder):
     cmd = e.encoder_command('ffmpeg', 'desktop', 100, 30, 0, 1, encoder=encoder, vbv_frames=2)
     assert _opt(cmd, '-bufsize') == str(2 * 30_000_000 // 100)
-    assert set(_gop(cmd, encoder).values()) <= {'100', 'expr:not(mod(n,100))'}
+    assert set(_gop(cmd, encoder).values()) <= {'100', e.keyframe_force_expr(100, 100)}
 
 
 @pytest.mark.parametrize('encoder', ENCODERS)
 def test_keyframe_interval_sets_the_gop_everywhere(encoder):
     long = _gop(e.encoder_command('ffmpeg', 'desktop', 100, 30, 0, 4.0, encoder=encoder), encoder)
-    assert set(long.values()) == {'400', 'expr:not(mod(n,400))'}, long
+    assert set(long.values()) == {'400', e.keyframe_force_expr(100, 400)}, long
     half = _gop(e.encoder_command('ffmpeg', 'desktop', 100, 30, 0, 0.5, encoder=encoder), encoder)
-    assert set(half.values()) == {'50', 'expr:not(mod(n,50))'}, half
+    assert set(half.values()) == {'50', e.keyframe_force_expr(100, 50)}, half
     odd = _gop(e.encoder_command('ffmpeg', 'desktop', 50, 30, 0, 0.75, encoder=encoder), encoder)
     assert odd['g'] == '38'      # 37.5 pictures rounded; never a float in the ffmpeg line
 

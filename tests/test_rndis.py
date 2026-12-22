@@ -2,7 +2,7 @@
 
 import pytest
 
-import rndis
+from gui.recv import rndis
 
 # The hex words are in wire order. INIT_CMPLT uses the 52-byte Microsoft Learn
 # table, whose last two words are AFListOffset and AFListSize.

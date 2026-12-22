@@ -19,6 +19,9 @@ import gl_capture
 
 USB_POLL_S = 1.0
 STATS_LOG_EVERY = 10          # one stats line in N also goes to the log (as the Windows launcher does)
+FLOW_PREFIX = 'picture flow 3 s:'       # = eyepiece_pc.FLOW_PREFIX (lane 182-b006, the 3 s counters line)
+LOW_RATE_PREFIX = 'Low picture rate:'   # = eyepiece_pc.LOW_RATE_PREFIX (its cause line)
+FLOW_LOG_EVERY_S = 60.0       # the counters line reaches the Mac log once a minute at most (it comes every 3 s)
 
 SOURCES = ('desktop', 'test')
 
@@ -119,6 +122,10 @@ def wait_for_goggles(deps, events, busy):
             busy()
 
 
+def _no_silent(seconds):
+    """service_mode.reach's on_silent for a caller without a goggles-off line (only the receive tab has one)."""
+
+
 def reach_service_mode(deps, adb, events):
     """Goggles on USB -> temporary service mode (ADB), the Mac launcher's own way: the tinkerglass guard
     first, silent goggles are asked again, a program that holds them is waited for, another model is
@@ -133,17 +140,36 @@ def reach_service_mode(deps, adb, events):
     try:
         return service_mode.reach(adb, lambda: wait_for_goggles(deps, events, busy), events.log,
                                   on_state=events.state, on_device=found, sleep=deps.sleep, clock=deps.clock,
-                                  usb=deps.goggles_usb, guard=deps.tinkerglass_guard)
+                                  usb=deps.goggles_usb, guard=deps.tinkerglass_guard,
+                                  on_silent=getattr(events, 'silent', None) or _no_silent)
     except service_mode.Refused as e:
         raise Fatal(e.code, str(e)) from None
     except deps.device_profiles.TwoGoggles as e:       # adb sees two Goggles 3
         raise Fatal('two_goggles', '%s. Connect only one.' % e) from e
 
 
+def _flow_line(deps, events, line, counter):
+    """Lane 182-b006: True for the sender's 3 s counters line and its cause line, handled here. Never progress (no
+    `shown` counter; deadman.FLOW_LINES says the same), never a stats event, not in the stats lines' one-in-N count.
+    The counters line reaches the log once in FLOW_LOG_EVERY_S, the cause line always (at most one a minute)."""
+    if not line.startswith((FLOW_PREFIX, LOW_RATE_PREFIX)):
+        return False
+    if line.startswith(LOW_RATE_PREFIX):
+        events.log(line)
+        return True
+    now = deps.clock()
+    if counter.get('flow_t') is None or now - counter['flow_t'] >= FLOW_LOG_EVERY_S:
+        counter['flow_t'] = now
+        events.log(line)
+    return True
+
+
 def _wire_callbacks(deps, adb, args, events, stop_once):
     counter = {'n': 0}
 
     def on_stats(line):
+        if _flow_line(deps, events, line, counter):
+            return
         if deps.deadman.stats_progress(line):       # a picture that stands still is not progress (#76)
             deps.deadman.progress()
         counter['n'] += 1

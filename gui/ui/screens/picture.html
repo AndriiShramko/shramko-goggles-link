@@ -138,15 +138,19 @@
   const ORDER = ['', 'quality', 'fps', 'latency'];
   let plan = null, diffFrom = null, now = null;
   const num = v => String(Math.round(Number(v) * 10) / 10);
+  // lane 182-b006 (1.8.2): the encoder buffer as the largest picture's size in KB (1024 bytes), not in ms
+  const kb = v => String(Math.round(Number(v) / 1024));
   const name = p => ggl.t(NAME[p || ''] || NAME['']);
   // encoder_preset: '' = the encoder's defaults, null/undefined = not known (the bridge's)
   const enc = (e, pre) => !e ? '' : (ENC[e] || e) + (pre == null ? '' : ' ' + (pre || '(' + ggl.t('picture.enc_standard') + ')'));
   function row(r){
     const parts = [];
     if (r && r.fps) parts.push(ggl.t('picture.part_fps', {n: r.fps}));
-    if (r && r.mbit) parts.push(ggl.t('picture.part_mbit', {n: num(r.mbit)}));
-    if (r && r.vbv_ms) parts.push(ggl.t(r.vbv_cut ? 'picture.part_buffer_ms_cut' : 'picture.part_buffer_ms', {n: num(r.vbv_ms)}));
-    else if (r && r.vbv_frames) parts.push(ggl.t('picture.part_buffer', {n: r.vbv_frames}));
+    if (r && r.mbit) parts.push(r.encoder_mbit && r.encoder_mbit !== r.mbit     // lane 182-b006: NVENC per-fps cap
+      ? ggl.t('picture.part_mbit_capped', {n: num(r.encoder_mbit), set: num(r.mbit)})
+      : ggl.t('picture.part_mbit', {n: num(r.mbit)}));
+    if (r && r.vbv_bytes) parts.push(ggl.t(r.vbv_cut ? 'picture.part_largest_kb_cut' : 'picture.part_largest_kb', {n: kb(r.vbv_bytes)}));
+    else if (r && !r.vbv_ms && r.vbv_frames) parts.push(ggl.t('picture.part_buffer', {n: r.vbv_frames}));
     if (r && r.encoder) parts.push(ggl.t('picture.part_encoder', {name: enc(r.encoder, r.encoder_preset)}));
     if (r && r.chain) parts.push(ggl.t('picture.part_capture', {how: chain(r)}));   // m4: the running chain
     return parts.join(', ');

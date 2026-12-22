@@ -11,6 +11,7 @@ report_build() as its explicit `argv` (lane A's launcher hook; `sys.argv` is nev
 import threading
 
 import gui.jsapi as js
+from gui import i18n
 from gui.i18n import tr
 
 ISSUES = 'https://github.com/AndriiShramko/shramko-goggles-link/issues'
@@ -20,6 +21,37 @@ OFFER_TEXT = {
     'unclean': 'The last run did not end cleanly. You can send a report about it; nothing is sent unless you press Send.',
 }
 
+# 1.8.0 (owner 17.12): the e-mail of Report a problem is required, so the project can write back when the problem is
+# fixed, and for nothing else (the text beside the field says so). The check, the kept file and the issue copy are
+# feedback.py's (the console's R/S use the same); screens/report.html has the same pattern (tests check both agree).
+# The address reaches the site with group 5 ticked by the field itself (feedback.Report.set_note): the site keeps
+# `contact` only with group 5. Kept beside settings.json (i18n.settings_path: the program's settings folder).
+
+
+def _fb():
+    try:
+        import feedback
+    except ImportError:
+        _launcher()                         # puts orchestrator/ on sys.path
+        import feedback
+    return feedback
+
+
+def contact_ok(value):
+    return _fb().contact_ok(value)
+
+
+def contact_path(base=None):
+    return _fb().contact_path(i18n.settings_path(base))
+
+
+def load_contact(base=None):
+    return _fb().load_contact(i18n.settings_path(base))
+
+
+def save_contact(value, base=None):
+    return _fb().save_contact(value, i18n.settings_path(base))
+
 
 def _launcher():
     import shramko_goggles_link as sl
@@ -27,10 +59,11 @@ def _launcher():
 
 
 class ReportApi(js.ReportApi):
-    def __init__(self, session, emit, launcher=None):
+    def __init__(self, session, emit, launcher=None, settings_base=None):
         self._session = session
         self._emit = emit
         self._sl = launcher
+        self._base = settings_base          # None = the program's settings folder (tests: a temp folder)
         self._rep = None
         self._unclean_offered = False
         self._lock = threading.Lock()
@@ -70,7 +103,13 @@ class ReportApi(js.ReportApi):
         data = path.read_bytes()
         import feedback
         return js.ok(ticked=sorted(rep.ticked), groups=dict(feedback.GROUPS), preview=data.decode('utf-8'),
-                     sha256=feedback.sha256(data), path=str(path), summary=rep.console_lines())
+                     sha256=feedback.sha256(data), path=str(path), summary=rep.console_lines(),
+                     contact_ok=self._contact_ready(rep))
+
+    @staticmethod
+    def _contact_ready(rep):
+        """Send's condition: a valid address in the report and group 5 (the site's consent to keep it) ticked."""
+        return contact_ok(rep.contact) and 5 in rep.ticked
 
     # -- the contract ---------------------------------------------------------------------------------------
     def build(self, trigger):
@@ -80,7 +119,7 @@ class ReportApi(js.ReportApi):
             with self._lock:
                 self._rep = self._build_with(trigger)
                 self._mark_built(self._rep)
-                return self._state()
+                return dict(self._state(), contact=load_contact(self._base))   # the field's value of the last report
         except Exception as e:  # noqa: BLE001 - the window shows text, never a trace
             return js.fail('build_failed', tr('py.report.build_failed', 'The report could not be prepared ({error}).', error=type(e).__name__))
 
@@ -101,7 +140,13 @@ class ReportApi(js.ReportApi):
         with self._lock:
             if self._rep is None:
                 return js.fail('no_report', tr('py.report.open_first', 'Open the report first.'))
-            self._rep.set_note(str(text or ''), str(contact or ''))
+            contact = str(contact or '').strip()
+            if not contact:
+                forget = self._rep.contact or load_contact(self._base)
+                save_contact('', self._base)        # an emptied field forgets the kept address at once
+                if forget:                          # lead 39 (F3): and in the saved copies of reports on this PC
+                    _fb().scrub_previews(forget, getattr(self._rep, 'base', None))
+            self._rep.set_note(str(text or ''), contact)
             return self._state()
 
     def preview(self):
@@ -118,6 +163,13 @@ class ReportApi(js.ReportApi):
             rep = self._rep
             if rep is None or not rep.last_path:
                 return js.fail('no_report', tr('py.report.open_first', 'Open the report first.'))
+            try:
+                contact = _fb().ready_contact(rep.last_path.read_bytes())   # what Send would send, not the form
+            except OSError:
+                contact = ''
+            if not (contact and self._contact_ready(rep)):
+                return js.fail('no_contact', tr('py.report.no_contact', 'Write your e-mail first: we use it only to answer you about this report and its fix.'))
+            save_contact(contact, self._base)       # the next report starts with it (a failed write sends anyway)
             try:
                 res = self._sl_mod().report_send(rep)
             except Exception as e:  # noqa: BLE001

@@ -15,6 +15,8 @@ Checks, in order; the serial and the cache are written only after all of them pa
 4. `serial`: a whole number of at most 10 digits. Higher than stored: used. Equal: only if byte-identical to the
    stored copy. Lower (also below the built-in copy's serial, the floor of a fresh install): refused, cache used.
 A sha256 once seen `withdrawn` joins a per-PC sticky set and is never offered again, whatever a later channel says.
+The signer rule (3) and the withdrawals cover every entry, whatever its `model` says; only then are entries of other
+models (or of a `model` this program cannot read) set aside: never offered, never installed (T17-7 F2).
 Install needs a channel validated online in the last 24 h; Try may use the cache. The copy built into a release
 gives texts only: it never authorises a download or a run.
 
@@ -116,13 +118,19 @@ GGL_TMP_FILES = frozenset((
 # (orchestrator/tg_coexist.py MARKER), the N3 bridge the launcher pushes and runs as root (shramko_goggles_link.py
 # adb.push(bridge, '/data/local/tmp/eyepiece_bridge')), inject.sh's pid file (deploy_goggles3.INJECT_PID), the N3
 # scripts orchestrator/n3_adb.py push_script writes (each through <name>.b64)
+# 181-n3 (lead decision 4/5, review 39): shramko-n3 is our own N3 receiver folder (n3_video0.DEVICE_SCRATCH);
+# the folder name is one of ours here, and WRITES_DENIED_DIRS below refuses everything inside it, so the analog
+# package can neither write nor delete our receiver (n3_video0_rx) or its log.
 GGL_TMP_MORE = frozenset(('natartos_tg_paused', 'eyepiece_bridge', 'natartos_inject.pid', 'usb_adb.sh', 'stock_usb.sh',
-                          'stop_root.sh', 'stop_revert.sh'))
+                          'stop_root.sh', 'stop_revert.sh', 'shramko-n3'))
 # the in-between names our writers use first: a checked push's <name>.tmp (device-safety rule 6), n3_adb's <name>.b64
 GGL_TMP_SUFFIXES = ('.tmp', '.b64')
 # deploy_goggles3.TMP_PROBE's write probe: .ggl_probe_<pid>, renamed to .ggl_probe_<pid>.m
 GGL_TMP_PREFIXES = ('.ggl_probe_',)
-WRITES_DENIED_DIRS = ('/system', '/dev/block')
+# 181-n3 (lead decision 5, review 39): our own N3 receiver folder is a deny dir, so write_allowed refuses
+# anything under /data/local/tmp/shramko-n3/ (the receiver n3_video0_rx and its log included) -- the analog
+# package must never write into or delete from the folder the N3 picture path owns.
+WRITES_DENIED_DIRS = ('/system', '/dev/block', '/data/local/tmp/shramko-n3')
 WRITES_DENIED_WORDS = ('bootloader', 'radio', 'reboot')
 _GOGGLES_PATH = re.compile(r'(/[A-Za-z0-9._-]+)+\Z')
 
@@ -278,6 +286,180 @@ def _version_entry(v, signer, where):
     return out
 
 
+# T17-7 (1.8.0, analog lead 17.12): an entry (a firmware or a version) may carry a `model` field. One without it is a
+# Goggles 3 entry (contract 1); one whose `model` names anything else, or is not a value read here (null, a list, a
+# longer name), is set aside: never offered, never installed, never an error, so a channel that also lists N3 or
+# Goggles 2 entries keeps working for Goggles 3. Lead 17.12 (F2): the signer rule and the withdrawals come first and
+# read every entry whatever its `model` (_claims_permanent, _withdrawn_sha), so a withdrawal is never lost and the
+# Keep signer rule covers other models' entries too.
+GOGGLES3_MODELS = frozenset(('goggles3', 'djigoggles3', 'g3', 'e3tzv902', 'zv902'))
+
+
+def _raw_versions(fws):
+    """Every version object of every firmware, Goggles 3 or not, as published (nothing checked yet)."""
+    return [v for fw in fws if isinstance(fw, dict) and isinstance(fw.get('versions'), list)
+            for v in fw['versions'] if isinstance(v, dict)]
+
+
+def _claims_permanent(v):
+    """A version that asks for Keep and is not withdrawn, read leniently (a field this program cannot check counts)."""
+    modes = v.get('modes')
+    return v.get('status') != 'withdrawn' and (modes == 'permanent'
+                                               or (isinstance(modes, list) and 'permanent' in modes))
+
+
+def _withdrawn_sha(v):
+    """The sha256 a version withdraws, whatever else it holds; None when it withdraws nothing readable."""
+    s = v.get('zip_sha256')
+    if v.get('status') != 'withdrawn' or not isinstance(s, str):
+        return None
+    s = s.strip().lower()
+    return s if _SHA256.match(s) else None
+
+
+def model_is_goggles3(entry):
+    if not isinstance(entry, dict) or 'model' not in entry:
+        return True
+    m = entry['model']
+    return isinstance(m, str) and re.sub(r'[\s_\-]', '', m).lower() in GOGGLES3_MODELS
+
+
+# 1.8.1 (analog lead 18.12, analog v0.6.0): the channel's top-level `models` section lists goggles other than Goggles 3,
+# each by the `product` its goggles answer to `getprop ro.build.product`. 1.7.x-1.8.0 ignore the key. Here it is read
+# into channel['models'] and only ever offers Try ('temporary'): never Keep, Install or Remove. The top-level
+# `firmwares` stays Goggles 3 (e3t_zv902) only (rule 2 of 18.12) and a `models` entry for e3t_zv902 is ignored.
+MODEL_STATUSES = STATUSES + ('experimental',)
+MODEL_NEEDS = ('root-adb', 'root-adb-openg2')        # N3 root ADB (fw 01.00.0900), Goggles 2 root ADB from OpenG2
+MODEL_MAIN_STATUSES = ('recommended', 'experimental')
+# Update on a model needs its goggles to come back after the power cycle with the same shell: root ADB from OpenG2 lives
+# on the Goggles 2 itself; the N3's root ADB (`root-adb`) is opened by Goggles Link's N3 step for one power-on only
+MODEL_UPDATE_NEEDS = ('root-adb-openg2',)
+# lead 18.12: Keep on N3 / Goggles 2 writes ONLY the paths the signed record lists (`writes` of the version, else of the
+# model), through the Goggles 3 machinery. Review 39 (lead 18.12) narrowed the rule; it is built like the Goggles 3
+# allowlist above (WRITES_ALLOWED_DIRS / WRITES_ALLOWED_FILES / WRITES_DENIED_*), and widening it is a Goggles Link
+# release and the goggles-safety review, never a record:
+# - the deny list wins over any record, and a record listing one of its paths is set aside for that model
+#   (_never_written): anything outside /vendor/... and /data/..., /system, /dev/block, bootloader, radio, modem,
+#   /vendor/firmware, /vendor/etc/init, /vendor/lib*/modules, /data/adb, /data/local/tmp (Goggles Link's own files),
+#   a folder that holds one of them, a path with '.', '..' or '//' in it;
+# - a model may write only (a) at or under a dedicated project folder (MODEL_WRITES_ALLOWED_DIRS, the way Goggles 3
+#   writes /vendor/tinkerglass/), or (b) an exact file of its product's boot hook (MODEL_BOOT_HOOK_FILES, empty for
+#   N3 and Goggles 2 until the signed serial 6 record and its hook are reviewed).
+MODEL_WRITES_ROOTS = ('/vendor', '/data')
+MODEL_WRITES_DENIED_DIRS = ('/system', '/dev/block', '/vendor/firmware', '/vendor/etc/init', '/data/adb', GGL_TMP)
+MODEL_WRITES_DENIED_WORDS = WRITES_DENIED_WORDS + ('modem',)
+_MODEL_DENIED_MODULES = re.compile(r'/vendor/lib[^/]*(/modules(/.*)?)?\Z')     # /vendor/lib*/modules and its folders
+MODEL_WRITES_ALLOWED_DIRS = ('/vendor/tinkerglass', '/vendor/shramko-analog', '/data/tinkerglass',
+                             '/data/shramko-analog')
+# 181-n3-onebutton (lead 18.12): the ONE folder under /data/local/tmp a model may write: the analog package's own N3
+# staging folder (its Try pushes there). The deny on /data/local/tmp stays for everything else in it: Goggles Link's
+# own files, our N3 receiver folder (shramko-n3), another tool's folder, a sibling such as odji2.
+MODEL_TMP_ALLOWED_DIRS = (GGL_TMP + '/odji',)
+MODEL_BOOT_HOOK_FILES = {'e3t_zv300': (), 'e3t_zv900': ()}
+
+
+def _model_fws(doc):
+    """Every firmware object of every `models` entry, as published (nothing checked yet): the signer rule and the
+    withdrawals read them like the Goggles 3 ones (T17-7 F2)."""
+    ms = doc.get('models') if isinstance(doc, dict) else None
+    return [fw for m in (ms if isinstance(ms, list) else ()) if isinstance(m, dict)
+            and isinstance(m.get('firmwares'), list) for fw in m['firmwares']]
+
+
+def _never_written(path):
+    """True for a path no record may ever list for N3 / Goggles 2 (the deny list, MODEL_WRITES_DENIED_*, read in lower
+    case): outside /vendor/... and /data/..., in or holding a denied folder, a denied word, or not a clean path."""
+    if not isinstance(path, str):
+        return True
+    low = _bare(path)[0].lower()
+    if not _GOGGLES_PATH.match(low) or any(x in ('.', '..') for x in low.split('/')[1:]):
+        return True
+    if not any(low.startswith(r + '/') for r in MODEL_WRITES_ROOTS):
+        return True
+    tmp_ok = any(_under(low, d) for d in MODEL_TMP_ALLOWED_DIRS)   # exactly the analog package's own N3 folder
+    if any((_under(low, d) and not (d == GGL_TMP and tmp_ok)) or _under(d, low) for d in MODEL_WRITES_DENIED_DIRS) \
+            or _MODEL_DENIED_MODULES.match(low):
+        return True
+    return any(w in low for w in MODEL_WRITES_DENIED_WORDS)
+
+
+def _model_version(v, signer, where, model_writes=()):
+    """A `models` version: the Goggles 3 version rules (_version_entry) with one more status, `experimental`, and the
+    `tested_live` flag (False when missing: not checked live is the default claim). Its `writes`: its own, else the
+    model's. A listed path that is never written (_never_written) refuses the record for this model."""
+    _need(isinstance(v, dict) and v.get('status') in MODEL_STATUSES, where + '.status')
+    out = _version_entry(dict(v, status='test' if v['status'] == 'experimental' else v['status']), signer, where)
+    out['status'] = v['status']
+    if 'tested_live' in v:
+        _need(isinstance(v['tested_live'], bool), where + '.tested_live')
+    out['tested_live'] = bool(v.get('tested_live', False))
+    if 'writes' not in v:
+        out['writes'] = list(model_writes)
+    _need(not any(_never_written(w) for w in out['writes']), where + '.writes: a path of the deny list')
+    out['for_model'] = True
+    return out
+
+
+def _model_entry(m, signer, where):
+    _need(isinstance(m, dict), where)
+    product = m.get('product')
+    _need(isinstance(product, str) and _DEVICE.match(product) and product != DEFAULT_DEVICE, where + '.product')
+    model_writes = _lines(m.get('writes', []), 20, 200, where + '.writes')
+    _need(not any(_never_written(w) for w in model_writes), where + '.writes: a path of the deny list')
+    out = {'product': product, 'name': _text(m.get('name'), 40, where + '.name'),
+           'needs': _text(m.get('needs', ''), 40, where + '.needs'), 'firmwares': {}}
+    fws = m.get('firmwares')
+    _need(isinstance(fws, list) and len(fws) <= 20, where + '.firmwares')
+    for i, fw in enumerate(fws):
+        w = '%s.firmwares[%d]' % (where, i)
+        _need(isinstance(fw, dict), w)
+        inc = fw.get('incremental')
+        _need(isinstance(inc, str) and _INCREMENTAL.match(inc) and inc not in out['firmwares'], w + '.incremental')
+        vs = fw.get('versions')
+        _need(isinstance(vs, list) and len(vs) <= 30, w + '.versions')
+        out['firmwares'][inc] = {'key': '%s/%s' % (product, inc), 'device': product, 'incremental': inc,
+                                 'name': _text(fw.get('name'), 40, w + '.name'),
+                                 'versions': [_model_version(v, signer, '%s.versions[%d]' % (w, j), model_writes)
+                                              for j, v in enumerate(vs)]}
+    return out
+
+
+def other_models(doc, signer=None):
+    """THE one place where the channel's section for goggles other than Goggles 3 is read (1.8.1: top-level `models`).
+    {product: entry}. An entry that does not pass the checks, a product listed twice or e3t_zv902 is set aside (never
+    offered, never an error), so the Goggles 3 part of the channel works whatever this section holds."""
+    ms = doc.get('models') if isinstance(doc, dict) else None
+    ms = ms if isinstance(ms, list) and len(ms) <= 20 else ()
+    # review 39 M1: a product named by more than one raw entry is set aside whole, also when one of them fails the
+    # checks (a refused copy listing /system never leaves a clean copy offered)
+    named = [m['product'].strip().lower() for m in ms if isinstance(m, dict) and isinstance(m.get('product'), str)]
+    out = {}
+    for i, m in enumerate(ms):
+        try:
+            e = _model_entry(m, signer, 'models[%d]' % i)
+        except ChannelError:
+            continue
+        out[e['product']] = e
+    return {k: v for k, v in out.items() if named.count(k) == 1}
+
+
+def model_write_allowed(path, product=None):
+    """N3 / Goggles 2: True when goggles path `path` may be written by a model whose goggles answer `product`: outside
+    the deny list (_never_written, which wins over anything), and at or under a project folder of
+    MODEL_WRITES_ALLOWED_DIRS, or (a file, never a folder) one of that product's MODEL_BOOT_HOOK_FILES."""
+    if _never_written(path):
+        return False
+    p, folder = _bare(path)
+    return any(_under(p, d) for d in MODEL_WRITES_ALLOWED_DIRS + MODEL_TMP_ALLOWED_DIRS) \
+        or (not folder and p in MODEL_BOOT_HOOK_FILES.get(product, ()))
+
+
+def model_writes_ok(writes, product=None):
+    """N3 / Goggles 2: `writes` declared (not empty) and every path allowed (model_write_allowed); False: the version
+    is not runnable at all (no Keep, no Try; review 39 H1)."""
+    return isinstance(writes, list) and bool(writes) and all(model_write_allowed(w, product) for w in writes)
+
+
 def validate(doc, signer):
     """The checked, normalised channel, or ChannelError. `signer` is the key name from check 1; None only for the
     built-in copy, which gives texts and never authorises anything, so the Keep signer rule does not apply to it."""
@@ -295,29 +477,35 @@ def validate(doc, signer):
     fws = doc.get('firmwares')
     _need(isinstance(fws, list) and len(fws) <= 20, 'firmwares')
     firmwares = {}
+    raw = _raw_versions(fws) + _raw_versions(_model_fws(doc))      # 1.8.1: the `models` versions count too (F2)
+    if signer is not None and signer not in PERMANENT_SIGNERS and any(_claims_permanent(v) for v in raw):
+        # contract (analog lead 13.12 ~16:00): a channel offering a non-withdrawn `permanent` version is accepted
+        # only under mainpc-2026-12; the laptop key may publish Temporary versions and withdrawals only. Lead 17.12
+        # (F2): before the model filter, so it covers every model's entries
+        raise ChannelError('signature', 'a permanent version signed by %s, not by the main PC' % signer)
+    withdrawn = sorted({s for s in map(_withdrawn_sha, raw) if s})      # F2: a withdrawal of any model counts
+    models = other_models(doc, signer)  # 1.8.1: Try only, by ro.build.product; never the top-level firmwares
     for i, fw in enumerate(fws):
         where = 'firmwares[%d]' % i
         _need(isinstance(fw, dict), where)
+        if not model_is_goggles3(fw):
+            continue
         name = _text(fw.get('name'), 40, where + '.name')
         inc = fw.get('incremental')
         _need(isinstance(inc, str) and _INCREMENTAL.match(inc), where + '.incremental')
         device = fw.get('device', DEFAULT_DEVICE)
         _need(isinstance(device, str) and _DEVICE.match(device), where + '.device')
+        if device != DEFAULT_DEVICE:
+            continue                    # 1.8.1 rule 2: the top-level firmwares are Goggles 3 only, never another model
         key = '%s/%s' % (device, inc)
         _need(key not in firmwares, where + ': %s listed twice' % key)
         vs = fw.get('versions')
         _need(isinstance(vs, list) and len(vs) <= 30, where + '.versions')
         firmwares[key] = {'key': key, 'name': name, 'device': device, 'incremental': inc,
                           'versions': [_version_entry(v, signer, '%s.versions[%d]' % (where, j))
-                                       for j, v in enumerate(vs)]}
-    if signer is not None and signer not in PERMANENT_SIGNERS:
-        # contract (analog lead 13.12 ~16:00): a channel offering a non-withdrawn `permanent` version is accepted
-        # only under mainpc-2026-12; the laptop key may publish Temporary versions and withdrawals only.
-        if any('permanent' in v['modes'] and v['status'] != 'withdrawn'
-               for fw in firmwares.values() for v in fw['versions']):
-            raise ChannelError('signature', 'a permanent version signed by %s, not by the main PC' % signer)
+                                       for j, v in enumerate(vs) if model_is_goggles3(v)]}
     return {'contract': contract, 'serial': serial, 'published': published, 'questions': questions,
-            'firmwares': firmwares, 'signer': signer}
+            'firmwares': firmwares, 'signer': signer, 'withdrawn': withdrawn, 'models': models}
 
 
 def check_bytes(data, sig, keys=None):
@@ -379,15 +567,16 @@ def tmp_folder_ok(v):
     return not whole or (v.get('version'), v.get('zip_sha256')) in GGL_TMP_WHOLE_OK
 
 
-def wrote_as_declared(writes, wrote):
+def wrote_as_declared(writes, wrote, allowed=write_allowed):
     """False when a run's `result.wrote` names a path outside the entry's declared `writes` or the allowlist (spec A3
-    "not as declared"). A run that reports no `wrote` (None) gives nothing to compare."""
+    "not as declared"). A run that reports no `wrote` (None) gives nothing to compare. `allowed`: the allowlist
+    (Goggles 3: write_allowed; 1.8.1 review 39 M3: N3 / Goggles 2 runs pass their model's model_write_allowed)."""
     if wrote is None:
         return True
     if not isinstance(wrote, list) or not isinstance(writes, list):
         return False
     declared = [_bare(w)[0] for w in writes if isinstance(w, str)]
-    return all(write_allowed(p) and any(_under(_bare(p)[0], w) for w in declared) for p in wrote)
+    return all(allowed(p) and any(_under(_bare(p)[0], w) for w in declared) for p in wrote)
 
 
 def parse_adb_version(text):
@@ -438,7 +627,8 @@ class ChannelView:
         self.problem = problem          # None | 'offline' | 'check_failed' | 'contract_newer'
         self.validated_at = float(validated_at or 0)
         self.now = float(now or 0)
-        self.withdrawn = frozenset(withdrawn)
+        # the sticky set plus every withdrawal in this channel, of any model (F2)
+        self.withdrawn = frozenset(withdrawn) | frozenset((channel or {}).get('withdrawn') or ())
         self.ggl_version = ggl_version
         self.adb_version = adb_version  # the bundled adb's version; None: no entry is startable
 
@@ -462,8 +652,28 @@ class ChannelView:
 
     def known_firmware_names(self, device=DEFAULT_DEVICE):
         """Firmware names of this device in the channel, newest first (by incremental)."""
-        fws = [fw for fw in (self.channel or {}).get('firmwares', {}).values() if fw['device'] == device]
+        if device != DEFAULT_DEVICE:    # 1.8.1: another model's firmwares only from its `models` entry (rule 2)
+            fws = list(((self.channel or {}).get('models', {}).get(device) or {}).get('firmwares', {}).values())
+        else:
+            fws = [fw for fw in (self.channel or {}).get('firmwares', {}).values() if fw['device'] == device]
         return [fw['name'] for fw in sorted(fws, key=lambda f: int(f['incremental']), reverse=True)]
+
+    def model_listed(self, product):
+        """1.8.1: the channel's `models` lists goggles that answer `product` (ro.build.product); never e3t_zv902."""
+        return product != DEFAULT_DEVICE and product in ((self.channel or {}).get('models') or {})
+
+    def model_info(self, product):
+        """1.8.1: name and needs of a listed product for the panel's texts, else None."""
+        m = ((self.channel or {}).get('models') or {}).get(product) if self.model_listed(product) else None
+        return {'product': product, 'name': m['name'], 'needs': m['needs']} if m else None
+
+    def _fw(self, device, incremental):
+        """The firmware entry of `device`/`incremental`: the top-level firmwares for Goggles 3 (as before), the
+        `models` entry for another model (1.8.1 rule 2: never the top level for it)."""
+        if device != DEFAULT_DEVICE:
+            m = ((self.channel or {}).get('models') or {}).get(device)
+            return (m or {}).get('firmwares', {}).get(incremental) if isinstance(incremental, str) else None
+        return (self.channel or {}).get('firmwares', {}).get('%s/%s' % (device, incremental))
 
     def _is_withdrawn(self, v):
         return v['status'] == 'withdrawn' or v['zip_sha256'] in self.withdrawn
@@ -478,6 +688,12 @@ class ChannelView:
         e['can_download'] = self.downloads_allowed and not e['needs_newer_program']
         e['protocol_ok'] = protocol_ok
         why = start_problems(v, self.adb_version)
+        if v.get('for_model'):
+            # 1.8.1 (lead 18.12): N3 / Goggles 2 write only what the record lists, by model_write_allowed of their
+            # product; review 39 H1: a version with no `writes` is not runnable at all (no Keep, no Try)
+            why = [w for w in why if w != 'writes']
+            if not model_writes_ok(v['writes'], key.split('/')[0]) or not tmp_folder_ok(v):
+                why.append('writes')
         if not e['can_download']:
             why.append('program' if e['needs_newer_program'] else 'download')
         e['why_not'] = why
@@ -488,8 +704,10 @@ class ChannelView:
             cards = ['temporary'] if v['modes'] == ['temporary'] else []   # contract: a test button only for Try
         else:
             cards = ['temporary'] if 'temporary' in v['modes'] else []
-        if key not in PERMANENT_KEYS or not self.install_allowed:
-            # Keep only on the built-in keys, and Install needs a channel from the last 24 h
+        keep_key = key in PERMANENT_KEYS or (v.get('for_model') and bool(v['writes']))     # 1.8.1: listed writes
+        if not keep_key or not self.install_allowed:
+            # Keep only on the built-in keys (1.8.1: or a listed model whose record lists its writes), and Install
+            # needs a channel from the last 24 h
             cards = [c for c in cards if c != 'permanent']
         e['cards'] = cards if e['runnable'] else []
         e['startable'] = bool(e['cards'])
@@ -498,15 +716,21 @@ class ChannelView:
     def for_goggles(self, device, incremental):
         """What the panel lists for goggles that answered `device` and `incremental`."""
         key = '%s/%s' % (device, incremental)
-        fw = (self.channel or {}).get('firmwares', {}).get(key)
+        fw = self._fw(device, incremental)
         if fw is None:
             return {'known': False, 'key': key, 'fw_list': self.known_firmware_names(device)}
         live = [v for v in fw['versions'] if not self._is_withdrawn(v)]
-        main = next((v for v in live if v['status'] == 'recommended'), None)
+        mains = MODEL_MAIN_STATUSES if device != DEFAULT_DEVICE else ('recommended',)
+        main = next((v for v in live if v['status'] in mains), None)
         others = [v for v in live if v is not main and v['status'] in ('test', 'old')]
-        return {'known': True, 'key': key, 'fw_name': fw['name'],
-                'main': self._offer(main, True, key) if main else None,
-                'others': [self._offer(v, False, key) for v in others]}
+        g = {'known': True, 'key': key, 'fw_name': fw['name'],
+             'main': self._offer(main, True, key) if main else None,
+             'others': [self._offer(v, False, key) for v in others]}
+        if device != DEFAULT_DEVICE:
+            # 1.8.1: the panel's main firmware of that model, its texts; review 39 L3: `tested_live` of its main version
+            # (the "not checked live by us" note shows only when it is False)
+            g['model'] = dict(self.model_info(device), tested_live=bool(main and main.get('tested_live')))
+        return g
 
     def maintenance_entry(self, device, incremental):
         """The entry that runs status, end, remove, boot-off and usb-off on these goggles: the firmware's recommended
@@ -519,13 +743,12 @@ class ChannelView:
         """For goggles whose installed package `installed_sha256` is withdrawn: the reason, the entry that removes
         it (maintenance_entry, None = the cached installing package) and the version to install after. None when
         that package is not withdrawn."""
-        fw = (self.channel or {}).get('firmwares', {}).get('%s/%s' % (device, incremental))
-        if fw is None:
-            return None
-        mine = next((v for v in fw['versions'] if v['zip_sha256'] == installed_sha256), None)
+        fw = self._fw(device, incremental)
+        mine = next((v for v in (fw or {}).get('versions', ()) if v['zip_sha256'] == installed_sha256), None)
         if installed_sha256 not in self.withdrawn and (mine is None or mine['status'] != 'withdrawn'):
             return None
-        main = self.for_goggles(device, incremental)['main']
+        # F2: withdrawn by an entry of any model, also when this firmware is listed only under a `model` not read here
+        main = self.for_goggles(device, incremental).get('main')
         return {'reason': mine['reason'] if mine else '', 'remover': self.maintenance_entry(device, incremental),
                 'next_version': main['version'] if main else None}
 
@@ -665,8 +888,7 @@ class ChannelStore:
             raise ChannelError('serial', 'serial %d was seen before with other bytes' % stored)
         # every check passed: now the sticky set, the cache and the serial
         self.dir.mkdir(parents=True, exist_ok=True)
-        gone = {v['zip_sha256'] for fw in channel['firmwares'].values() for v in fw['versions']
-                if v['status'] == 'withdrawn'}
+        gone = set(channel['withdrawn'])          # every withdrawal in the channel, whatever its model (F2)
         if not gone <= self.withdrawn():
             _write_atomic(self._withdrawn_path, json.dumps(
                 {'sha256': sorted(self.withdrawn() | gone)}, indent=1).encode('ascii'))

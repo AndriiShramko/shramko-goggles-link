@@ -210,8 +210,9 @@ def test_screens_call_only_contract_methods_and_never_inject_markup(screen):
     assert '#scr-%s ' % screen in html and 'ggl.on(' in html
     if screen == 'goggles':
         assert "start_bridge($('gg-risk').checked === true)" in html and "n3_report($('gg-n3ack').checked === true)" in html
-        # 172-n3: the experimental N3 picture is wired to the contract method and gated by its own consent box
-        assert "n3_stream($('gg-n3streamack').checked === true)" in html
+        # 172-n3: the experimental N3 picture is wired to the contract method and gated by its own consent box;
+        # 181-n3: and by the firmware pick, which goes along to the backend gate
+        assert "n3_stream($('gg-n3streamack').checked === true, fw)" in html
     else:
         assert "watch('deovr')" in html and 'api.goggles.pose()' in html
 
@@ -231,11 +232,122 @@ def test_n3_stream_needs_the_consent_box_first():
 def test_n3_stream_runs_the_existing_stream_flag():
     import shramko_goggles_link as sl
     api, session = make_api([])
-    res = api.n3_stream(True)
+    res = api.n3_stream(True, '01.00.0900')
     assert res['ok'] is True
-    # exactly the flag the console uses (--experimental-n3-stream): no new device command
-    assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG])]
+    # exactly the flag the console uses (--experimental-n3-stream) plus the picked firmware: no new device command
+    assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG, '--n3-firmware=01.00.0900'])]
     assert sl.N3_STREAM_FLAG == '--experimental-n3-stream'
+
+
+# -- 181-n3 (bug B-063): the firmware pick in the window; nothing starts before the gate says yes ---------------------
+
+def test_n3_stream_without_a_firmware_pick_starts_nothing():
+    # neg control: on origin/train-181 n3_stream(True) started the session with no firmware at all
+    api, session = make_api([])
+    for args in ((True,), (True, None), (True, ''), (True, '   ')):
+        res = api.n3_stream(*args)
+        assert res['ok'] is False and res['error']['code'] == 'n3_firmware_missing', args
+        assert 'Settings > About' in res['error']['text'] and 'DJI Assistant 2' in res['error']['text']
+    assert session.calls == []
+
+
+def test_n3_stream_refuses_a_blocked_pick_and_offers_the_help_page():
+    api, session = make_api([])
+    for fw in ('01.00.1100', '01.00.11.00', '01.00.1300', '01.00.0600', '01.00.0500'):
+        res = api.n3_stream(True, fw)
+        assert res['ok'] is False and res['error']['code'] == 'n3_firmware_blocked', fw
+        assert res.get('help') is True                       # the window shows the help-page button
+        assert 'crashed Windows' in res['error']['text']
+    assert '01.00.1100' in api.n3_stream(True, '01.00.11.00')['error']['text']   # the canonical number is named
+    for fw in ('other', '01.00.1000', 'not a number'):
+        res = api.n3_stream(True, fw)
+        assert res['error']['code'] == 'n3_firmware_blocked' and res.get('help') is True, fw
+        assert '01.00.0900 or 01.00.0400' in res['error']['text']
+    assert session.calls == []                                # nothing was sent: no session started
+
+
+def test_n3_stream_passes_an_allowed_pick_on_as_the_canonical_number():
+    import shramko_goggles_link as sl
+    api, session = make_api([])
+    assert api.n3_stream(True, '01.00.04.00')['ok'] is True
+    assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG, '--n3-firmware=01.00.0400'])]
+
+
+def test_n3_firmware_help_opens_the_firmware_page():
+    import n3_firmware
+    from gui import goggles as gg
+    opened = []
+    api, session = make_api([], page_opener=lambda url: opened.append(url) or True)
+    res = api.n3_firmware_help()
+    assert res['ok'] is True and opened == [gg.N3_FIRMWARE_URL]
+    assert gg.N3_FIRMWARE_URL == n3_firmware.REPO + '/blob/main/' + n3_firmware.GATE_DOC
+    assert session.calls == []
+    api, _ = make_api([], page_opener=lambda url: False)
+    assert api.n3_firmware_help()['error']['code'] == 'no_browser'
+
+
+N3_GATE_KEYS = ('goggles.n3_which_firmware', 'goggles.n3_firmware', 'goggles.n3_choose_firmware',
+                'goggles.n3_another_firmware', 'goggles.n3_firmware_help_page', 'py.goggles.n3_firmware_ask',
+                'py.goggles.n3_firmware_blocked', 'py.goggles.n3_firmware_other')
+
+
+def test_every_window_language_has_the_firmware_gate_texts():
+    # 181-n3: the picker and the gate texts in all 14 window languages, not the English fallback; {fw} kept
+    import json
+    from pathlib import Path
+    files = sorted((Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n').glob('*.json'))
+    assert len(files) == 14
+    en = json.loads(files[[p.stem for p in files].index('en')].read_text(encoding='utf-8'))
+    for p in files:
+        t = json.loads(p.read_text(encoding='utf-8'))
+        for k in N3_GATE_KEYS:
+            assert t.get(k), (p.stem, k)
+            if p.stem != 'en' and k not in ('goggles.n3_firmware',):
+                assert t[k] != en[k], (p.stem, k)                   # translated, not English copied in
+        assert '{fw}' in t['py.goggles.n3_firmware_blocked'], p.stem
+        for k in ('goggles.n3_which_firmware', 'py.goggles.n3_firmware_blocked', 'py.goggles.n3_firmware_other'):
+            assert '01.00.0900' in t[k] and '01.00.0400' in t[k], (p.stem, k)
+
+
+RISK_KEY = 'goggles.this_turns_on_root_adb_on_the_n3'
+
+
+def test_the_n3_risk_note_tells_the_truth_in_every_language():
+    # Lead decision 1 (review 39, High): the risk note must say plainly, in all 14 window languages, that
+    # a ROOT command channel is opened on the goggles for the session (the old note dropped the word root
+    # and the channel entirely). Every language keeps the technical word "root"; English, the note the
+    # rules are written against, names the channel, the copied receiver, the paused screen, that off/on
+    # returns everything, and that nothing starts at boot.
+    import json
+    from pathlib import Path
+    files = sorted((Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n').glob('*.json'))
+    assert len(files) == 14
+    for p in files:
+        note = json.loads(p.read_text(encoding='utf-8'))[RISK_KEY]
+        assert 'root' in note.lower(), p.stem          # the root channel is named, not hidden
+    en = json.loads((files[[q.stem for q in files].index('en')]).read_text(encoding='utf-8'))[RISK_KEY]
+    low = en.lower()
+    assert 'root command channel' in low
+    assert 'receiver' in low                           # a small receiver is copied to the goggles
+    assert 'pauses the dji screen' in low              # the DJI screen is paused
+    assert 'closes the root command channel' in low    # Stop closes the channel (decision 1)
+    assert 'off and on' in low                         # power-off returns everything
+    assert 'nothing starts when the goggles are switched on' in low   # nothing at boot
+    # the HTML default card carries the same truthful note
+    html = (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'screens' / 'goggles.html').read_text(encoding='utf-8')
+    assert 'opens a root command channel on the goggles' in html
+
+
+def test_the_screen_asks_the_firmware_before_the_n3_start():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'screens' / 'goggles.html').read_text(encoding='utf-8')
+    assert '<select id="gg-n3fw"' in html
+    for fw in ('01.00.0900', '01.00.0400', '01.00.1100'):
+        assert '<option value="%s">' % fw in html
+    assert '<option value="" data-i18n="goggles.n3_choose_firmware">' in html   # no pick = empty value
+    assert "!$('gg-n3fw').value" in html                       # the start button stays off without a pick
+    assert 'if (!fw) return;' in html
+    assert 'r.help' in html and 'api.goggles.n3_firmware_help()' in html
 
 
 def test_n3_stream_is_a_known_session_kind():

@@ -139,11 +139,25 @@ def _acquire_windows(name, log, kernel32):
     return None
 
 
+def _open_lock_file(path):
+    """The lock file, created only when it is not there yet (#69). fs.protected_regular, on by default on many
+    distributions since Linux 4.19, refuses an O_CREAT open of an existing file in a world-writable sticky
+    directory (/tmp) when the file belongs to another user -- root included. So after a normal run of the
+    launcher, a run with sudo got PermissionError on the lock file and said "already running" until /tmp was
+    cleared (measured on Kubuntu 26.04, fs.protected_regular = 2). An open without O_CREAT is not checked, and
+    root may open a file of any user. Another copy that creates the file between the two opens is no problem:
+    the O_CREAT open then simply opens what is there, and flock still decides who holds the guard."""
+    try:
+        return os.open(path, os.O_RDWR)
+    except FileNotFoundError:
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+
+
 def _acquire_posix(name, log):
     import fcntl
     path = lock_path(name)
     try:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+        fd = _open_lock_file(path)
     except OSError as e:
         log('instance guard: cannot open %s (%r); treated as another copy' % (path, e))
         return None

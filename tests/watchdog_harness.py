@@ -14,8 +14,10 @@ the SELinux state at ADDR (word read with `devmem ADDR 32`, the enforcing byte a
 import locale
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -123,6 +125,26 @@ fi
 '''
 
 
+POSIX = os.name != 'nt'      # 183-stopfix: how a run is started and killed (CI runs on ubuntu, the rig on Windows)
+
+
+def popen_kw():
+    """On POSIX the run gets its own process group (setsid), so kill_tree reaches the sh children too."""
+    return {'start_new_session': True} if POSIX else {}
+
+
+def kill_tree(p):
+    """Kill the run and every process it started (sh children, the stubs' subshells). Windows: taskkill /T /F.
+    POSIX: SIGKILL to the run's process group (its pgid is its pid, popen_kw), else the run itself."""
+    if not POSIX:
+        subprocess.run(['taskkill', '/PID', str(p.pid), '/T', '/F'], capture_output=True)
+        return
+    try:
+        os.killpg(p.pid, getattr(signal, 'SIGKILL', 9))
+    except OSError:
+        p.kill()
+
+
 def find_sh():
     for c in (shutil.which('sh'), r'C:\Program Files\Git\bin\sh.exe', r'C:\Program Files\Git\usr\bin\sh.exe'):
         if c and os.path.isfile(c):
@@ -201,7 +223,11 @@ class Goggles:
         """Shell run at every tick with $1 = tick; $ROOT is the goggles folder."""
         self.put('sim/hook.sh', body)
 
-    def run(self, timeout=120, **env):
+    def run(self, timeout=120, stall_s=None, **env):
+        """stall_s (183-stopfix): instead of one wall-clock budget, wait while the clock ticks and give up only when
+        no tick came for stall_s s. A loaded PC slows the ticks (150 ticks took more than 120 s three times); a stuck
+        script stops them. The tick limit (WD_MAX_TICKS) ends every run; should its kill ever miss, a total cap of
+        timeout * 3 s kills the run and fails the test with a clear message."""
         sh = find_sh()
         e = dict(os.environ, ROOT=self.root.as_posix(), WD_TMP=self.tmp.as_posix(), WD_PROC=self.proc.as_posix(),
                  WD_KILL=(self.bin / 'kill').as_posix(), WD_NOCLIENT='3', WD_GRACE='5', WD_STALL='4',
@@ -215,16 +241,41 @@ class Goggles:
         # spent by then, so it never lifts). Files cannot hold a reader hostage, so output goes to files.
         enc = locale.getpreferredencoding(False)
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-            p = subprocess.Popen(args, env=e, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+            p = subprocess.Popen(args, env=e, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **popen_kw())
             try:
-                rc = p.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                subprocess.run(['taskkill', '/PID', str(p.pid), '/T', '/F'], capture_output=True)
+                rc = self._wait(p, timeout, stall_s)
+            except subprocess.TimeoutExpired as ex:
+                kill_tree(p)
                 rc = p.wait(30)
+                if getattr(ex, 'cap', False):
+                    raise AssertionError('watchdog run passed its total cap of %g s at tick %s while the clock still '
+                                         'ticked (WD_MAX_TICKS=%s): the tick limit did not end it; the run was killed'
+                                         % (ex.timeout, self.read('sim/tick'), e.get('WD_MAX_TICKS', 200))) from None
             out.seek(0)
             err.seek(0)
             return subprocess.CompletedProcess(args, rc, out.read().decode(enc, 'replace'),
                                                err.read().decode(enc, 'replace'))
+
+    def _wait(self, p, timeout, stall_s):
+        if stall_s is None:
+            return p.wait(timeout=timeout)
+        seen = None
+        cap = time.monotonic() + timeout * 3
+        while True:
+            left = cap - time.monotonic()
+            if left <= 0:
+                ex = subprocess.TimeoutExpired(p.args, timeout * 3)
+                ex.cap = True
+                raise ex
+            try:
+                return p.wait(timeout=min(stall_s, left))
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= cap:
+                    continue
+                now = self.read('sim/tick')
+                if now == seen:
+                    raise
+                seen = now
 
     # -- what tests look at -------------------------------------------------------------------------
     def read(self, rel):

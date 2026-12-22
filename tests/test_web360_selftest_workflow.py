@@ -52,8 +52,12 @@ def test_read_only_and_no_secrets():
 def test_job_runner_python_and_pins_as_ci():
     body, ci = _text(), _text(CI)
     assert re.search(r'^\s+runs-on: windows-2022$', body, re.M)
-    for pin in ('actions/checkout@v4', 'actions/setup-python@v5', 'actions/upload-artifact@v4'):
-        assert pin in body and pin in ci, pin
+    # every action pinned by the SHA of its commit, the same commit as in ci.yml (lead 39, 17.12.2026)
+    for action in ('actions/checkout', 'actions/setup-python', 'actions/upload-artifact'):
+        mine = re.findall(r'uses: ' + re.escape(action) + r'@([0-9a-f]{40})  # v\d', body)
+        theirs = re.findall(r'uses: ' + re.escape(action) + r'@([0-9a-f]{40})  # v\d', ci)
+        assert mine and set(mine) <= set(theirs), action
+    assert not re.search(r'uses: [^@\s]+@v\d', body)
     py = re.findall(r"python-version: '([\d.]+)'", body)
     assert py == re.findall(r"python-version: '([\d.]+)'", ci) == ['3.13']
     assert 'scripts/web360_selftest.py --out web360-selftest.json' in body

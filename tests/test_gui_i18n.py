@@ -36,7 +36,7 @@ LIT = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"")
 # script literals that are not words on the screen: the report's note and its first line go to the developer in
 # English (report payload); data values from Python; CSS
 JS_KEEP = {'use strict', 'Problem', 'Idea', 'Idea: ', 'Problem: ', 'On the ', 'Home', ' screen.', ' Last error: ',
-           'service mode', 'Andrii Shramko', 'DJI Goggles Integra', 'spin lg', 'Enter', 'Escape', 'Tab', '<!DOCTYPE html><body>'}
+           ' Request: ', 'service mode', 'Andrii Shramko', 'DJI Goggles Integra', 'spin lg', 'Enter', 'Escape', 'Tab', '<!DOCTYPE html><body>'}
 
 
 def norm(s):
@@ -203,6 +203,27 @@ def table_problems(code, data, en=EN):
 def test_c_each_language_file_is_valid(path):
     data = json.loads(path.read_text(encoding='utf-8'))       # valid JSON, or the test fails here
     assert table_problems(path.stem, data) == []
+
+
+def missing_keys(table):
+    """The en.json keys a language table lacks, in en.json order."""
+    return [k for k in EN if k not in table]
+
+
+@pytest.mark.parametrize('path', sorted((UI / 'i18n').glob('*.json')), ids=lambda p: p.name)
+def test_c_every_language_has_every_key_of_en_json(path):
+    """train-181: a shipped language lacks no key of en.json (6 of 14 lacked 22 N3 / Analog FPV texts, so those
+    windows switched to English in the middle of a screen). A new key goes into every file in the same change."""
+    missing = missing_keys(json.loads(path.read_text(encoding='utf-8')))
+    assert not missing, '%s lacks %d key(s) of en.json: %s' % (path.name, len(missing), missing[:10])
+
+
+def test_c_the_completeness_check_is_not_blind():
+    """Control: one key taken out of a full table is reported, and only that key."""
+    full = dict(EN)
+    assert missing_keys(full) == []
+    del full['shell.pause_analog_title']
+    assert missing_keys(full) == ['shell.pause_analog_title']
 
 
 def test_c_polish_home_tab_is_not_the_start_button():

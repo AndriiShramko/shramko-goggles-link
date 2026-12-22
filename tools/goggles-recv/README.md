@@ -19,19 +19,37 @@ address of the goggles' own network adapter; `-Restore` (below) takes it off aga
   same to Windows.
 - Shramko Goggles Link and DJI Assistant closed: one program on the goggles' USB at a
   time.
-- On the goggles: **Settings > OTG Wired Connection** on, and **LiveView sharing**
-  on. (This is the mode that makes the goggles stream their liveview over USB.) Turn
-  it off when you are done: whether the other direction, PC to goggles, starts with it
-  on has not been checked.
+- On the goggles: **Settings > About > "OTG Wired Connection to Computer"** (a
+  submenu): open it and turn it on. DJI greys this setting out while the goggles are
+  plugged into a computer: change it with the cable out, then plug in. (This is the
+  mode that makes the goggles stream their liveview over USB.) Turn it off when you
+  are done: whether the other direction, PC to goggles, starts with it on has not
+  been checked.
+- **"Share Liveview to Mobile Device via Wi-Fi"** on (5D button backward, third tile):
+  knpuma's goggle-3-liveview says that in OTG mode it shares the picture over the
+  cable, despite the name. The tile itself shows DJI's note "sharing liveview via USB
+  not available when this enabled" (firmware 01.00.16.00): which one is right is not
+  checked on our goggles yet. No picture after 10 seconds: switch that tile off and
+  on again.
 - Windows, with Python 3.
-- Once, as Administrator: `setup-usb.ps1` below, so the PC gets the address the
-  stream uses.
+- After each goggles power-on, as Administrator: `setup-usb.ps1` below, so the PC gets
+  the address the stream uses. Every power-on gives the goggles' USB adapter a new MAC,
+  Windows makes a new network interface for it and the old address is gone (measured
+  18.12, firmware 01.00.16.00).
+- What comes through: on 18.12, with analog on the goggles' screen or with no drone, the
+  goggles confirmed the session and sent 0 pictures. Camera View Recording (Settings >
+  Camera > Advanced Camera Settings) was at its default, state unknown: on firmware
+  01.00.16.00 that entry shows only while an aircraft is linked. Public projects
+  (knpuma/goggle-3-liveview, AeroCrafter/Goggles3-Toolkit, gogglecast) report that with
+  it on the stream is the goggles' own screen (OSD, menus, no drone needed); not yet
+  checked on our goggles.
 
 ## How to run it
 
-1. Plug the goggles in and turn on *OTG Wired Connection* + *LiveView sharing*.
+1. With the cable out, turn on "OTG Wired Connection to Computer" and "Share Liveview
+   to Mobile Device via Wi-Fi" (see above). Then plug the goggles in.
 2. Open PowerShell **as Administrator** in this folder and give the goggles' adapter
-   its address (once):
+   its address (again after each goggles power-on):
 
    ```
    powershell -ExecutionPolicy Bypass -File setup-usb.ps1
@@ -105,10 +123,10 @@ How it behaves:
 
 ## How it works
 
-In *OTG Wired Connection* + *LiveView sharing* mode the goggles appear as a RNDIS
+In *OTG Wired Connection to Computer* mode the goggles appear as a RNDIS
 network adapter and stream their liveview as H.264 Annex-B over UDP: the PC is
 `192.168.60.1`, the goggles `192.168.60.2:9003`. `recv.py` subscribes to that stream
-(`live_protocol.py`), reassembles it, and writes each piece of video to a file when all
+(`gui/recv/live_protocol.py`, the same code the program uses), reassembles it, and writes each piece of video to a file when all
 of its packets have arrived. The recording is a copy: nothing is re-encoded. A piece
 that never arrives whole is left out, and the tool says how many there were.
 

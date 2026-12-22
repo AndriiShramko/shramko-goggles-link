@@ -20,7 +20,8 @@ def block():
 
 
 def main():
-    text = SHELL.read_text(encoding='utf-8', newline='')
+    with open(SHELL, encoding='utf-8', newline='') as f:  # Path.read_text(newline=) needs Python 3.13
+        text = f.read()
     nl = '\r\n' if '\r\n' in text else '\n'
     new = block().replace('\n', nl)
     pat = re.compile(re.escape(BEGIN) + r'.*?' + re.escape(END), re.S)

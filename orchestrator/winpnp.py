@@ -16,6 +16,7 @@ import ntpath
 import os
 import subprocess
 import sys
+import threading
 import time
 from ctypes import wintypes as W
 
@@ -622,6 +623,9 @@ ELEVATION_DECLINED = 'declined'     # the person chose No in the Windows prompt
 ELEVATION_NO_ANSWER = 'no-answer'   # the prompt closed without an answer (nobody at the PC, it timed out)
 ELEVATION_UNFINISHED = 'unfinished'  # Yes was chosen, but the elevated step did not finish in time
 ELEVATION_FAILED = 'failed'         # Windows could not start the elevated step at all
+# review 3ef20ed0 #2: the caller's `cancel` was set first (the Goggles -> PC tab's Stop). The prompt and the step it
+# starts belong to Windows and cannot be taken back from here: a Yes later still runs that step (this PC only).
+ELEVATION_CANCELLED = 'cancelled'
 ERROR_CANCELLED = 1223              # ShellExecuteEx: "The operation was canceled by the user" (No)
 # Windows closes an unanswered prompt by itself after about 2 minutes; a "cancelled" that comes that late
 # is that timeout, not a No (seen live 2026-12-01: the run waited ~2 min and nobody was at the PC).
@@ -637,23 +641,38 @@ def elevation_failure(err, elapsed_s):
     return ELEVATION_FAILED
 
 
-def run_elevated(args, wait_s=120):
+def run_elevated(args, wait_s=120, cancel=None):
     """Run this program again with administrator rights (one Windows prompt) and wait for it.
 
     Returns the exit code, or one of ELEVATION_DECLINED / ELEVATION_NO_ANSWER / ELEVATION_UNFINISHED /
-    ELEVATION_FAILED.
+    ELEVATION_FAILED; with `cancel` (a threading.Event) also ELEVATION_CANCELLED (run_elevated_exe).
     """
+    if getattr(sys, 'frozen', False):
+        exe, params = sys.executable, subprocess.list2cmdline(args)
+    else:
+        exe = sys.executable
+        params = subprocess.list2cmdline([os.path.abspath(sys.argv[0])] + list(args))
+    if cancel is not None:
+        return _cancellable(lambda: run_elevated_exe(exe, params, wait_s), cancel)
+    return run_elevated_exe(exe, params, wait_s)
+
+
+def run_elevated_exe(exe, params, wait_s=120, cancel=None):
+    """Run `exe` with the command-line string `params` with administrator rights (one Windows prompt, hidden) and
+    wait for it; the same results as run_elevated (lane 181-recv: gui/recv/netsetup.py runs PowerShell with it).
+
+    review 3ef20ed0 #2: with `cancel` the wait ends with ELEVATION_CANCELLED within POLL_S of the event being set.
+    ShellExecuteEx itself waits for the prompt (Windows closes it after about 2 minutes), then the step can take
+    `wait_s`; neither can be taken back, so they finish on their own thread and their result is not used. Without
+    `cancel`: exactly as before."""
+    if cancel is not None:
+        return _cancellable(lambda: run_elevated_exe(exe, params, wait_s), cancel)
     class SHELLEXECUTEINFO(C.Structure):
         _fields_ = [('cbSize', W.DWORD), ('fMask', W.ULONG), ('hwnd', W.HWND), ('lpVerb', C.c_wchar_p),
                     ('lpFile', C.c_wchar_p), ('lpParameters', C.c_wchar_p), ('lpDirectory', C.c_wchar_p),
                     ('nShow', C.c_int), ('hInstApp', W.HINSTANCE), ('lpIDList', C.c_void_p),
                     ('lpClass', C.c_wchar_p), ('hkeyClass', W.HKEY), ('dwHotKey', W.DWORD),
                     ('hIcon', W.HANDLE), ('hProcess', W.HANDLE)]
-    if getattr(sys, 'frozen', False):
-        exe, params = sys.executable, subprocess.list2cmdline(args)
-    else:
-        exe = sys.executable
-        params = subprocess.list2cmdline([os.path.abspath(sys.argv[0])] + list(args))
     sei = SHELLEXECUTEINFO()
     sei.cbSize = C.sizeof(sei)
     sei.fMask = 0x00000040  # SEE_MASK_NOCLOSEPROCESS
@@ -675,6 +694,30 @@ def run_elevated(args, wait_s=120):
     if waited != 0:                 # WAIT_TIMEOUT / WAIT_FAILED: the exit code would be STILL_ACTIVE (259)
         return ELEVATION_UNFINISHED
     return int(code.value)
+
+
+POLL_S = 0.25
+
+
+def _cancellable(call, cancel, poll_s=POLL_S):
+    """`call()` (an elevation and its wait) on its own daemon thread; its result, or ELEVATION_CANCELLED as soon as
+    `cancel` is set (no prompt at all when it is set already). ELEVATION_FAILED when `call` raised."""
+    if cancel.is_set():
+        return ELEVATION_CANCELLED
+    out = []
+
+    def run():
+        try:
+            out.append(call())
+        except Exception:  # noqa: BLE001 - reported as ELEVATION_FAILED below; nobody reads a late failure
+            pass
+    th = threading.Thread(target=run, name='elevation', daemon=True)
+    th.start()
+    while th.is_alive():
+        if cancel.is_set():
+            return ELEVATION_CANCELLED
+        th.join(poll_s)
+    return out[0] if out else ELEVATION_FAILED
 
 
 # ---------------------------------------------------------------------------------------------

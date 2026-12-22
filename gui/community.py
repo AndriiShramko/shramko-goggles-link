@@ -14,6 +14,11 @@ host, no cookies, no query, no identifiers), started by the first feed() of a ru
 more than once per run. Validated (`validate_pilots`), the last valid value cached with its day; nothing valid ever:
 no number at all (the screen hides the block). Tiers: the code ladder First PR (1) -> Builder (3+) -> Area lead (the
 lead's mark) -> Core (10+ or the lead's mark); only help without code: Supporter (`tier_of`).
+
+1.8.0 (T17-13, owner 17.12): Support the project. `support(where)` opens the fixed FUND_URL (Open Collective) in the
+browser; `fund()` is the third read, `GET FUND_STATUS_URL` on the same host and with the same getter as the pilots read,
+started only when the person opens Community or Support (once per run, never with --no-update-check or with the
+statistics switch off); only the balance in cents and the currency code survive `validate_fund`.
 """
 import datetime
 import json
@@ -67,7 +72,7 @@ LINKS = {                             # fixed links of the Join block and the au
     'recv_prompt': REPO + '/blob/main/docs/goggles-to-device/AGENT_PROMPT.md',
     'recv_issue': REPO + '/issues/229',
     # 1.6.8 (owner 11.12): the Being built now list of the Build it with us panel. vista_repo: the community project
-    # of EklavyaSehrawat (checked 11.12: public, AGPL-3.0, default branch main, commits by EklavyaSehrawat; the repo
+    # of EklavyaSehraway (checked 11.12: public, AGPL-3.0, default branch main, commits by EklavyaSehraway; the repo
     # sits under the account EklavyaSehraway). n3_firmware: the N3 firmware page (lane 168-n3 writes it).
     'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-relay',
     'n3_firmware': REPO + '/blob/main/docs/n3-firmware.md',
@@ -509,6 +514,45 @@ def write_pilots(path, value):
     return _replace(tmp, path)
 
 
+# ---- Support the project (1.8.0, T17-13, owner 17.12) ---------------------------------------------------------------
+# The fund is a collective at the fiscal host Open Source Europe on Open Collective; no money passes the program or the
+# site. The button opens FUND_URL (fixed here: the page passes no address and no answer from the network changes it).
+# The fund line reads the project site's mirror of the collective's public ledger once per run (FUND_STATUS_URL, the
+# same host, rules and getter as the pilots read: GET, no query, no identifier, no cookie, 3 s, capped) and keeps only
+# the balance in cents and the currency code after validation; anything else hides the line.
+
+FUND_URL = 'https://opencollective.com/shramko-goggles-link'
+FUND_STATUS_URL = 'https://' + PILOTS_HOST + '/api/fund/status'     # the site answers the one collective it mirrors
+FUND_MAX_BYTES = 64 * 1024                    # the answer also carries up to 80 ledger rows; they are never read
+FUND_MAX_CENTS = 10 ** 9                      # a larger balance is not believed
+FUND_WAIT_S = TIMEOUT_S + 1.5                 # fund() returns within this; DNS is not under `timeout`
+_CURRENCY = re.compile(r'[A-Z]{3}')
+
+
+def validate_fund(data):
+    """{'amount': cents, 'currency': 'EUR'} of a live /api/fund/status answer, or None (= no line). `ok` must be True,
+    `state` 'live', `balance` an int 0..FUND_MAX_CENTS, `currency` three capital letters. Every other field (names
+    never come, rows, links) is dropped."""
+    if not isinstance(data, dict) or data.get('ok') is not True or data.get('state') != 'live':
+        return None
+    amount, currency = data.get('balance'), data.get('currency')
+    if not _int(amount) or not 0 <= amount <= FUND_MAX_CENTS:
+        return None
+    if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
+        return None
+    return {'amount': amount, 'currency': currency}
+
+
+def parse_fund(body):
+    """Validated fund balance from the bytes of an answer, or None."""
+    if not isinstance(body, (bytes, bytearray)) or len(body) > FUND_MAX_BYTES:
+        return None
+    try:
+        return validate_fund(json.loads(bytes(body).decode('utf-8')))
+    except Exception:  # noqa: BLE001  (bad JSON, bad UTF-8, nesting too deep)
+        return None
+
+
 def read_file(path):
     try:
         p = Path(path)
@@ -527,16 +571,34 @@ def write_cache(path, data):
     return _replace(tmp, path)
 
 
+def fund_allowed(argv=(), base=None) -> bool:
+    """Lead 39 (F4): the fund's balance is read only while the About switch "Send anonymous version statistics" is on
+    and never with `--no-update-check` / SHRAMKO_NO_UPDATE_CHECK=1: the switch and the flag of the version ping
+    (gui/stats.py). The read sends no parameter; the site still sees the IP address and the time."""
+    try:
+        from gui import stats
+        return not stats.switched_off(argv) and stats.enabled(base)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class CommunityApi(js.CommunityApi):
     """`CommunityApi(session, emit)`, built by gui/host.py lane_handler. Tests inject `get` (the GET), `cache_dir`,
     `snapshot`, `opener` (webbrowser.open), `clock`, `wait_cap_s` and `pilots_get` (the pilots GET; without it the
-    real one only when `get` is the real one too, so a test that fakes the feed never reaches the network)."""
+    real one only when `get` is the real one too, so a test that fakes the feed never reaches the network); 1.8.0:
+    `fund_get` (the fund GET, the same rule) and `fund_wait_s`."""
 
     def __init__(self, session, emit, get=None, cache_dir=None, snapshot=None, opener=None, clock=None,
-                 wait_cap_s=WAIT_CAP_S, pilots_get=None):
+                 wait_cap_s=WAIT_CAP_S, pilots_get=None, fund_get=None, fund_wait_s=FUND_WAIT_S, fund_on=None):
         self._session, self._emit = session, emit
         self._get = get or http_get
         self._pilots_get = pilots_get or (http_get_pilots if get is None else None)
+        self._fund_get = fund_get or (http_get_pilots if get is None else None)   # one host, one getter (PILOTS_HOST)
+        self._argv = ()                   # the window's options (gui/host.py build -> _use_argv)
+        self._fund_on = fund_on or (lambda: fund_allowed(self._argv))   # asked before the one read; tests inject it
+        self._fund_worker = None          # the one fund read of this run (thread), started by the first fund()
+        self._fund_value = None           # {'amount', 'currency'} after validation, else None
+        self._fund_wait_s = fund_wait_s
         self._pilots_worker = None        # (thread, box): started by the first feed() of the run, never again
         self._pilots_fresh = None         # the value downloaded in this run
         self._pilots_cache = Path(cache_dir if cache_dir is not None else data_dir()) / PILOTS_CACHE
@@ -606,6 +668,34 @@ class CommunityApi(js.CommunityApi):
         r['pilots_pending'] = worker is not None and worker[0].is_alive()
         return r
 
+    def ecosystem(self):
+        """The "Our projects for DJI goggles" list (issue #288): ecosystem.json from the update-feed branch, fetched
+        like community.json, else the bundled copy. The project and join links are registered for open() (gui/links.py
+        tags the ones on our hosts). ok(projects=[{id, name, status, line, url, ...}], updated=str, about=str,
+        source='published'|'snapshot'|'none')."""
+        from gui import ecosystem as eco
+        data, source = None, 'none'
+        try:
+            data = eco.fetch_published(self._get, js.ECOSYSTEM_FEED_URLS)
+            if data is not None:
+                source = 'published'
+        except Exception:  # noqa: BLE001
+            data = None
+        if data is None:
+            data = eco.read_file(eco.ECOSYSTEM_SNAPSHOT)
+            if data is not None:
+                source = 'snapshot'
+        projects = data['projects'] if data else []
+        with self._lock:
+            for p in projects:
+                if p.get('url'):
+                    self._allowed.setdefault(p['url'], 'eco_' + p['id'])
+                j = p.get('join')
+                if j and j.get('url'):
+                    self._allowed.setdefault(j['url'], 'eco_join_' + p['id'])
+        return js.ok(projects=projects, updated=(data or {}).get('updated', ''),
+                     about=(data or {}).get('about', ''), source=source)
+
     def _feed(self):
         with self._lock:
             fresh = self._fresh if self._fresh is not None and self._clock() - self._fresh[1] < TTL_S else None
@@ -652,9 +742,65 @@ class CommunityApi(js.CommunityApi):
             allowed.setdefault(j['link'], 'join_' + j['action'])
         allowed.pop('', None)
         with self._lock:
-            self._allowed = allowed
+            # the ecosystem links (issue #288, registered by ecosystem()) survive a rebuild of the community links:
+            # feed() may run again (the late pilots read) after the project list was shown
+            keep = {u: n for u, n in self._allowed.items() if n.startswith('eco_')}
+            keep.update(allowed)
+            self._allowed = keep
         return js.ok(source=source, generated=(data or {}).get('generated', ''), author=author, board=board,
                      everyone=everyone, join=join, links=dict(LINKS))
+
+    def _download_fund(self):
+        try:
+            value = parse_fund(self._fund_get(FUND_STATUS_URL, TIMEOUT_S, FUND_MAX_BYTES))
+        except Exception:  # noqa: BLE001
+            value = None
+        with self._lock:
+            self._fund_value = value
+
+    def _use_argv(self, argv):
+        """gui/host.py build: the window's options (`--no-update-check` stops the fund read). Not for the page."""
+        self._argv = tuple(str(a) for a in (argv or ()))
+
+    def _fund_allowed(self):
+        try:
+            return bool(self._fund_on())
+        except Exception:  # noqa: BLE001 - any doubt = no read
+            return False
+
+    def fund(self):
+        # lead 39 (F4): the page asks only when the person opens Community or presses Support the project; no read
+        # while the About statistics switch is off or with --no-update-check (fund_allowed), checked before the one
+        # read of the run starts
+        with self._lock:
+            started = self._fund_worker is not None
+        if not started and not self._fund_allowed():
+            return js.ok(balance=None, pending=False)
+        start = False
+        with self._lock:
+            if self._fund_worker is None and self._fund_get is not None:
+                self._fund_worker = threading.Thread(target=self._download_fund, name='ggl-fund', daemon=True)
+                start = True
+            th = self._fund_worker
+        if start:
+            th.start()
+        if th is not None and th.is_alive():
+            th.join(max(0.0, self._fund_wait_s))
+        with self._lock:
+            value = dict(self._fund_value) if self._fund_value else None
+        return js.ok(balance=value, pending=th is not None and th.is_alive())
+
+    def support(self, where):
+        if where not in js.FUND_WHERE:
+            return js.fail('unknown', tr('py.link.unknown', UNKNOWN_TEXT))
+        url = FUND_URL                        # not our site: gui/links.py adds nothing, and nothing else changes it
+        try:
+            opened = self._open(url)
+        except Exception:  # noqa: BLE001
+            opened = False
+        if opened is False:
+            return js.fail('no_browser', tr('py.community.no_browser', NO_BROWSER_TEXT, url=url))
+        return js.ok(url=url)
 
     def build_with_us(self, problem):
         # 1.6.8: `building` = the Being built now list (opened through open()); 1.7.1: the Analog FPV panel's doors

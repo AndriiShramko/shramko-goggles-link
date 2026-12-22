@@ -137,6 +137,7 @@ def test_nothing_sent_without_S(env, monkeypatch, keys):
 
 
 def test_preview_equals_sent(env, monkeypatch):
+    feedback.save_contact('pilot@example.com')        # 1.8.0: S needs the e-mail; R fills the kept one
     env.keys[:] = ['r', 's']
     monkeypatch.setattr(sl, 'main', _main_raises(sl.Fatal('x'), env))
     sl.run()
@@ -149,12 +150,13 @@ def test_preview_equals_sent(env, monkeypatch):
 
 
 def test_toggle_opens_new_file(env, monkeypatch):
+    feedback.save_contact('pilot@example.com')        # 1.8.0: the kept e-mail ticks group 5
     env.keys[:] = ['r', '2', 's']
     monkeypatch.setattr(sl, 'main', _main_raises(sl.Fatal('x'), env))
     sl.run()
     assert len(env.opened) == 2 and env.opened[0] != env.opened[1]
     a, b = (json.loads(Path(p).read_text(encoding='utf-8')) for p in env.opened)
-    assert a['groups'] == [1, 2, 3] and b['groups'] == [1, 3]
+    assert a['groups'] == [1, 2, 3, 5] and b['groups'] == [1, 3, 5]
     assert gzip.decompress(env.posts[0]) == Path(env.opened[1]).read_bytes()   # S sends the last file
 
 

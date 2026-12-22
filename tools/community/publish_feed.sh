@@ -14,22 +14,31 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 py="${PYTHON:-python}"
 today="$(date -u +%Y-%m-%d)"
 out="$dest/community.json"
+eco="$dest/ecosystem.json"
 "$py" -X utf8 "$root/tools/community/build_feed.py" --date "$today" --out "$out"
-"$py" -X utf8 - "$root" "$out" <<'PYEOF'
+"$py" -X utf8 "$root/tools/community/build_feed.py" --ecosystem-out "$eco"
+"$py" -X utf8 - "$root" "$out" "$eco" <<'PYEOF'
 import json, sys
 sys.path.insert(0, sys.argv[1])
 from gui import community as cm
+from gui import ecosystem as eco
 raw = open(sys.argv[2], 'rb').read()
 data = json.loads(raw)
 clean = cm.validate(data)
 if clean != data:
     sys.exit('publish_feed: community.json does not survive gui.community.validate unchanged')
 print('validated: %d people, generated %s, %d bytes' % (len(data['people']), data['generated'], len(raw)))
+raw = open(sys.argv[3], 'rb').read()
+data = json.loads(raw)
+clean = eco.validate(data)
+if clean != data:
+    sys.exit('publish_feed: ecosystem.json does not survive gui.ecosystem.validate unchanged')
+print('validated: %d projects, %d bytes' % (len(data['projects']), len(raw)))
 PYEOF
 cat <<EOF
 
 Next (run yourself; nothing was committed or pushed):
-  git -C "$dest" add community.json
+  git -C "$dest" add community.json ecosystem.json
   git -C "$dest" commit -m "community feed $today"
   git -C "$dest" push origin update-feed
 EOF

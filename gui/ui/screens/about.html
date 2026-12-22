@@ -13,6 +13,9 @@
     color:var(--txt);border-radius:10px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
   #scr-about .btn:hover{border-color:var(--accent)}
   #scr-about .stats{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer}
+  #scr-about .ai-line{margin:14px 0 0;font-size:13px;color:var(--muted)}
+  #scr-about .ai-link{background:none;border:none;color:var(--accent);cursor:pointer;font:inherit;font-size:13px;padding:0;text-decoration:underline;display:inline-flex;align-items:center;gap:4px;vertical-align:bottom}
+  #scr-about .ai-link:hover{opacity:.8}
 </style>
 <!-- About (lane A, minimal): home.about() = notices.ABOUT and the contributors, shown as plain text. -->
 <h1 data-i18n="about.about">About</h1>
@@ -29,6 +32,7 @@
   <div id="ab-progress" hidden></div>
   <p class="text" id="ab-text"></p>
   <p class="text" id="ab-people" hidden></p>
+  <p class="ai-line" id="ab-ai-agent" hidden><span data-i18n="about.ai_agent_line">Want to add a feature? Help with your own AI agent.</span> <button class="ai-link" id="ab-ai-link" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="shell.start_here">Start here</span></button></p>
 </div>
 <div class="card" id="ab-stats">
   <label class="stats"><input type="checkbox" id="ab-stats-on" disabled> <span data-i18n="about.stats_label">Send anonymous version statistics</span></label>
@@ -90,6 +94,17 @@
         $('ab-people').textContent = people.length ? ggl.t('about.contributors', {names: people.join(', ')}) : '';
         $('ab-people').hidden = !people.length;
       }, () => { loaded = false; }).finally(() => { clearTimeout(slow); pr.hide(); });
+      // issue #375: quiet line inviting to add features with your own AI agent (Discussion #55, Start here)
+      try {
+        Promise.resolve(api.community.build_with_us('')).then(r => {
+          if (!r || !r.ok || !r.links || !r.links.start_here) return;
+          const url = r.links.start_here;
+          $('ab-ai-agent').hidden = false;
+          $('ab-ai-link').addEventListener('click', () => {
+            ggl.act($('ab-ai-link'), () => api.community.open(url)).then(() => {}, () => {});
+          });
+        }, () => {});
+      } catch (e) { /* the line stays hidden */ }
     }, true);
   });
 })();

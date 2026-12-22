@@ -17,6 +17,14 @@ windows-native/sgl-capture-win.exe
 goggles-mods/sim/out/
 *.h264
 *.mp4
+# The seven supplied encoder-output vectors bundled as SwiftPM test resources
+# (mac-app/player-recorder/Tests/GogglesLinkPlaybackTests/Fixtures/) are tracked
+# test inputs, not build output.
+!mac-app/player-recorder/Tests/GogglesLinkPlaybackTests/Fixtures/*.h264
+# ...except the three splices of a_idr_start.h264, written by mac-app/player-recorder/scripts/make_fixtures.py
+mac-app/player-recorder/Tests/GogglesLinkPlaybackTests/Fixtures/b_mid_gop_no_idr.h264
+mac-app/player-recorder/Tests/GogglesLinkPlaybackTests/Fixtures/e_missing_params.h264
+mac-app/player-recorder/Tests/GogglesLinkPlaybackTests/Fixtures/g_missing_reference.h264
 
 # icon contact sheet, rebuilt by packaging/icon/make_icon.py
 packaging/icon/sizes-preview.png

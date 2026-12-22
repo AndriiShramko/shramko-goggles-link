@@ -70,6 +70,16 @@
 <div class="prog" id="c-prog" hidden></div>
 <div class="msg" id="c-msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#error"/></svg><span></span></div>
 
+<!-- issue #288: "Our projects for DJI goggles" — the ecosystem.json feed (published on update-feed, else the copy
+     bundled in this version), read by community.ecosystem(). Each card: the project's name, one line in the
+     window's language (English fallback), a status badge and a button to its page or to where to start helping.
+     Links open through community.open(); the ones on our sites carry the UTM tags (gui/links.py). Hidden until the
+     list is drawn; nothing here depends on the goggles. -->
+<div class="card" id="c-eco" hidden>
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#goggles"/></svg><span data-i18n="community.our_projects_for_dji_goggles">Our projects for DJI goggles</span></h3>
+  <ul class="rows" id="c-eco-list"></ul>
+</div>
+
 <div class="card">
   <h3><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span data-i18n="community.honor_board_of_the_week">Honor board of the week</span></h3>
   <div class="bar">
@@ -109,6 +119,19 @@
   <button type="button" id="c-author-li" data-link="author_linkedin" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.write_to_andrii_on_linkedin">Write to Andrii on LinkedIn</span></button>
   <button type="button" id="c-disc2" data-link="discussions" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.github_discussions">GitHub Discussions</span></button></p>
 </div>
+<!-- 1.8.0 (T17-13, owner 17.12): Support the project financially. The button asks community.support('community')
+     (the shell's [data-support] handler): Python opens the fixed Open Collective page in the browser; no payment in
+     the program, no reminder, no pop-up. The balance line is the shell's [data-fund-line] (community.fund(), validated
+     in Python and in the shell, textContent only), hidden without a valid answer. No sum to give, no names. -->
+<div class="card" id="c-support">
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#heart"/></svg><span data-i18n="community.support_title">Support the project financially</span></h3>
+  <p class="share" data-i18n="community.support_what">The money goes to a code-signing certificate for the Windows version and to DJI Goggles N3 and Goggles 2 for testing.</p>
+  <p class="share" data-i18n="community.support_how">The fund is held by the fiscal host Open Source Europe on Open Collective: every contribution and every expense is public there. Everyone gets the same program, with or without a contribution.</p>
+  <div class="note" id="c-fund" data-fund-line="community" hidden></div>
+  <div class="bar">
+    <button class="btn" type="button" id="c-support-btn" data-support="community"><svg class="i" aria-hidden="true"><use href="icons.svg#heart"/></svg><span data-i18n="shell.support">Support the project</span></button>
+  </div>
+</div>
 <span id="c-icon" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg></span>
 <script>
 (function(){
@@ -128,7 +151,13 @@
     const TIER = {'first-pr': ggl.t('community.tier_first_pr'), builder: ggl.t('community.tier_builder'),
                   'area-lead': ggl.t('community.tier_area_lead'), core: ggl.t('community.tier_core'),
                   supporter: ggl.t('community.tier_supporter')};
-    return {KIND, SRC, TIER};
+    // issue #288: the ecosystem.json status codes, each translated here (the data carries the code, not the word)
+    const STATUS = {released: ggl.t('community.status_released'), beta: ggl.t('community.status_beta'),
+                    alpha: ggl.t('community.status_alpha'), experimental: ggl.t('community.status_experimental'),
+                    community: ggl.t('community.status_community'), in_development: ggl.t('community.status_in_development'),
+                    research: ggl.t('community.status_research'), prototype: ggl.t('community.status_prototype'),
+                    not_supported: ggl.t('community.status_not_supported'), open: ggl.t('community.status_open')};
+    return {KIND, SRC, TIER, STATUS};
   }
   let L = {KIND: {}, SRC: {}, TIER: {}}, last = null, links = {}, loading = false, loaded = false;
 
@@ -258,12 +287,44 @@
     ggl.ready.then(api => api.community.feed())
       .then(r => { if (r && r.ok && last) { last.pilots = r.pilots; pilots(r.pilots); } }, () => {});
   }
-  ggl.on('lang', () => { if (last) render(last); });
+  // issue #288: the "Our projects for DJI goggles" list. community.ecosystem() returns the published ecosystem.json
+  // or, offline, the bundled copy; drawn once when the tab is shown, redrawn on a language switch. The name and the
+  // one line are read in the window's language with an English fallback; the status code is translated by labels().
+  let ecoLast = null, ecoLoaded = false;
+  function renderEco(r){
+    ecoLast = r;
+    const L = labels();
+    const lang = ggl.lang || 'en';
+    const pick = d => (d && typeof d === 'object') ? (d[lang] || d.en || '') : (d || '');
+    const list = $('c-eco-list'); list.replaceChildren();
+    (r.projects || []).forEach(p => {
+      const li = el('li');
+      const body = el('div', 'body');
+      const head = el('div', 'item');
+      head.appendChild(el('b', null, pick(p.name)));
+      head.appendChild(el('span', 'badge', L.STATUS[p.status] || p.status));
+      body.appendChild(head);
+      body.appendChild(el('div', 'what', pick(p.line)));
+      li.appendChild(body);
+      const j = p.join;
+      if (j && j.url) li.appendChild(linkBtn(j.url, pick(j.text) || ggl.t('community.open')));
+      else if (p.url) li.appendChild(linkBtn(p.url, ggl.t('community.open')));
+      list.appendChild(li);
+    });
+    $('c-eco').hidden = !list.childElementCount;
+  }
+  function loadEco(){
+    if (ecoLoaded) return;
+    ecoLoaded = true;
+    ggl.ready.then(api => api.community.ecosystem())
+      .then(r => { if (r && r.ok) renderEco(r); }, () => {});
+  }
+  ggl.on('lang', () => { if (last) render(last); if (ecoLast) renderEco(ecoLast); });
   document.querySelectorAll('#scr-community [data-link]').forEach(b => b.addEventListener('click', () => {
     if (links[b.dataset.link]) open(b, links[b.dataset.link]);
   }));
-  ggl.on('screen', id => { if (id === 'community') load(); });
+  ggl.on('screen', id => { if (id === 'community') { load(); loadEco(); } });
   const sec = $('scr-community');
-  if (sec && sec.classList.contains('on')) load();
+  if (sec && sec.classList.contains('on')) { load(); loadEco(); }
 })();
 </script>

@@ -83,10 +83,17 @@ def queue_dir(base: Path | None = None) -> Path:
     return reports_dir(base) / 'queue'
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
+def _atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
+    """`mode` (e.g. 0o600): the file is made with these rights on Linux and macOS (Windows ignores them)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name('.%s.%d.tmp' % (path.name, os.getpid()))
-    with open(tmp, 'wb') as fh:
+    if mode is None:
+        fh = open(tmp, 'wb')
+    else:
+        fh = os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_BINARY', 0), mode), 'wb')
+        if os.name != 'nt':
+            os.chmod(tmp, mode)           # a tmp file left by a crash keeps its old rights through O_CREAT
+    with fh:
         fh.write(data)
         fh.flush()
         os.fsync(fh.fileno())
@@ -132,8 +139,25 @@ _KEEP_DRIVE = re.compile(r'^[\\/](?:Windows|Program Files(?: \(x86\))?)(?:[\\/]|
 _URL = re.compile(r'\b(?P<scheme>https?|ftp|wss?)://(?P<host>[^/\s?#"\'<>]+)[^\s"\'<>]*', re.I)
 _EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 _SSID = re.compile(r'(?i)\b(ssid)(\s*[=:]\s*)("[^"]*"|\S+)')
-_GOGGLES_SERIAL = re.compile(r'\b(Goggles\d?-)([A-Za-z0-9]{6,})\b')
-_USB_INSTANCE = re.compile(r'(?i)(VID_[0-9A-F]{4}&PID_[0-9A-F]{4}(?:&MI_[0-9A-F]{2})?\\)([^\s\\"\']+)')
+# B-083 (1.8.4): any DJI USB name is <model prefix>-<serial>: e3t-<14> (the Integra, and a Goggles 3 in its charger
+# boot), "DJI Goggles 2-<serial>", Integra-..., WM170-... . 1.8.3's Goggles<n>- rule and _SERIAL never
+# takes a serial after '-', so e3t-<serial> went out as it was in run.argv (--goggles), the "window session" line and
+# the "bridge path: device" line. This generic rule (any prefix) hashes the whole token (R2-3, as the site does: the
+# prefix may be a name); a known DJI prefix keeps its model name (_DJI_SERIAL, run first). Serial =
+# 8 to 32 upper-case letters and digits, at least one of each: never a date or a time (run-20261220-153000), a version
+# or a lower-case word. Never inside a dashed token (the last group of an allowed GUID stays as it is).
+_MODEL_SERIAL = re.compile(r'(?<![\w.-])([A-Za-z0-9]{1,16}-)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)([A-Z0-9]{8,32})(?![\w-])')
+# Review of 595c72f0, finding 2: after a known DJI model prefix the serial is 6 to 32 letters or digits in any case:
+# Integra-1A2B3C, WM170-1234567890, DJI Goggles 2-6F5E4D, e3t-1ABCDEF, e3t-5vpdkca00399nq. At least one digit, so the
+# program's own words stay (Goggles3-Toolkit, N3-Firmware, Integra-shaped, goggles2-bridge, n3-onebutton). The same
+# pattern as the site's mask for old clients (shramko-drony-bydgoszcz api/server.py APP_DJI_SERIAL_RE): both sides
+# mask the same strings. It replaces 1.8.3's _GOGGLES_SERIAL (Goggles<n>-<6+ letters or digits>, no digit needed).
+# Review round 2 (R2-1): 1.8.3's <n> was optional and any digit, so Goggles-6F5E4D, Goggles-1a2b3c4d5e, Goggles4-6F5E4D
+# are masked again (Goggles[ _]?(?:\d|N3|Integra)?-); words without a digit (Goggles-scherm, goggles-bridge) stay.
+_DJI_SERIAL = re.compile(r'(?i)(?<![A-Za-z0-9.-])((?:DJI[ _]?)?Goggles[ _]?(?:\d|N3|Integra)?-|Integra-|N3-|WM170-|e3t-)'
+                         r'(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{6,32})(?![A-Za-z0-9-])')
+# the instance part ends at ( ) , ; too, as on the site (APP_USB_INSTANCE_RE): "(USB\VID_..\<serial>) port" keeps ")"
+_USB_INSTANCE = re.compile(r'(?i)(VID_[0-9A-F]{4}&PID_[0-9A-F]{4}(?:&MI_[0-9A-F]{2})?\\)([^\s\\"\'(),;]+)')
 _GUID = re.compile(r'\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}')
 _MAC = re.compile(r'(?<![\w:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![\w:-])')
 _IPV4 = re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
@@ -143,6 +167,26 @@ _IPV6 = re.compile(r'(?<![\w:.])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}'
 _SERIAL = re.compile(r'(?<![\w-])(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{12,20}(?![\w-])')      # adb-style serials
 _ADB_LINE = re.compile(r'^(\s*)(\S{6,})(\t(?:device|offline|unauthorized|authorizing|connecting|no permissions|recovery|rescue'
                        r'|sideload|bootloader|host|unknown)\b)', re.M)
+# review 3ef20ed0 #5 (public-surface-security pt 8): serials the two patterns above miss. `adb devices -l` pads the
+# serial with spaces (%-22s), not a tab; a lower-case serial (0123456789abcdef) next to an adb state word; adb -s <serial>;
+# any serial after a serial-number key (ro.serialno=..., getprop's [ro.boot.serialno]: [...], serial number: ...).
+_ADB_STATES = (r'device|offline|unauthorized|authorizing|connecting|connected|disconnected|no permissions|recovery'
+               r'|rescue|sideload|bootloader|host|unknown')
+# review aba57bae #3: never a time of day: the tab's run-log lines begin with HH:MM:SS (gui/recv/runlog.py)
+_NOT_TIME = r'(?!\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?(?:\s|$))'
+_ADB_LINE_SPACES = re.compile(r'^(\s*)%s((?=\S*\d)\S{6,})( +(?:%s)\b)' % (_NOT_TIME, _ADB_STATES), re.M)
+_SERIAL_LOWER = re.compile(r'(?<![\w-])(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)[a-z0-9]{12,20}(?![\w-])'
+                           r'(?=[ \t]+(?:%s)\b)' % _ADB_STATES)
+# review aba57bae #4: also a Python argv list (['adb.exe', '-s', '<serial>', ...]): quote, comma, quote between the words
+_ARG_SEP = r'(?:[ \t]*,[ \t]*["\']?|[ \t]+)'
+_ADB_DASH_S = re.compile(r'(?i)(\badb(?:\.exe)?["\']?%s-s["\']?%s)((?=\S*\d)[A-Za-z0-9._:-]{6,})' % (_ARG_SEP, _ARG_SEP))
+# review aba57bae #4: a lower-case hex serial alone in free text (found 0123456789abcdef on usb). 13 to 20 characters:
+# a commit hash abbreviated to 12 or fewer, a full one (40) and a SHA-256 (64) are left as they are.
+_SERIAL_HEX = re.compile(r'(?<![\w:-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{13,20}(?![\w:-])')
+# ...unless a hash label stands right before it ("sha256 43813989730d8341e33", "commit 3ef20ed04d6d1a2b3"): evidence
+_HASH_LABEL = re.compile(r'(?i)\b(?:sha(?:1|224|256|384|512)?(?:sum)?|md5(?:sum)?|hash|digest|commit|head|rev(?:ision)?)'
+                         r'\b[ \t]*[:=]?[ \t]*$')
+_SERIAL_KEY = re.compile(r'(?i)(\bserial(?:no|_?number| number)?\]?[ \t]*[=:][ \t]*\[?)([A-Za-z0-9]{6,32})(?![A-Za-z0-9])')
 _EXE = re.compile(r'[A-Za-z0-9._ -]{1,64}\.exe')
 
 
@@ -237,14 +281,38 @@ def _names_rule(text: str, ctx: Ctx) -> str:
     return text
 
 
+def _prefixed_serial(rx, text: str, ctx: Ctx, whole: bool = False) -> str:
+    """`rx` (group 1 the prefix, group 2 the serial) on `text`: the serial becomes its hash and the prefix stays, or
+    with `whole` the whole token becomes one hash (the generic <prefix>-<serial> rule, as the site's
+    app_mask_serials does it: an unknown prefix may be a person's name, KOWALSKI-PC2024AB -> h:..., never KOWALSKI-h:).
+    Review of 595c72f0, finding 1: names come first. A token whose serial lies inside a PC or user name (this PC named
+    KOWALSKI-PC2024AB) stays whole here, so _names_rule makes it <host> as on 732d3c0f. Review round 2 (R2-2): only
+    when the name covers the serial itself; a name equal to the prefix alone (a user named integra) keeps nothing."""
+    spans = [m.span() for n in ctx.users + ctx.hosts
+             for m in re.finditer(r'(?<!\w)' + re.escape(n) + r'(?!\w)', text, flags=re.I)]
+
+    def one(m):
+        if any(a <= m.start(2) and m.end(2) <= b for a, b in spans):
+            return m.group(0)
+        return ctx.h(m.group(0)) if whole else m.group(1) + ctx.h(m.group(2))
+    return rx.sub(one, text)
+
+
 def _ids(text: str, ctx: Ctx) -> str:
-    text = _GOGGLES_SERIAL.sub(lambda m: m.group(1) + ctx.h(m.group(2)), text)
+    text = _prefixed_serial(_DJI_SERIAL, text, ctx)
     text = _USB_INSTANCE.sub(lambda m: m.group(1) + ctx.h(m.group(2)), text)
     text = _GUID.sub(lambda m: m.group(0) if m.group(0).upper() in GUID_ALLOW else ctx.h(m.group(0).upper()), text)
     text = _MAC.sub(lambda m: ctx.h(m.group(0).lower().replace('-', ':')), text)
     text = _IPV4.sub(lambda m: m.group(0) if m.group(0).startswith(KEEP_IPS) else ctx.h(m.group(0)), text)
     text = _IPV6.sub(lambda m: m.group(0) if m.group(0) == '::1' else ctx.h(m.group(0).lower()), text)
+    text = _prefixed_serial(_MODEL_SERIAL, text, ctx, whole=True)    # R2-3: the whole token, as on the site
     text = _ADB_LINE.sub(lambda m: m.group(1) + ctx.h(m.group(2)) + m.group(3), text)
+    text = _ADB_LINE_SPACES.sub(lambda m: m.group(1) + ctx.h(m.group(2)) + m.group(3), text)
+    text = _SERIAL_KEY.sub(lambda m: m.group(1) + ctx.h(m.group(2)), text)
+    text = _ADB_DASH_S.sub(lambda m: m.group(1) + ctx.h(m.group(2)), text)
+    text = _SERIAL_LOWER.sub(lambda m: ctx.h(m.group(0)), text)
+    text = _SERIAL_HEX.sub(lambda m: m.group(0) if _HASH_LABEL.search(m.string[max(0, m.start() - 24):m.start()])
+                           else ctx.h(m.group(0)), text)
     return _SERIAL.sub(lambda m: ctx.h(m.group(0)), text)
 
 
@@ -262,12 +330,34 @@ def sanitise(text, ctx: Ctx) -> str:
     return _names_rule(text, ctx)
 
 
+SECRET_ARGS = frozenset({'--phone-pairing'})     # eyepiece-pc/eyepiece_pc.py: the code the phone app shows
+SECRET_MASK = '<code>'
+
+
+def _secret_option(name: str) -> bool:
+    """`name` is a secret option or argparse's unique abbreviation of it (`--phone-pa`, not `--phone-`)."""
+    return any(s.startswith(name) and len(name) >= len('--phone-pa') for s in SECRET_ARGS)
+
+
 def sanitise_argv(argv, ctx: Ctx) -> list:
-    """ADV-19 M7: every path or URL in the program's arguments becomes `~\\…\\*.<ext>` / host only; flags stay."""
+    """ADV-19 M7: every path or URL in the program's arguments becomes `~\\…\\*.<ext>` / host only; flags stay.
+    Lead 39 (F13): the value of a secret option (SECRET_ARGS: the phone's pairing code) becomes `<code>`."""
     out = []
+    secret_next = False
     for a in argv:
         a = str(a)
+        if secret_next:
+            secret_next = False
+            out.append(SECRET_MASK)
+            continue
+        if a.startswith('--') and _secret_option(a):
+            secret_next = True
+            out.append(a)
+            continue
         key, eq, val = a.partition('=') if a.startswith('--') else ('', '', a)
+        if eq and _secret_option(key):
+            out.append(key + '=' + SECRET_MASK)
+            continue
         v = val if eq or not a.startswith('-') else ''
         if v and not _URL.match(v) and (re.search(r'[\\/]', v) or re.search(r'\.[A-Za-z0-9]{1,5}$', v)) \
                 and not re.fullmatch(r'[\d.]+', v):
@@ -456,7 +546,7 @@ def _san_rows(rows, ctx):
     out = []
     for r in rows or ():
         if isinstance(r, dict):
-            out.append({str(k): (sanitise(v, ctx) if isinstance(v, str) else v) for k, v in r.items()
+            out.append({sanitise(str(k), ctx): (sanitise(v, ctx) if isinstance(v, str) else v) for k, v in r.items()
                         if isinstance(v, (str, int, float, bool)) or v is None})
         elif isinstance(r, (list, tuple)):
             out.append([sanitise(v, ctx) if isinstance(v, str) else v for v in r
@@ -471,6 +561,7 @@ def _san_rows(rows, ctx):
 def _san_dict(d, ctx):
     out = {}
     for k, v in (d or {}).items():
+        k = sanitise(str(k), ctx)       # B-083: a key can be a device's USB name (a dict of devices by bus name)
         if isinstance(v, str):
             out[str(k)] = sanitise(v, ctx)[:LINE_MAX]
         elif isinstance(v, (int, float, bool)) or v is None:
@@ -569,6 +660,146 @@ def default_message(b: Bundle) -> str:
     return 'report from the program'
 
 
+# ---------------------------------------------------------------- the e-mail (1.8.0, owner 17.12)
+# Required for a report the person sends (the window's Send and the console's S; not the automatic ones): the project
+# writes back only about that report and its fix. A simple check of the form, no DNS and no lookup;
+# gui/ui/screens/report.html has the same pattern. Kept for the next report in report-contact.json beside the
+# program's settings.json (a file of its own: the stats and the autotune read settings.json); never in the logs
+# folder, a log line or the self-check. A file the person is told to attach to a GitHub issue carries `<email>`.
+CONTACT_RE = re.compile(r'(?!\.)(?!.*\.\.)(?!.*@\.)[^\s@<>()\[\]\\,;:"]+@[^\s@<>()\[\]\\,;:"]+\.[^\s@<>()\[\]\\,;:".]{2,}')
+CONTACT_FILE = 'report-contact.json'
+CONTACT_ABOUT = ('Your e-mail from Report a problem. The program fills it in your next report. '
+                 'Clear the field in the window (or answer - in the console) to delete this file and the address in '
+                 'the saved copies of reports on this PC; reports not sent yet still go out with it.')
+CONTACT_FILE_MODE = 0o600         # lead 39 (F12): on Linux and macOS only the person's own account reads the file
+# Owner 17.12: the address is kept while Goggles Link is developed and deleted only when the person asks (GDPR art.
+# 6(1)(b)/(f), not consent); the way to ask is the site's privacy text (drony-bydgoszcz.flyreelstudio.eu, the
+# Goggles Link safety page, "app-report"): write to zmei116@gmail.com. No promise of deleting it after the fix.
+CONTACT_WHY = ('We use this address only to answer you about this report and to tell you when it is fixed, and for '
+               'nothing else. It is never shown in public. We keep it while Shramko Goggles Link is developed and '
+               'delete it when you ask: write to zmei116@gmail.com. The program keeps it on this PC for your next '
+               'report.')
+CONTACT_MASK = '<email>'
+
+
+def contact_ok(value) -> bool:
+    """One address of a plausible form (name@domain.tld), at most CONTACT_MAX characters, no spaces."""
+    return isinstance(value, str) and 0 < len(value) <= CONTACT_MAX and bool(CONTACT_RE.fullmatch(value))
+
+
+def contact_path(settings_file=None) -> Path:
+    """report-contact.json beside `settings_file`, by default beside the program's settings.json
+    (eyepiece-pc/settings.py: %APPDATA%\\ShramkoGogglesLink on Windows)."""
+    if settings_file is None:
+        import settings
+        settings_file = settings.settings_path()
+    return Path(settings_file).with_name(CONTACT_FILE)
+
+
+def load_contact(settings_file=None) -> str:
+    """The kept address, or '' (none, unreadable or not an address). Never raises."""
+    try:
+        data = json.loads(contact_path(settings_file).read_text(encoding='utf-8'))
+    except Exception:  # noqa: BLE001
+        return ''
+    value = data.get('contact') if isinstance(data, dict) else None
+    return value if contact_ok(value) else ''
+
+
+def save_contact(value, settings_file=None) -> bool:
+    """Keep a valid address for the next report; '' deletes the kept one. True when done; False instead of raising."""
+    try:
+        path = contact_path(settings_file)
+        if not value:
+            path.unlink(missing_ok=True)
+            return True
+        if not contact_ok(value):
+            return False
+        _atomic_write(path, (json.dumps({'about': CONTACT_ABOUT, 'contact': value}, ensure_ascii=False, indent=1)
+                             + '\n').encode('utf-8'), mode=CONTACT_FILE_MODE)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def scrub_previews(address='', base=None) -> int:
+    """Lead 39 (F3): the person cleared the e-mail field, so the address leaves the saved copies of reports on this PC
+    too. Every `reports/report-*.txt` (the previews and the copies for an issue) gets `<email>` in its `contact` field
+    and, for a valid `address`, wherever else that address stands. The unsent queue (`reports/queue/q-*.json`) is
+    left as it is: the person sent those reports with the address and they go out with it. The file keeps its time
+    (cleanup_previews counts the 14 days from it). Returns how many files changed; never raises."""
+    n = 0
+    try:
+        files = sorted(reports_dir(base).glob('report-*.txt'))
+    except OSError:
+        return 0
+    for p in files:
+        try:
+            st = p.stat()
+            text = p.read_bytes().decode('utf-8')
+            new = text
+            try:
+                body = json.loads(text)
+            except ValueError:
+                body = None
+            if isinstance(body, dict) and isinstance(body.get('contact'), str) \
+                    and body['contact'] not in ('', CONTACT_MASK):
+                body['contact'] = CONTACT_MASK
+                new = render_body(body).decode('utf-8')
+            if contact_ok(address):
+                new = new.replace(address, CONTACT_MASK)
+            if new != text:
+                _atomic_write(p, new.encode('utf-8'))
+                os.utime(p, (st.st_atime, st.st_mtime))
+                n += 1
+        except (OSError, UnicodeDecodeError):
+            pass
+    return n
+
+
+def ready_contact(data: bytes) -> str:
+    """The address a report body carries when it may be sent by the person: valid and group 5 ticked (the site keeps
+    `contact` only with group 5). '' otherwise."""
+    try:
+        body = json.loads(data.decode('utf-8'))
+        contact, groups = body.get('contact'), body.get('groups') or []
+    except Exception:  # noqa: BLE001
+        return ''
+    return contact if contact_ok(contact) and 5 in groups else ''
+
+
+def issue_bytes(data: bytes) -> bytes:
+    """The report as it may go into a public GitHub issue: the e-mail becomes `<email>` (any other address too)."""
+    try:
+        body = json.loads(data.decode('utf-8'))
+        if not isinstance(body, dict):
+            raise ValueError('not a report body')
+        if body.get('contact'):
+            body['contact'] = CONTACT_MASK
+        text = render_body(body).decode('utf-8')
+    except Exception:  # noqa: BLE001
+        text = data.decode('utf-8', 'replace')
+    return _EMAIL.sub(CONTACT_MASK, text).encode('utf-8')
+
+
+def _for_issue(res):
+    """A send that ends refused or in error tells the person to attach the saved file to a GitHub issue (public):
+    that file is a copy with `<email>`, next to the preview (which stays the bytes that were sent)."""
+    if res.status not in ('refused', 'error') or not res.path:
+        return res
+    src = Path(res.path)
+    try:
+        dst = src.with_name(src.stem + '-for-issue' + src.suffix)
+        _atomic_write(dst, issue_bytes(src.read_bytes()))
+        res.path = str(dst)
+    except Exception:  # noqa: BLE001 - no copy: the file itself loses the address
+        try:
+            _atomic_write(src, issue_bytes(src.read_bytes()))
+        except Exception:  # noqa: BLE001
+            pass
+    return res
+
+
 # ---------------------------------------------------------------- report body, preview, consent
 
 class Report:
@@ -593,7 +824,10 @@ class Report:
     def set_note(self, note: str = '', contact: str = '') -> None:
         """Group 5 values; the e-mail field keeps its address (rule 4 skips it), the note is sanitised."""
         self.note = sanitise(note or '', self.ctx)[:NOTE_MAX]
-        self.contact = (contact or '').strip()[:CONTACT_MAX]
+        contact = (contact or '').strip()
+        # lead 39 (F9): a longer address is refused, never cut: a cut one may still look valid and name another
+        # domain (`...@example.community` -> `...@example.co`)
+        self.contact = contact if len(contact) <= CONTACT_MAX else ''
         if self.note or self.contact:
             self.ticked.add(5)
 
@@ -842,9 +1076,9 @@ def send(preview_path, *, release: str, url: str = ENDPOINT, test: bool = False,
         if not isinstance(body, dict) or body.get('page') != PAGE or len(data) > BODY_MAX:
             raise ValueError('not a report body')
     except Exception:
-        return SendResult('refused', path=str(preview_path))
-    return send_bytes(data, release=release, url=url, test=test, base=base, deadline_s=deadline_s, log=log,
-                      path=str(preview_path))
+        return _for_issue(SendResult('refused', path=str(preview_path)))
+    return _for_issue(send_bytes(data, release=release, url=url, test=test, base=base, deadline_s=deadline_s, log=log,
+                                 path=str(preview_path)))
 
 
 def queue_flush(*, release: str, url: str = ENDPOINT, base: Path | None = None, deadline_s: float = FLUSH_TIMEOUT_S,

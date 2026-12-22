@@ -37,6 +37,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
+# --transport: the receiver in the goggles. goggles_link (tinkerglass, with tg_usb and tg_wire) is imported only
+# for 'tinkerglass' (connect_goggles): without --tinkerglass no tinkerglass code is loaded and no USB is opened
+TRANSPORTS = ('eyepiece', 'tinkerglass')      # = goggles_link.TRANSPORTS (tests/test_tinkerglass_flag_off.py)
 from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, strip_filler  # noqa: E402
 from flvdemux import FlvDemuxer, NativeDemuxer  # noqa: E402
 import native_sender  # noqa: E402
@@ -149,6 +152,43 @@ def goggles_send(sock, data):
     sock.sendall(data)
 
 
+class ReceiverRefused(RuntimeError):
+    """The receiver in the goggles refuses this stream for a reason a retry cannot change (tinkerglass: PC
+    Display not installed, another bridge protocol version). The text says what to do."""
+
+
+def link_log(args):
+    """Where the connection's own lines go: the launcher's log file, else stdout unless --quiet."""
+    return getattr(args, 'on_link_log', None) or (lambda s: None if getattr(args, 'quiet', False) else print(s))
+
+
+def connect_goggles(args):
+    """(connection, message functions) for the receiver --transport names.
+
+    eyepiece: TCP to the natartos Eyepiece bridge (adb-forwarded), ep_protocol's messages; unchanged.
+    tinkerglass: starts tinkerglass' PC Display bridge through the control link and connects over the
+    goggles' USB video interface (goggles_link.TgLink, which looks like the socket and takes the same
+    calls)."""
+    if getattr(args, 'transport', 'eyepiece') == 'tinkerglass':   # only when asked for: never chosen automatically
+        import goggles_link           # here only: the Eyepiece path never loads the tinkerglass code
+        try:
+            link = goggles_link.open_tinkerglass(log=link_log(args))
+        except goggles_link.TinkerglassError as e:
+            if getattr(e, 'permanent', False):
+                raise ReceiverRefused(str(e)) from e
+            raise GogglesLost('cannot start PC Display on the goggles (%s)' % e) from e
+        except OSError as e:          # tg_usb: not in the USB mode, busy, gone
+            raise GogglesLost('cannot reach PC Display on the goggles (%s)' % e) from e
+        return link, link.proto
+    try:
+        sock = socket.create_connection((args.host, args.port), timeout=10)
+    except OSError as e:
+        raise GogglesLost('cannot reach the receiver in the goggles (%s)' % e)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.settimeout(None)
+    return sock, ep
+
+
 class PictureStopped(StreamError):
     """t3-b (#76): the goggles stopped showing frames after the first confirmed picture, and one retry did not
     bring them back. The run ends through the launcher's normal stop so the goggles return to their own screen."""
@@ -194,6 +234,20 @@ VBV_DEFAULT_MS = 250.0
 # may fill the whole buffer, so no buffer is bigger than this share of it: 0.9 keeps the measured 250 ms at 30 Mbit/s
 # (937500 bytes) and leaves ~100 KB for the headers and the encoder's overshoot. 50 Mbit/s -> 151 ms, 60 -> 126 ms.
 VBV_CAP_SHARE = 0.9
+# Lane 182-b006 (adversary review): a keyframe can take the whole buffer plus the one picture the buffer refills
+# meanwhile (bitrate / fps): measured 1,062,267 B on NVENC at 50 fps / 50 Mbit/s under the 0.9 MiB cut (943,718 +
+# 125,000 a picture), 60 s of still picture switching to heavy noise. So the buffer also leaves 1.5 pictures of the
+# current rate under 1 MiB: 50 fps / 50 Mbit/s -> 861,076 B, 50 / 60 -> 823,576 B; 100 fps / 50 Mbit/s keeps
+# 943,718 B (1.5 pictures = 93,750 B < the 0.9 share's ~100 KB). Measurements in docs/wip/182-b006.md.
+VBV_KEY_HEADROOM_PICTURES = 1.5
+# Measured after that rule (kf_cap.py, NVENC, 50 fps, still picture then heavy noise): the keyframe on the first switch
+# does not follow the buffer once a picture's budget is large. 50 Mbit/s (125,000 B a picture) gave 1,062,267 B with
+# the 943,718 or the 861,076 B buffer alike, 60 Mbit/s 1,057,248 B; 45 Mbit/s gave 823,084 B and 40 Mbit/s 756,004 B.
+# So NVENC never gets more than ENCODER_MBIT_PER_FPS Mbit/s per picture a second (100,000 B a picture): 50 fps runs
+# at most 40 Mbit/s, 60 fps 48; 100 fps is never cut (MAX_MBIT 60). x264 kept its buffer in every run (not cut);
+# h264_qsv is not measured here (no Intel encoder on this PC); AMF and VideoToolbox keep the 1.6.3 numbers.
+ENCODER_MBIT_PER_FPS = 0.8
+ENCODER_MBIT_CUT = ('h264_nvenc',)
 VBV_FLOOR_BITS = 200_000
 # M2 (review 34): the 250 ms default is measured only on h264_nvenc, h264_qsv (owner's laptop by camera) and libx264
 # (self-test). h264_amf (no -enforce_hrd, no AMD card here) and h264_videotoolbox (-bufsize use unverified, no Mac)
@@ -203,19 +257,34 @@ VBV_LEGACY_ENCODERS = ('h264_amf', 'h264_videotoolbox')
 VBV_CAP_FLOOR_SCALE = 0.5
 
 
-def vbv_cap_bytes():
-    """The largest encoder buffer in bytes: VBV_CAP_SHARE of the goggles' 1 MiB a picture (IDR_CAP_BYTES)."""
-    return int(IDR_CAP_BYTES * VBV_CAP_SHARE)
+def encoder_mbit(fps, mbit, encoder=''):
+    """The bitrate the encoder gets: `mbit`; for ENCODER_MBIT_CUT never over ENCODER_MBIT_PER_FPS x `fps` (lane
+    182-b006)."""
+    if encoder not in ENCODER_MBIT_CUT or not fps or not mbit:
+        return mbit
+    cut = round(ENCODER_MBIT_PER_FPS * float(fps), 3)
+    return cut if mbit > cut else mbit
+
+
+def vbv_cap_bytes(mbit=0, fps=0):
+    """The largest encoder buffer in bytes: VBV_CAP_SHARE of the goggles' 1 MiB a picture (IDR_CAP_BYTES); with
+    `mbit` and `fps` also never more than 1 MiB less VBV_KEY_HEADROOM_PICTURES pictures of that rate."""
+    cap = int(IDR_CAP_BYTES * VBV_CAP_SHARE)
+    if mbit and fps:
+        picture = float(mbit) * 1_000_000 / 8 / max(float(fps), 1.0)
+        cap = min(cap, max(IDR_CAP_BYTES - int(VBV_KEY_HEADROOM_PICTURES * picture), VBV_FLOOR_BITS // 8))
+    return cap
 
 
 def vbv_size(mbit, fps, vbv_frames=0, vbv_ms=0, encoder='', cap_steps=0):
     """The one rule for the encoder buffer: (bits, source, cut). The tester's `vbv_ms` milliseconds of the bitrate,
     else `vbv_frames` pictures at `fps` (the user's own choice), else VBV_DEFAULT_MS of the bitrate; then never over
-    vbv_cap_bytes() (cut = True when that cut it) and never under VBV_FLOOR_BITS. Called on every encoder start, so
+    vbv_cap_bytes(mbit, fps) (cut = True when that cut it) and never under VBV_FLOOR_BITS. Called on every encoder start, so
     a step to another bitrate sizes it again. source: '--vbv-ms', 'N pictures' or 'default'. `encoder` in
     VBV_LEGACY_ENCODERS without a choice: the 1.6.3 buffer (source 'N pictures, 1.6.3'). `cap_steps` (M1): picture
     over-cap events of this session; the cut shrinks by STEP_DOWN ** cap_steps (floor VBV_CAP_FLOOR_SCALE), so the
     bitrate step after a big keyframe also shrinks the bound of the next keyframe."""
+    mbit = encoder_mbit(fps, mbit, encoder)
     bitrate = int(mbit * 1_000_000)
     if vbv_ms:
         want, source = int(bitrate * float(vbv_ms) / 1000), '--vbv-ms'
@@ -226,8 +295,43 @@ def vbv_size(mbit, fps, vbv_frames=0, vbv_ms=0, encoder='', cap_steps=0):
     else:
         want, source = int(bitrate * VBV_DEFAULT_MS / 1000), 'default'
     scale = max(STEP_DOWN ** max(int(cap_steps or 0), 0), VBV_CAP_FLOOR_SCALE)
-    cap = int(vbv_cap_bytes() * 8 * scale)
+    cap = int(vbv_cap_bytes(mbit, fps) * 8 * scale)
     return max(min(want, cap), VBV_FLOOR_BITS), source, want > cap
+
+
+# Start stall (lane 182-startstall, B-048). The stock receiver (natartos f51ba1d, eyepiece_bridge.c) opens DJI's
+# decoder only when the first key picture reaches its decode thread; on the bench (19.12.2026, 9 runs) that took
+# 0.36-2.79 s. Meanwhile its decode queue (RECEIVER_QUEUE access units) fills up: full, it empties itself and waits
+# for the next key picture ("decode queue overflow -> waiting for next keyframe"); a key picture empties it too. With
+# one key picture a second it overflowed 1-3 times (59/119/179 pictures dropped) and the picture stood still another
+# 0.19-0.62 s. A key picture every START_KEY_EVERY pictures for the first START_KEYS_S seconds of picture time keeps
+# the queue under its size while the decoder opens, so the decoder goes on from a key picture at most START_KEY_EVERY
+# pictures old. Every encoder of the ffmpeg path gets it (one `-force_key_frames` for all, `keyframe_force_expr`).
+RECEIVER_QUEUE = 16
+START_KEY_EVERY = RECEIVER_QUEUE - 1
+START_KEYS_S = 5
+
+
+def keyframe_force_expr(fps, period):
+    """`-force_key_frames` of the ffmpeg path: a keyframe on the first picture; for the first START_KEYS_S seconds of
+    picture time one every START_KEY_EVERY pictures (the start stall, lane 182-startstall); always one on the first
+    picture whose time is at least `period` pictures of `fps` (the GOP of `_encoder_args`) after the last forced
+    one, less half a picture so a picture exactly on the tick counts despite float rounding.
+
+    Lane 182-b006 (B-006/B-048, 1.8.0 Goggles 3 reports: stutters and freezes of up to ~2 s): the capture is
+    change-driven (-fps_mode vfr), so a count of pictures (the old `not(mod(n,period))`) stretched in time with the
+    capture rate: at 45 pictures a second a late or dropped picture waited ~2.2 s for the next keyframe. By time
+    the wait is at most period/fps seconds at any capture rate. `prev_forced_t`, not `n_forced * K`: with -copyts
+    (flv framing) `t` does not start at 0, so the first picture's time is kept in ffmpeg's expression variable 0
+    (`st(0,t)`, read back by `ld(0)`) and the start keys count from it. -g `period` stays the upper bound: the start
+    keys come every START_KEY_EVERY < `period` pictures, and a `period` of START_KEY_EVERY pictures or less gets no
+    start keys (its own keyframes are at least that frequent at the full rate)."""
+    fps = max(int(fps or 0), 1)
+    gap = period / float(fps) - 0.5 / fps
+    if period <= START_KEY_EVERY:
+        return 'expr:if(isnan(prev_forced_t),1,gte(t-prev_forced_t,%g))' % gap
+    return ('expr:if(isnan(prev_forced_t),1+0*st(0,t),gte(t-prev_forced_t,%g)+lt(t-ld(0),%d)*gte(n-prev_forced_n,%d))'
+            % (gap, START_KEYS_S, START_KEY_EVERY))
 
 
 def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0, vbv_ms=0,
@@ -244,12 +348,19 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
     user chose, `plan_encoder_numbers`) x bitrate / fps, else (0, 0) VBV_DEFAULT_MS of the bitrate; never over
     the goggles' 1 MiB rule (`vbv_cap_bytes`). `keyframe_s` may be a
     float (the tester's `--keyframe-interval=0.5`): the GOP is fps x keyframe_s pictures, rounded, at least 1.
+    Keyframes are forced by picture time (`keyframe_force_expr`, lane 182-b006), with one every START_KEY_EVERY
+    pictures in the first START_KEYS_S seconds (lane 182-startstall) on every encoder here; -g and the encoders' own
+    GOP words (x264 keyint, AMF header_spacing) stay that number of pictures, an upper bound the time rule always
+    reaches first, because a capture never gives more than fps pictures a second. The bitrate is
+    `encoder_mbit(fps, mbit, encoder)`: NVENC at most 0.8 Mbit/s per picture a second (lane 182-b006, keyframes
+    at 50 fps).
     """
+    mbit = encoder_mbit(fps, mbit, encoder)
     bitrate = int(mbit * 1_000_000)
     vbv = vbv_size(mbit, fps, vbv_frames, vbv_ms, encoder, cap_steps)[0]
     period = max(1, int(round(fps * keyframe_s)))
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv)]
-    gop = ['-g', str(period), '-force_key_frames', 'expr:not(mod(n,%d))' % period]
+    gop = ['-g', str(period), '-force_key_frames', keyframe_force_expr(fps, period)]
     words = encoder_words(encoder, preset).split()      # M1: the one source of these words (the window shows them)
     if encoder == 'h264_nvenc':
         nv_preset, nv_tune = words
@@ -481,6 +592,32 @@ def refresh_hz(hz):
     return 60 if 59 <= (hz or 0) <= 61 else int(hz or 0)
 
 
+def refresh_capture_fps(fps, hz, rates=DESKTOP_PROVEN_RATES):
+    """`capture_rate`'s rule for a screen of `hz` Hz: its refresh when it is in `rates` and lower than `fps`, else
+    `fps`. Also the Quality rows' rate before any start (A/B fixes 20.12, gui/home.plan_row)."""
+    hz = refresh_hz(hz)
+    return hz if hz in rates and hz < fps else fps
+
+
+def planned_stream_hz(cur, modes, match=None, keeps=True):
+    """Lane 182-b006, A/B fixes 20.12: the refresh the stream will capture at, before any start (the Quality rows):
+    the mode `match_display_switch` -> `DisplayHold.apply('match')` aims at (web360.display `match_wanted` for
+    'auto', then `match_target`: `choose_match`'s 1920x1080 mode, and a monitor at 60 Hz or more keeps its own
+    refresh on a backend that keeps the signal), else the screen's current refresh. `cur` a web360.display Mode,
+    `modes` the monitor's own list; `match` False (switch off), True (`--match-display`) or MATCH_AUTO (the default,
+    None too); `keeps` the backend's `keeps_signal`. 0 = unknown. The rows counted at the plan's 100 fps showed
+    922 KB for every preset while Home > Current settings showed the stream's 878 KB (60 Hz, NVENC at 48)."""
+    if cur is None:
+        return 0
+    from web360.display import match_target, match_wanted
+    match = MATCH_AUTO if match is None else match
+    if match is True or (match == MATCH_AUTO and match_wanted(cur)):
+        aimed = match_target(cur, modes or [], keeps)
+        if aimed is not None:
+            return aimed.hz
+    return cur.hz
+
+
 def capture_rate(args, capture, display, fps, log=print):
     """The rate to capture, encode and announce: `fps`, or the desktop's refresh rate when CAPTURE_AT_REFRESH
     is on, the grabber is ddagrab (a --web360 session or the plain desktop, lane u164-hz; never the test picture,
@@ -504,7 +641,7 @@ def capture_rate(args, capture, display, fps, log=print):
     cap = stream_fps_cap(log)
     if cap and cap < fps and not (hz in rates and hz <= cap):
         hz, why = cap, 'capture at %d fps instead of %d (%s, a measurement setting)' % (cap, fps, FPS_CAP_ENV)
-    elif hz not in rates or hz >= fps:
+    elif refresh_capture_fps(fps, hz, rates) == fps:
         return fps
     else:
         # live run 2: the latency probe still counted repeated and skipped captures at the desktop's rate (R2:
@@ -934,6 +1071,9 @@ NVENC_OLD_CARD_LINE = ("This program's FFmpeg needs NVIDIA driver %s or newer fo
                        "picture. 50 frames per second leaves the game more of the processor (--fps=50).")
 # Train 1.7.0 I3: this PC's video cards with their driver versions, once per run (gpu_probe.graphics_line)
 VIDEO_CARDS_LINE = 'Video cards: %s'
+# #287: the --source phone session's honest label, logged when it starts (the issue: the window shows the source is
+# experimental until testers check it live). tests/test_phone_integration.py pins it; gui/stream.py may surface it.
+PHONE_EXPERIMENTAL_LINE = 'phone source: experimental, not tested on goggles.'
 
 
 def nvenc_driver_line(needs, analysis=None):
@@ -1437,12 +1577,35 @@ class KeepAwake:
 
 
 FRESH_PERIODS = 2          # never send a picture older than 2 frame periods
+# Lane 182-b006, A/B fixes 20.12 (train build-7968783, 4 of 6 runs): a freeze of 0.23-0.64 s 3.7-7.3 s after the
+# start was the sender's own drop, not ffmpeg: ffmpeg gave its full 60 pictures a second all through it, the queue
+# dropped one picture as late (`late-dropped` 15, 33, 39 in the 3 s window) and every one after it up to the next
+# keyframe, which ffmpeg makes only by time (every 15 pictures in the first 5 s, then 1 s). Annex-B pictures carry
+# their read time, and pictures read from the pipe together count each one period older than the one behind it, so
+# 3 read in one go made the oldest "2 periods + the pick delay" old. On the ffmpeg path a broken chain cannot ask for a
+# key, so for a reference picture (a key too) that guess from the pictures behind it may pass FRESH_PERIODS by
+# BURST_MARGIN_S. Measured on the A/B's sends.csv (`margin.py`): read-together groups went out 0.62-0.69 ms (p50)
+# after their read in r2/r6/r7/r11, at most 1.79 ms there and 2.68 ms in all 12 runs; 3 ms is the smallest whole ms
+# over every one. The lead's rule: at most 10 ms over 1.8.1's 2 periods at any fps (30/50/60/100 Hz: 69.7/43/36.3/23
+# ms). Never more than half a period, so 4 queued are a backlog and dropped whatever the clock's step (the installer's
+# Python 3.13.3: time.monotonic is QueryPerformanceCounter on Windows, no 15.6 ms tick). A picture's own age keeps
+# FRESH_PERIODS everywhere; pictures nothing refers to and the native helper (it can be asked for a key at once) keep
+# FRESH_PERIODS for the guess too.
+BURST_MARGIN_S = 0.003
+BURST_MARGIN_MAX_S = 0.010     # the lead's ceiling over 1.8.1's limit
 GUARD_FPS = 105            # encoder output above this rate means it is draining a backlog
 GUARD_WINDOW_S = 3
 GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipeline restarts
 STALL_S = 5.0              # no access unit from the encoder for this long (not paused) = stalled
 SHOWN_STALL_S = 5.0        # t3-b: after the confirmed picture, frames sent but none shown this long = picture stopped
 FFMPEG_EXIT_S = 3          # stop_pipeline waits this long for the killed ffmpeg
+_CLEANUP = set()           # 182-stopreconnect: idents of the threads in a stream session's cleanup (session's finally)
+
+
+def in_cleanup():
+    """182-stopreconnect: True while the calling thread runs a stream session's cleanup (player and ffmpeg stopped,
+    reader, pan thread and socket ended). The program window's stats park point never raises its stop there."""
+    return threading.get_ident() in _CLEANUP
 # 1.7.0 I14: the run-log line when the killed ffmpeg was still there after FFMPEG_EXIT_S (one per stop)
 FFMPEG_NOT_EXITED = 'the stopped ffmpeg (pid %s) had not exited %d s after it was stopped; the next one starts anyway'
 
@@ -1646,6 +1809,8 @@ class FreshQueue:
         self.puts = 0                   # pictures put so far
         self.idr_wait_puts = 0          # self.puts when the current IDR wait began
         self.dropped = 0                # late pictures and the ones after them up to the next keyframe
+        self.late_dropped = 0           # lane 182-b006: of `dropped`, the late ones themselves ...
+        self.chain_dropped = 0          # ... and the ones dropped only while waiting for the keyframe after a drop
         # u161: pictures a pause (idle dim, health) held back, up to the first keyframe after it. Not late: the
         # stats line's `late-dropped` climbing ~fps a second in a dim read as a frozen sender (#159 live D1)
         self.held = 0
@@ -1672,7 +1837,10 @@ class FreshQueue:
         with self.cond:
             self.period = 1.0 / fps
             self.limit = FRESH_PERIODS * self.period
-            # the encoder's GOP is counted in pictures (-g fps*keyframe_s, force_key_frames mod(n, period))
+            # A/B fixes 20.12: see BURST_MARGIN_S
+            self.chain_limit = self.limit + min(BURST_MARGIN_S, BURST_MARGIN_MAX_S, 0.5 * self.period)
+            # the encoder's GOP bound in pictures (-g fps*keyframe_s); since lane 182-b006 the keyframes are forced
+            # by time (keyframe_force_expr), so a wait is at most that many pictures and keyframe_s seconds
             self.gop = max(1, round(fps * max(self.keyframe_s, 1)))
 
     def put(self, item, key, t=None, disposable=False):
@@ -1707,16 +1875,27 @@ class FreshQueue:
             item, key, t = entry
             disposable = isinstance(entry, _NonRef)
             newer = len(self.items) - 1
-            age = max(now - t, now - self.items[-1][2] + newer * self.period)
+            own = now - t
+            burst = now - self.items[-1][2] + newer * self.period
             del self.items[0]
+            # A/B fixes 20.12: the pictures behind it count it at least `newer` periods old; for a drop that breaks
+            # the chain on a path that cannot ask for a key (ffmpeg: the picture freezes up to the next key by
+            # time) that guess may pass FRESH_PERIODS by BURST_MARGIN_S, as pictures read from the pipe together
+            # are no backlog. Its own age keeps FRESH_PERIODS
+            blimit = self.chain_limit if not disposable and self.on_need_idr is None else self.limit
             # a late IDR still goes out when nothing newer is queued: it is the freshest picture
             # there is and it restores the reference chain (with the native helper any late picture does)
-            late = age > self.limit + 1e-9 and not ((key or self.send_late_if_alone) and newer == 0)
+            late = ((own > self.limit + 1e-9 or burst > blimit + 1e-9)
+                    and not ((key or self.send_late_if_alone) and newer == 0))
             if late or (self.need_idr and not key):
                 if self.need_idr and self.wait_held:
                     self.held += 1
                 else:
                     self.dropped += 1
+                    if late:
+                        self.late_dropped += 1
+                    else:
+                        self.chain_dropped += 1
                 if self.on_drop is not None:        # held or dropped: it will not be sent
                     self.on_drop()
                 if disposable and not self.need_idr:
@@ -1762,8 +1941,8 @@ class FreshQueue:
     def need_restart(self, now):
         """True when the IDR wait is a real stall: it has lasted 2 keyframe periods and either 2 GOPs of
         pictures came without a keyframe that could go out, or the encoder has been silent that long.
-        A capture slower than fps stretches a legitimate keyframe wait in time, not in pictures (the GOP
-        is counted in pictures), so it never restarts the pipeline; a pause restarts the wait
+        Since lane 182-b006 keyframes come by time (keyframe_force_expr), so a slow capture shortens a legitimate
+        wait in pictures and never stretches it past a keyframe period; a pause restarts the wait
         (wait_for_key on every paused tick). TN000 #159 F1."""
         with self.cond:
             since = self.idr_wait_since
@@ -1933,6 +2112,8 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             key = is_idr(au)
             au, cut = strip_filler(au)
             stats['filler_bytes'] += cut
+            if stats.get('flow_counters') is not None:
+                stats['flow_counters'].add(len(au), key)     # lane 182-b006: every picture the encoder gave
             if guard.count(now):
                 fq.pileup = True
             # send-side IDR cap (R22): the goggles take at most 1 MiB per AU. An AU above it never
@@ -2129,8 +2310,29 @@ class OpentrackForwarder:
 GOGGLES_NEED_KEY_LINES = ('waiting for next keyframe', 'hwdec: decoder error event')
 
 
+def _parsed(parse, payload):
+    """An EP v1 payload through its parser; a tinkerglass reader hands over the parsed dict already."""
+    return payload if isinstance(payload, dict) else parse(payload)
+
+
 def reader_loop(sock, stats, opentrack, stop, on_log):
-    rd = ep.Reader()
+    """Reads the receiver until the connection ends. However it ends (a record that cannot be read included:
+    tg_wire.ProtoError, EP v1's size check), a connection that ended by itself is marked lost and the session
+    stops, so the sender never goes on blind (review 39 m4)."""
+    try:
+        _read_receiver(sock, stats, opentrack, stop, on_log)
+    except (ValueError, TypeError) as e:
+        if on_log:
+            on_log('this program could not read what the receiver sent (%s); the connection ends' % e)
+    finally:
+        # only a connection that ended by itself is lost; the sender stopping us (restart, end) is not
+        if not stop.is_set():
+            stats['lost'] = True
+        stop.set()
+
+
+def _read_receiver(sock, stats, opentrack, stop, on_log):
+    rd = sock.reader() if callable(getattr(sock, 'reader', None)) else ep.Reader()
     sock.settimeout(0.5)
     while not stop.is_set():
         try:
@@ -2145,14 +2347,14 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
         join, lock = stats.get('latency'), stats.get('lat_lock')
         for mtype, _flags, payload in rd.feed(data):
             if mtype == ep.EP_PONG and join is not None:
-                pong = ep.parse_pong(payload)
+                pong = _parsed(ep.parse_pong, payload)
                 with lock:
                     join.pong(pong['t_pc_us'], pong['t_dev_us'], t_recv)
                 if stats.get('recorder') is not None:
                     stats['recorder'].pong(pong['t_pc_us'], pong['t_dev_us'], t_recv)
                 continue
             if mtype == ep.EP_POSE:
-                pose = ep.parse_pose(payload)
+                pose = _parsed(ep.parse_pose, payload)
                 stats['pose'] = pose
                 stats['pose_t'] = time.monotonic()      # vr360 player's clock (kept)
                 stats['pose_pt'] = time.perf_counter()  # web360 pump: pose age at send
@@ -2165,7 +2367,7 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 if on_pose is not None:
                     on_pose(pose)
             elif mtype == ep.EP_FRAME:
-                fr = ep.parse_frame(payload)
+                fr = _parsed(ep.parse_frame, payload)
                 stats['shown'] += 1
                 if fr['dropped'] > stats['dropped'] and stats.get('on_goggles_drop') is not None:
                     stats['on_goggles_drop']()          # the receiver dropped pictures: it needs a key picture
@@ -2179,7 +2381,7 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 if stats.get('recorder') is not None:
                     stats['recorder'].frame(fr, t_recv)
             elif mtype == ep.EP_INFO:
-                stats['info'] = ep.parse_info(payload)
+                stats['info'] = _parsed(ep.parse_info, payload)
             elif mtype == ep.EP_LATCH:
                 latches = ep.parse_latches(payload)
                 stats['latches'] = stats.get('latches', 0) + len(latches)
@@ -2207,10 +2409,6 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 del stats['goggles_log'][:-200]
                 if on_log:
                     on_log(line)
-    # only a connection that ended by itself is lost; the sender stopping us (restart, end) is not
-    if not stop.is_set():
-        stats['lost'] = True
-    stop.set()
 
 
 def stats_tail(stats, w):
@@ -2220,6 +2418,119 @@ def stats_tail(stats, w):
     if stats.get('health') is not None:
         tail += f" | health {stats['health']}"
     return tail
+
+
+# Lane 182-b006 (B-006, low fps at 30 Mbit/s): the counters the stats line lacks, every 3 s in a line of their own. Never
+# appended to the stats line: timeline.STATS_TAIL ends at `\s*$` and gui/stream.py reads that line to its end. Numbers
+# only (no serial, path or name). `captured` = pictures out of the encoder: ffmpeg runs with -loglevel error and drops
+# vfr pictures without a message, so encoder skips cannot be told apart from a screen that did not change.
+FLOW_PREFIX = 'picture flow 3 s:'
+LOW_RATE_PREFIX = 'Low picture rate:'
+FLOW_LOW_FRAC = 0.95        # under 95 % of the asked rate reach the goggles (the step rule's bar)
+FLOW_LINK_FRAC = 0.05       # link: pictures lost on the way (late, chain, goggles) >= 5 % of the asked rate
+# Adversary review (lead's decision): the only cause named is the measured one, the link. "bitrate" is gone: real
+# NVENC pictures of a 70-a-second capture with nothing lost used ~90 % of their budget and 8+ budgets a keyframe, so
+# a capture limit was blamed on the bitrate; keyframes over 1 MiB want a smaller buffer, not a higher bitrate. A low
+# bitrate shows as a soft picture, not as a low rate. Without a measured cause the step rule's game-load notice speaks.
+FLOW_CAUSE_WINDOWS = 2      # the same cause in 2 windows in a row before it is said
+FLOW_CAUSE_REPEAT_S = 60.0  # one line per cause and minute at most
+
+
+class FlowCounters:
+    """Pictures from the encoder in the current window: count, bytes, largest, largest keyframe. The reader thread
+    adds, the session takes (and so starts a new window)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.frames = self.bytes = self.max_bytes = self.key_bytes = 0
+
+    def add(self, size, key):
+        with self.lock:
+            self.frames += 1
+            self.bytes += size
+            self.max_bytes = max(self.max_bytes, size)
+            if key:
+                self.key_bytes = max(self.key_bytes, size)
+
+    def take(self):
+        with self.lock:
+            out = dict(frames=self.frames, bytes=self.bytes, max_bytes=self.max_bytes, key_bytes=self.key_bytes)
+            self.frames = self.bytes = self.max_bytes = self.key_bytes = 0
+            return out
+
+
+def flow_numbers(enc, drops, sent, dt, asked_fps, mbit):
+    """One window: `enc` from FlowCounters.take(), `drops` = {late, chain, cap, first_key, goggles} in the window,
+    `sent` = pictures sent in it. `budget` = bytes a picture at the asked rate (bitrate / fps)."""
+    dt = max(dt, 1e-6)
+    n = enc['frames']
+    budget = int(mbit * 1_000_000 / 8 / asked_fps) if asked_fps and mbit else 0
+    return dict(drops, dt=dt, frames=n, avg=enc['bytes'] // n if n else 0, max=enc['max_bytes'],
+                key=enc['key_bytes'], budget=budget, asked=int(asked_fps or 0), sent=sent)
+
+
+def flow_line(w):
+    return ('%s frame bytes avg %d max %d key %d budget %d | captured %.1f/%d fps sent %.1f | dropped late %d '
+            'chain %d over-cap %d first-key %d goggles %d | encoder skips not counted'
+            % (FLOW_PREFIX, w['avg'], w['max'], w['key'], w['budget'], w['frames'] / w['dt'], w['asked'],
+               w['sent'] / w['dt'], w['late'], w['chain'], w['cap'], w['first_key'], w['goggles']))
+
+
+def flow_cause(w):
+    """'link' or None: fewer than FLOW_LOW_FRAC of the asked pictures reached the goggles in the window and the
+    receiver's or the late drops show pictures lost on the way. Everything else (a busy graphics card, a slow or
+    still capture, keyframes over 1 MiB, full picture budgets) is None: not measured here."""
+    if not w['asked']:
+        return None
+    reach = (w['sent'] - w['goggles']) / w['dt']
+    if reach >= FLOW_LOW_FRAC * w['asked']:
+        return None
+    if not (w['late'] or w['goggles']):
+        return None                         # chain drops alone follow a sized-cut doubt, not the link
+    if (w['late'] + w['chain'] + w['goggles']) / w['dt'] >= FLOW_LINK_FRAC * w['asked']:
+        return 'link'
+    return None
+
+
+def low_rate_line(w, cause):
+    """The event line for the 'link' cause (always logged; gui/stream.py LOW_RATE_LINE reads it)."""
+    reach = max(0.0, (w['sent'] - w['goggles']) / w['dt'])
+    why = '%s (%d pictures lost on the way in %.0f s)' % (cause, w['late'] + w['chain'] + w['goggles'], w['dt'])
+    return '%s %d of %d pictures a second reach the goggles; measured cause: %s.' % (
+        LOW_RATE_PREFIX, round(reach), w['asked'], why)
+
+
+class FlowWatch:
+    """Per session: turns the cumulative counters into 3 s windows; window() -> the lines to log."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.prev = {}
+        self.run = (None, 0)
+        self.said = {}
+
+    def _delta(self, name, cur):
+        prev, self.prev[name] = self.prev.get(name, 0), cur
+        return cur - prev if cur >= prev else cur          # a new queue or connection starts from 0
+
+    def window(self, stats, fq, dt, fps, mbit, judge=True):
+        """judge=False (paused, picture not confirmed yet): the counters line only, no cause."""
+        fc = stats.get('flow_counters')
+        enc = fc.take() if fc is not None else dict(frames=0, bytes=0, max_bytes=0, key_bytes=0)
+        drops = dict(late=self._delta('late', getattr(fq, 'late_dropped', 0)),
+                     chain=self._delta('chain', getattr(fq, 'chain_dropped', 0)),
+                     cap=self._delta('cap', stats.get('cap_dropped', 0)) + self._delta('over', stats.get('idr_over_cap', 0)),
+                     first_key=self._delta('first', stats.get('before_first_key_dropped', 0)),
+                     goggles=self._delta('goggles', stats.get('dropped', 0)))
+        w = flow_numbers(enc, drops, self._delta('sent', stats.get('sent', 0)), dt, fps, mbit)
+        out = [flow_line(w)]
+        cause = flow_cause(w) if judge else None
+        self.run = (cause, self.run[1] + 1 if cause and cause == self.run[0] else 1)
+        now = self.clock()
+        if cause and self.run[1] >= FLOW_CAUSE_WINDOWS and now - self.said.get(cause, -1e9) >= FLOW_CAUSE_REPEAT_S:
+            self.said[cause] = now
+            out.append(low_rate_line(w, cause))
+        return out
 
 
 def tune_kwargs(autotune, args):
@@ -2300,23 +2611,68 @@ def plan_encoder_numbers(plan, encoder):
     return str(preset or ''), max(vbv, 0)
 
 
-def buffer_in_use(plan, encoder, mbit=None, cap_steps=0):
-    """(ms, cut) of the encoder buffer the window shows when the user chose no pictures: the milliseconds of the
-    bitrate `vbv_size` really gives the encoder at `mbit` (the plan's when not given), cut = True when the goggles'
-    1 MiB rule cut it (lane u164-hz F2: 50 Mbit/s gets ~151 ms, not VBV_DEFAULT_MS). (None, False) when the user
-    chose pictures (the window shows those), for the encoders that keep the 1.6.3 buffer and for vaapi (no buffer)."""
+def buffer_in_use(plan, encoder, mbit=None, cap_steps=0, fps=None):
+    """(ms, cut) of the encoder buffer when the user chose no pictures (since 1.8.2 the window shows its size,
+    `buffer_bytes_in_use`; the ms stay for tests and developers): the milliseconds of the
+    bitrate `vbv_size` really gives the encoder at `mbit` (the plan's when not given) and `fps` (the running rate,
+    the plan's when not given), cut = True when the goggles' 1 MiB rule cut it (lane u164-hz F2: 50 Mbit/s gets
+    ~151 ms, not VBV_DEFAULT_MS). Lane 182-b006: milliseconds of `encoder_mbit` (the bitrate the encoder gets, as the
+    run log's `encoder buffer` line), so 50 fps / 50 Mbit/s on NVENC shows ~180 ms at 40, not 143.8 at 50.
+    (None, False) when the user chose pictures (the window shows those), for the encoders that keep the 1.6.3
+    buffer and for vaapi (no buffer)."""
+    n = _buffer_numbers(plan, encoder, mbit, cap_steps, fps)
+    if n is None:
+        return None, False
+    bits, real, cut = n
+    if bits is None:
+        return VBV_DEFAULT_MS, False
+    return round(bits * 1000.0 / (real * 1_000_000), 1), cut
+
+
+def buffer_bytes_in_use(plan, encoder, mbit=None, cap_steps=0, fps=None):
+    """Lane 182-b006 (1.8.2): (bytes, cut) of the same buffer as `buffer_in_use`, the size the window shows: the
+    largest one picture may be (`vbv_size` / 8, the run log's `encoder buffer ... = N bytes`). Not milliseconds:
+    "179.7 ms" read as a delay from game to goggles, and it is none (pictures are decoded as they arrive over USB).
+    (None, False) where `buffer_in_use` gives (None, False) and when no bitrate is known."""
+    n = _buffer_numbers(plan, encoder, mbit, cap_steps, fps)
+    if n is None or n[0] is None:
+        return None, False
+    return n[0] // 8, n[2]
+
+
+def _buffer_numbers(plan, encoder, mbit, cap_steps, fps):
+    """(bits, encoder Mbit/s, cut) for `buffer_in_use` and `buffer_bytes_in_use`; bits None = no bitrate known;
+    None = the window shows the pictures or nothing."""
     if encoder in VBV_LEGACY_ENCODERS or encoder == 'h264_vaapi' or not encoder:
-        return None, False
+        return None
     if plan_encoder_numbers(plan, encoder)[1]:
-        return None, False
+        return None
     try:
         mbit = float(mbit or getattr(plan, 'mbit', 0) or 0)
     except (TypeError, ValueError):
         mbit = 0.0
     if mbit <= 0:
-        return VBV_DEFAULT_MS, False
-    bits, _source, cut = vbv_size(mbit, int(getattr(plan, 'fps', 0) or 0) or 100, encoder=encoder, cap_steps=cap_steps)
-    return round(bits * 1000.0 / (mbit * 1_000_000), 1), bool(cut)
+        return None, 0.0, False
+    try:
+        fps = int(fps or getattr(plan, 'fps', 0) or 0) or 100
+    except (TypeError, ValueError):
+        fps = 100
+    bits, _source, cut = vbv_size(mbit, fps, encoder=encoder, cap_steps=cap_steps)
+    return bits, encoder_mbit(fps, mbit, encoder), bool(cut)
+
+
+def encoder_mbit_shown(fps, mbit, encoder):
+    """Lane 182-b006: the bitrate the encoder really gets (`encoder_mbit`, the run log's `encoder bitrate` line) when
+    the NVENC per-fps cap lowers the set `mbit`, for the window's "40 Mbit/s (set 50)"; None when nothing is cut or
+    a number is missing."""
+    try:
+        fps, mbit = int(fps or 0), float(mbit or 0)
+    except (TypeError, ValueError):
+        return None
+    if fps <= 0 or mbit <= 0:
+        return None
+    real = encoder_mbit(fps, mbit, encoder)
+    return float(real) if real != mbit else None
 
 
 def buffer_ms_in_use(plan, encoder, mbit=None):
@@ -2345,18 +2701,33 @@ def tester_encoder_line(args, fps, encoder=''):
     return 'tester options: ' + '; '.join(parts)
 
 
-def encoder_buffer_line(mbit, fps, encoder, vbv_frames=0, vbv_ms=0, cap_steps=0):
+def encoder_buffer_line(mbit, fps, encoder, vbv_frames=0, vbv_ms=0, cap_steps=0, chosen=None):
     """Lane u164-vbv V3: the encoder buffer as it reaches ffmpeg (`vbv_size`), in ms and bytes, and where it comes
     from: (default), (--vbv-ms) or (N pictures chosen in the settings), + the cut to the goggles' 1 MiB rule.
-    None for h264_vaapi (constant quality: no buffer)."""
+    None for h264_vaapi (constant quality: no buffer). `chosen` (L39-1): the plan's `vbv_frames_set`; False for a
+    VBV_LEGACY_ENCODERS encoder says (N pictures, 1.6.3), because `plan_encoder_numbers` hands such an encoder the
+    preset's pictures though the user chose none."""
     if encoder == 'h264_vaapi':
         return None
     bits, source, cut = vbv_size(mbit, fps, vbv_frames, vbv_ms, encoder, cap_steps)
+    mbit = encoder_mbit(fps, mbit, encoder)     # lane 182-b006: ms and Mbit/s of the bitrate the encoder gets
+    if chosen is False and encoder in VBV_LEGACY_ENCODERS and source.endswith(' pictures'):
+        source += ', 1.6.3'
     why = source if source in ('default', '--vbv-ms') or source.endswith('1.6.3') else source + ' chosen in the settings'
     if cut:
         why += ', cut to %d bytes: the goggles drop a picture over 1 MiB' % (bits // 8)
     return ('encoder buffer %.0f ms = %d bytes (%d bits) at %g Mbit/s (%s)'
             % (bits * 1000.0 / max(mbit * 1_000_000, 1), bits // 8, bits, mbit, why))
+
+
+def encoder_bitrate_line(mbit, fps, encoder):
+    """Lane 182-b006: when `encoder_mbit` cuts the set bitrate (NVENC, ENCODER_MBIT_PER_FPS per picture a second),
+    the bitrate the encoder really gets, said at the encoder start so the run log does not show only the set
+    value; None when nothing is cut."""
+    real = encoder_mbit(fps, mbit, encoder)
+    if real == mbit:
+        return None
+    return 'encoder bitrate %g Mbit/s (set %g, capped for %g fps)' % (real, mbit, fps)
 
 
 def ask_step_down(plan, stats, log):
@@ -2609,21 +2980,22 @@ def new_player360(args, fps, stats, ffmpeg=None):
 _PARK_LINE = threading.Lock()      # taken once: the frame log's single line about the dead-man stop
 
 
-def send_video(sock, au, pts, key, log=None, kind='capture', before=b''):
+def send_video(sock, au, pts, key, log=None, kind='capture', before=b'', proto=ep):
     """Log an outgoing AU before writing; size/recovery policy belongs to encoder_reader.
     Fix D6 (adversary of #64, minor-1): after dead-man the frame log gets one summary line for the whole process,
     never an 'attempt' line per frame, and the thread parks before a frame is logged or sent.
     ``before``: a message that leaves in the same write, in front of the picture (EP_VIEW of a pan-mode picture
-    of the Windows native helper); the log line counts the picture's own bytes."""
+    of the Windows native helper); the log line counts the picture's own bytes.
+    ``proto``: the message functions of the receiver (ep_protocol, or goggles_link.TgProto for tinkerglass)."""
     if log is not None and deadman_stopping() and _PARK_LINE.acquire(blocking=False):
         log('video_tx state=parked kind=%s reason=deadman: no frame leaves after the dead-man stop' % kind)
     park_if_stopping()
-    message = ep.video_msg(au, pts, key)
+    message = proto.video_msg(au, pts, key)
     if log is not None:
         log('video_tx state=attempt mono_us=%d pts_us=%d kind=%s key=%d '
             'au_bytes=%d payload_bytes=%d wire_bytes=%d' %
             (time.monotonic_ns() // 1000, pts, kind, key, len(au),
-             len(message) - ep.HDR_SIZE, len(message)))
+             len(message) - proto.HDR_SIZE, len(message)))
     goggles_send(sock, before + message if before else message)
 
 
@@ -2635,6 +3007,108 @@ def new_world_source(args, fps, stats, ffmpeg):
     grab = world_screen.grab_command(ffmpeg, args.source, args.capture or CAPTURES[0], args.display, fps)
     return world_screen.WorldSource(args.world_screen, grab, fps, lambda: stats.get('pose'), log=args.on_stats,
                                     creationflags=NO_WINDOW)
+
+
+def phone_forward(receiver, conn, sock):
+    """The phone's checked access units, straight to the goggles as EP_VIDEO; returns how many went out.
+
+    This is #287's pass-through: the phone already encodes its own screen, so there is no capture
+    and no re-encode here. Every unit was checked against the encoder requirements by PhoneReceiver
+    before it reached this loop; the first one that fails raises PhoneStreamError, and the caller
+    refuses the stream rather than sending any of its pictures.
+    """
+    pts_clock = PtsClock()
+    sent = 0
+    for au in receiver.serve(conn):
+        park_if_stopping()
+        send_video(sock, au, pts_clock.next(), is_idr(au), kind='phone')
+        sent += 1
+    return sent
+
+
+def phone_session(args, log):
+    """#287 step 2 (--source phone): the phone app's H.264 stream, checked, straight to the goggles.
+
+    The phone connects out to this sender's listener on the local network and sends the shared
+    pairing code first, then its H.264 Annex-B stream (one access unit per frame, split at AUD).
+    PhoneReceiver checks every picture against the encoder requirements (docs/ARCHITECTURE.md);
+    the ones that pass are forwarded over the same Eyepiece connection the screen sender uses --
+    no monitor capture, no re-encode. A stream that fails the check is refused with a clear
+    message and none of its pictures go out. The listener is off unless --source phone is picked.
+
+    Experimental: the sender side is built and host-tested, but not yet run against real goggles
+    or the finished phone app; the wire format follows phone_source.py until the mobile repo's
+    docs/design/phone-stream.md lands.
+    """
+    log(PHONE_EXPERIMENTAL_LINE)
+    if not args.phone_pairing:
+        raise StreamError('--source phone needs --phone-pairing CODE (the code the phone app shows)')
+    import phone_source
+    from phone_source import PhoneReceiver, PhoneStreamError
+    # review 39 F3: listen only on the address the user picked (default 127.0.0.1), never 0.0.0.0
+    try:
+        bind = phone_source.check_listen_address(getattr(args, 'phone_bind', '127.0.0.1'))
+    except PhoneStreamError as e:
+        raise StreamError(str(e))
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if sys.platform != 'win32':
+        # a quick restart reuses the port; on Windows SO_REUSEADDR would let another program take it
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    conn = None
+    sock = None
+    stop = threading.Event()
+    try:
+        try:
+            listener.bind((bind, args.phone_port))
+        except OSError as e:
+            raise StreamError('cannot listen for the phone on %s:%d (%s); --phone-bind must be an '
+                              'address of this PC' % (phone_source.mask_ip(bind), args.phone_port, e))
+        listener.listen(1)
+        # review 39 F1: the listener waits ACCEPT_TIMEOUT_S, not forever
+        listener.settimeout(phone_source.ACCEPT_TIMEOUT_S)
+        log('waiting for the phone on %s:%d (pairing code required, %d s)...'
+            % (phone_source.mask_ip(bind), listener.getsockname()[1], phone_source.ACCEPT_TIMEOUT_S))
+        try:
+            conn, addr = listener.accept()
+        except socket.timeout:
+            raise StreamError('no phone connected within %d s' % phone_source.ACCEPT_TIMEOUT_S)
+        # review 39 F5: the phone's LAN address goes to the log with its last octet hidden
+        log('phone connected from %s' % phone_source.mask_ip(addr[0]))
+        receiver = PhoneReceiver(args.phone_pairing, expected_fps=args.phone_fps)
+        # review 39 F1: pair before anything is opened towards the goggles; a long, slow or wrong
+        # pairing line closes the connection
+        try:
+            receiver.read_pairing(conn)
+        except PhoneStreamError as e:
+            raise StreamError('phone refused: %s' % e)
+        try:
+            sock = socket.create_connection((args.host, args.port), timeout=10)
+        except OSError as e:
+            raise GogglesLost('cannot reach the receiver in the goggles (%s)' % e)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sock.settimeout(None)
+        # the reader drains the goggles' feedback and counts the pictures it confirmed (EP_FRAME);
+        # phone mode forwards no head tracking, so the opentrack forwarder is a no-op (port 0)
+        stats = dict(window=FrameWindow(), shown=0, dropped=0, goggles_log=[], lost=False)
+        threading.Thread(target=reader_loop,
+                         args=(sock, stats, OpentrackForwarder(0), stop,
+                               getattr(args, 'on_goggles_log', None)),
+                         daemon=True).start()
+        goggles_send(sock, ep.stream_msg(WIDTH, HEIGHT, args.phone_fps))
+        try:
+            sent = phone_forward(receiver, conn, sock)
+        except PhoneStreamError as e:
+            raise StreamError('phone stream refused: %s' % e)
+        log('phone source done: sent %d pictures, the goggles confirmed %d' % (sent, stats['shown']))
+        return dict(sent=sent, shown=stats['shown'], sessions=1, reason='ended', err='')
+    finally:
+        stop.set()
+        for s in (conn, listener, sock):
+            if s is not None:
+                try:
+                    s.close()
+                except OSError:
+                    pass
 
 
 def session(args, ffmpeg, capture, encoder, fps):
@@ -2674,6 +3148,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     if version_line:
         print(version_line)
     buffer_said = [None]
+    rate_said = [None]
 
     def native_opts():
         """Keywords of native_sender.native_command for this session (capture 'native')."""
@@ -2704,9 +3179,15 @@ def session(args, ffmpeg, capture, encoder, fps):
                           'size)' % (WIDTH, HEIGHT, encoder))
         # u164-vbv V3: the buffer of this start (a step re-sizes it from the new bitrate), said when it changes
         # (not with the native helper: it sizes its own buffer, `vbv_frames` pictures, see native_sender)
-        said = None if is_native else encoder_buffer_line(args.mbit, fps, encoder, vbv_frames,
-                                                          getattr(args, 'vbv_ms', None) or 0,
-                                                          getattr(args, 'idr_cap_steps', 0))
+        # lane 182-b006: the bitrate the encoder gets when the NVENC per-fps cap lowers it, said when it changes
+        rate_line = None if is_native else encoder_bitrate_line(args.mbit, fps, encoder)
+        if rate_line != rate_said[0]:
+            rate_said[0] = rate_line
+            if rate_line:
+                args.on_stats(rate_line)
+        said = None if is_native else encoder_buffer_line(
+            args.mbit, fps, encoder, vbv_frames, getattr(args, 'vbv_ms', None) or 0, getattr(args, 'idr_cap_steps', 0),
+            chosen=getattr(getattr(args, 'plan', None), 'vbv_frames_set', False) is True)
         if said and said != buffer_said[0]:
             buffer_said[0] = said
             args.on_stats(said)
@@ -2841,14 +3322,11 @@ def session(args, ffmpeg, capture, encoder, fps):
         log_helper(lines, stopped=True)
 
     park_if_stopping()
-    try:
-        sock = socket.create_connection((args.host, args.port), timeout=10)
-    except OSError as e:
-        raise GogglesLost('cannot reach the receiver in the goggles (%s)' % e)
-    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    sock.settimeout(None)
+    # proto: ep_protocol for the Eyepiece bridge, goggles_link.TgProto for tinkerglass' PC Display bridge
+    sock, proto = connect_goggles(args)
     stats = dict(window=FrameWindow(), paused=False, sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
                  goggles_log=[], lost=False, idr_over_cap=0, encoder=encoder, capture=capture,
+                 flow_counters=FlowCounters(), flow_watch=FlowWatch(),
                  latency=latency.FrameJoin(), lat_lock=threading.Lock(),
                  recorder=getattr(args, 'recorder', None))
     stats.update(dict.fromkeys(LAT_KEYS))
@@ -2915,9 +3393,9 @@ def session(args, ffmpeg, capture, encoder, fps):
                 stream_w, stream_h = margin
             else:
                 args.on_stats('--window-margin: this bridge has no window steering (-X); panel-sized pictures')
-        goggles_send(sock, ep.stream_msg(stream_w, stream_h, fps))
+        goggles_send(sock, proto.stream_msg(stream_w, stream_h, fps))
         if args.headtrack:
-            goggles_send(sock, ep.ctrl_msg(ep.EP_OP_HEADTRACK, 1))
+            goggles_send(sock, proto.ctrl_msg(proto.EP_OP_HEADTRACK, 1))
 
         def bridge_opts():
             features = stats['info'].get('features', 0)
@@ -2976,7 +3454,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 au = pause_au if heat else (idle_au or pause_au)
                 if au and time.monotonic() - last_pause_send >= 1.0:
                     send_video(sock, au, pause_clock.next(), True, frame_log,
-                               kind='health' if heat else 'idle')
+                               kind='health' if heat else 'idle', proto=proto)
                     flow.on_sent(from_helper=False)
                     last_pause_send = time.monotonic()
             else:
@@ -3042,7 +3520,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                         new_plan))
                 stop_pipeline(proc, err_tail)
                 proc = None
-                goggles_send(sock, ep.stream_msg(stream_w, stream_h, fps))   # the same size as at the start
+                goggles_send(sock, proto.stream_msg(stream_w, stream_h, fps))   # the same size as at the start
                 proc, err_tail, fq = start_pipeline(fps)
                 counter = 'step_ups' if step_word == 'autotune step-up' else 'step_downs'
                 stats[counter] = stats.get(counter, 0) + 1
@@ -3073,14 +3551,14 @@ def session(args, ffmpeg, capture, encoder, fps):
                 bridge_opts()
             if time.monotonic() - last_ping >= PING_S:
                 # pinged from this thread only: two writers on one socket would interleave messages
-                goggles_send(sock, ep.ping_msg(perf_us()))
+                goggles_send(sock, proto.ping_msg(perf_us()))
                 last_ping = time.monotonic()
             if item is not None:
                 (au, pts), key = item
                 view = stats['views'].pop(pts, None) if stats.get('views') else None
                 # bridge -X: the pose the picture was made for goes first, in the same write
                 before = ep.view_msg(pts, *view) if view is not None and holder.get('margin') else b''
-                send_video(sock, au, pts, key, frame_log, before=before)
+                send_video(sock, au, pts, key, frame_log, before=before, proto=proto)
                 flow.on_sent()
                 # pts is a capture time only with a trusted capture clock (wall/qpc). Annex-B pts is the
                 # read time and a 'spawn' pts counts the ffmpeg startup: both give send->push, never an
@@ -3172,38 +3650,46 @@ def session(args, ffmpeg, capture, encoder, fps):
                     player.predict_ms = predict360_ms(args, stats)
                     line = player.status_line() + ' | ' + line
                 args.on_stats(line)
+                # lane 182-b006: the counters line after the stats line (FLOW_PREFIX), and a cause line when it holds
+                for note in stats['flow_watch'].window(stats, fq, dt, fps, getattr(args, 'mbit', None),
+                                                       judge=confirmed and not held):
+                    args.on_stats(note)
                 stats['bytes'] = 0
                 last = now
     except OSError as e:
         stats['lost'] = True
         result['err'] = result['lost_cause'] = str(e)      # #153: lost_cause without the ffmpeg tail added below
     finally:
-        result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
-        stop_player()
-        lines = None
-        if proc is not None:
-            control = holder.pop('control', None)
-            lines = holder.pop('helper_lines', None)
-            native_sender.quit_helper(proc, control, lines)      # the native helper writes its RESULT line
-            proc.kill()
-            if control is not None:
-                control.close()
-            try:
-                proc.wait(timeout=FFMPEG_EXIT_S)
-            except subprocess.TimeoutExpired:      # 1.7.0 I14: the end of a session (a stall restart) says it too
-                args.on_stats(FFMPEG_NOT_EXITED % (getattr(proc, 'pid', '?'), FFMPEG_EXIT_S))
-            tail = locals().get('err_tail')
-            if tail is not None:
-                tail.join(1.0)
-                result['err'] = (result['err'] + ' ' + tail.text()[-800:]).strip()
-        stop.set()
-        if pan is not None:
-            pan.stop.set()
+        _CLEANUP.add(threading.get_ident())      # 182-stopreconnect: no window stop is raised from a line written here
         try:
-            sock.close()
-        except OSError:
-            pass
-        log_helper(lines, stopped=True)      # last: everything above is done whatever the log does
+            result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
+            stop_player()
+            lines = None
+            if proc is not None:
+                control = holder.pop('control', None)
+                lines = holder.pop('helper_lines', None)
+                native_sender.quit_helper(proc, control, lines)      # the native helper writes its RESULT line
+                proc.kill()
+                if control is not None:
+                    control.close()
+                try:
+                    proc.wait(timeout=FFMPEG_EXIT_S)
+                except subprocess.TimeoutExpired:      # 1.7.0 I14: the end of a session (a stall restart) says it too
+                    args.on_stats(FFMPEG_NOT_EXITED % (getattr(proc, 'pid', '?'), FFMPEG_EXIT_S))
+                tail = locals().get('err_tail')
+                if tail is not None:
+                    tail.join(1.0)
+                    result['err'] = (result['err'] + ' ' + tail.text()[-800:]).strip()
+            stop.set()
+            if pan is not None:
+                pan.stop.set()
+            try:
+                sock.close()
+            except OSError:
+                pass
+            log_helper(lines, stopped=True)      # last: everything above is done whatever the log does
+        finally:
+            _CLEANUP.discard(threading.get_ident())
     result['shown'], result['sent'] = stats['shown'], stats['sent']
     result['idr_over_cap'] = stats['idr_over_cap']
     result['fps'], result['step_downs'] = fps, stats.get('step_downs', 0)
@@ -3329,7 +3815,13 @@ def web360_check(args, error):
         error('--web360 needs deovr, youtube or a web address')
     from web360.session import start_url
     try:
-        start_url(args.web360)
+        url = start_url(args.web360)
+        if getattr(args, 'web360_drag', None) is not None:
+            import urllib.parse
+            parsed = urllib.parse.urlsplit(url)
+            if (args.web360.strip().lower() in ('deovr', 'youtube') or
+                    parsed.scheme not in ('http', 'https') or not parsed.hostname):
+                error('--web360-drag needs an HTTP or HTTPS video address')
     except ValueError:
         error('--web360 must be deovr, youtube or a web address, not %r' % args.web360)
     if not WEB360_VIEW_MIN <= args.web360_fov <= WEB360_VIEW_MAX:
@@ -3409,7 +3901,8 @@ class Web360Link:
                     predict_ms=getattr(a, 'web360_predict_ms', None), stream_stats=lambda: self.stats,
                     refresh_hz=lambda: display_refresh_hz(a),
                     heavy_film=((lambda fps, dropped: web360_heavy_film(a, fps, dropped, self.log))
-                                if heavy_film_on(a) else None))
+                                if heavy_film_on(a) else None),
+                    **({'drag': a.web360_drag} if getattr(a, 'web360_drag', None) else {}))
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)
@@ -3548,6 +4041,11 @@ class _NoMatchDisplay(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         namespace.match_display = False
         namespace.display_kept = True
+
+
+def _web360_drag(value):
+    from web360.drag import parse_gains
+    return parse_gains(value)
 
 
 def _web360_predict_ms(value):
@@ -3747,6 +4245,9 @@ def log_video_cards(analysis, log):
 
 
 def _run(args, log=print):
+    if getattr(args, 'source', 'desktop') == 'phone':
+        # #287: the phone's stream goes straight to the goggles; there is no screen to grab or encode
+        return phone_session(args, log)
     ffmpeg = find_ffmpeg(args.ffmpeg)
     log('Choosing how to grab and encode the screen on this PC...')
     failed = {}                # first error per grabber that failed its probe (for the fallback note)
@@ -4041,11 +4542,40 @@ def _size_arg(text):
     return w, h
 
 
+def _phone_fps(raw):
+    """--phone-fps: an integer the goggles already take from the PC (review 39 F4), 10 to 100."""
+    lo, hi = 10, 100           # phone_source.PHONE_FPS_RANGE; SHRAMKO_STREAM_FPS_CAP's range, 100 the goggles' top
+    try:
+        fps = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError('%r is not a whole number' % raw)
+    if not lo <= fps <= hi:
+        raise argparse.ArgumentTypeError('%d is outside %d..%d, the rates the goggles take from the PC' % (fps, lo, hi))
+    return fps
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description='Stream the PC screen into DJI Goggles 3 (Eyepiece).')
     p.add_argument('--host', default='127.0.0.1')
     p.add_argument('--port', type=int, default=ep.EP_PORT)
-    p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
+    p.add_argument('--transport', choices=TRANSPORTS, default='eyepiece',
+                   help='receiver in the goggles: eyepiece (the Eyepiece bridge this program installs, TCP '
+                        '--host:--port through adb forward; the default), tinkerglass (the PC Display mod of '
+                        'tinkerglass over its USB video interface, firmware 01.00.1600 only: no adb, nothing '
+                        'changed on the goggles by this program; see docs/TINKERGLASS.md)')
+    p.add_argument('--source', choices=('desktop', 'test', 'phone'), default='desktop')
+    p.add_argument('--phone-pairing', default='',
+                   help='--source phone: the pairing code the phone app shows; the phone sends it as the first '
+                        'line, so a stray device that does not know it is dropped before any video')
+    p.add_argument('--phone-port', type=int, default=42421,
+                   help='--source phone: the local-network port the sender listens on for the phone (default 42421)')
+    p.add_argument('--phone-bind', default='127.0.0.1',
+                   help="--source phone: the address the sender listens on: this PC's own local-network address "
+                        'the phone reaches (e.g. 192.168.1.20); default 127.0.0.1, this PC only. 0.0.0.0 and '
+                        'public addresses are refused')
+    p.add_argument('--phone-fps', type=_phone_fps, default=30,
+                   help="--source phone: the phone stream's frame rate, declared to the goggles in EP_STREAM "
+                        '(10 to 100, the rates the PC already sends; default 30; set it to match the phone app)')
     p.add_argument('--display', type=int, default=None,
                    help='capture this ddagrab output / avfoundation screen as is (old option; --monitor wins; '
                         'without both: the primary monitor)')
@@ -4142,6 +4672,8 @@ def parse_args(argv=None):
     p.add_argument('--web360-fov', type=float, default=WEB360_VIEW_DEFAULT, dest='web360_fov', metavar='DEG',
                    help='360 site: field of view in degrees, %g to %g (default %g)'
                         % (WEB360_VIEW_MIN, WEB360_VIEW_MAX, WEB360_VIEW_DEFAULT))
+    p.add_argument('--web360-drag', type=_web360_drag, metavar='X,Y',
+                   help='generic mouse drag on a video page, signed X,Y sensitivity (0.1 to 5 each)')
     p.add_argument('--web360-hook', choices=('on', 'off'), default='on', dest='web360_hook',
                    help='DeoVR: off = use the site\'s own gyroscope setting instead of setting the view directly')
     p.add_argument('--web360-display', choices=('auto', 'size', 'keep'), default='auto', dest='web360_display',
@@ -4179,6 +4711,10 @@ def parse_args(argv=None):
         p.error('unsupported SHRAMKO_CAPTURE value %r; choose from %s' % (args.capture, ', '.join(captures)))
     if args.capture == 'sck' and args.source != 'test' and args.encoder not in (None, 'h264_videotoolbox'):
         p.error('--capture sck requires --encoder h264_videotoolbox')
+    if args.source == 'phone' and args.transport != 'eyepiece':
+        # phone_session forwards over the Eyepiece bridge only; without this --transport would be dropped quietly
+        p.error('--source phone goes to the goggles through the Eyepiece bridge only; it cannot be used with '
+                '--transport %s' % args.transport)
     args.world_screen = None
     if args.world:
         if not (IS_MAC or IS_LINUX):
@@ -4236,6 +4772,8 @@ def parse_args(argv=None):
     # web360: a wrong start, --play360 with it, or no Chrome/Edge: one line before any step toward the goggles
     if args.web360 is not None:
         web360_check(args, p.error)
+    elif args.web360_drag is not None:
+        p.error('--web360-drag needs --web360=<address>')
     # u164-q Q3c: a value out of range (or nan) stops here; the launcher runs this parse before anything starts
     if args.keyframe_interval is not None:
         if not KEYFRAME_INTERVAL_RANGE[0] <= args.keyframe_interval <= KEYFRAME_INTERVAL_RANGE[1]:

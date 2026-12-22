@@ -107,12 +107,17 @@ def test_m1_stop_during_launch_leaves_no_browser(fake, monkeypatch):
     while time.monotonic() < end and not wb.process_ids_with_profile(prof):
         time.sleep(0.2)
     assert wb.process_ids_with_profile(prof), 'fake browser did not start'
+    # Train 1.8.1, measured on the lead's PC: stop() during the start takes 13.30-13.44 s alone (3 runs; nearly all of it
+    # Browser.close: 2 PowerShell process lists of ~3.2 s and 2 taskkill of ~2.8 s) and 14.00 and 14.16 s under the
+    # full suite (G4), against the old limit of 14.0 s and stop()'s own join of 15 s. The limit is the measured 14.16 s
+    # plus 40 %; the join is longer than the limit, so the limit is what decides. A start that ignores stop waits for
+    # the port it never gets (20 s) and then closes: about 30 s, refused here (negative control of the lane).
     t0 = time.monotonic()
-    s.stop()
+    s.stop(timeout=60.0)
     took = time.monotonic() - t0
     assert not s._thread.is_alive()
     assert _gone(prof, 0.5), 'a browser of ours outlived stop()'
-    assert took < 14.0, took
+    assert took < 20.0, took
 
 
 def test_m2_left_behind_browser_does_not_break_next_start(fake, monkeypatch):

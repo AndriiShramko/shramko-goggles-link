@@ -66,11 +66,12 @@ class BusyWait:
 
 
 def reach(adb, wait_for_goggles, say, on_state=_ignore, on_device=_ignore, sleep=time.sleep, clock=time.monotonic,
-          usb=goggles_usb, guard=tinkerglass_guard):
+          usb=goggles_usb, guard=tinkerglass_guard, on_silent=_ignore):
     """Wait until the goggles answer on USB, turn on service mode, wait for adb. Raises Refused.
 
     wait_for_goggles() -> an open goggles_usb.Goggles; say(line); on_state(name) for a program that shows states:
-    'usb_busy', 'goggles_silent', 'enabling_service', 'waiting_adb'; on_device(detect() answer) once known.
+    'usb_busy', 'goggles_silent', 'enabling_service', 'waiting_adb'; on_device(detect() answer) once known;
+    on_silent(seconds) once the silent detection is sure (SILENT_HINT_S, the "most likely switched off" line).
     Returns the detect() answer, None when the goggles were in service mode already."""
     silent_since, hinted = None, False
     busy = BusyWait(say, on_state, sleep)
@@ -119,6 +120,7 @@ def reach(adb, wait_for_goggles, say, on_state=_ignore, on_device=_ignore, sleep
             hinted = True
             say('The goggles are on USB but have been silent for %d seconds. Most likely they are switched '
                 'off and only charging: switch them on. If they are on, switch them off and on again.' % quiet)
+            on_silent(quiet)    # review aba57bae #5: the Mac receive tab shows its goggles-off text from here
         if quiet >= SILENT_MAX_S:
             raise Refused('goggles_silent', 'The goggles are on USB but never answered. Switch them on (or off and '
                                             'on again) and try again.')

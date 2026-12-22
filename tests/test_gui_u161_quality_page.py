@@ -94,15 +94,17 @@ def test_item1_every_chip_line_and_the_difference_on_a_click(shell):
     out = run(shell, 'click')
     assert out['rows'] == [
         'Auto = Lowest latency on this PC (one graphics card draws the screen and runs games): 100 fps, 30 Mbit/s, '
-        'picture buffer: 250 ms, encoder NVENC p1 ull.',
+        'largest picture: 916 KB, encoder NVENC p1 ull.',
         # review 29 M1: the sender's words; u164-hz F2: 50 Mbit/s gets 151 ms under the 1 MiB rule, not 250
-        "Sharpest: 100 fps, 50 Mbit/s, picture buffer: 151 ms (cut to the goggles' 1 MiB limit), encoder NVENC p4 ull",
-        'Smooth: 100 fps, 30 Mbit/s, picture buffer: 250 ms, encoder NVENC p1 ull',
-        'Lowest latency: 100 fps, 30 Mbit/s, picture buffer: 250 ms, encoder NVENC p1 ull'], out['rows']
+        # (lane 182-b006, 1.8.2: the buffer as the largest picture's size, 943,718 B, not 151 ms; A/B fixes 20.12:
+        # Smooth and Lowest latency at 1.8.1's 30 Mbit/s again; the fixture's 120 Hz screen keeps the 100 fps rate)
+        "Sharpest: 100 fps, 50 Mbit/s, largest picture: 922 KB (cut to the goggles' 1 MiB limit), encoder NVENC p4 ull",
+        'Smooth: 100 fps, 30 Mbit/s, largest picture: 916 KB, encoder NVENC p1 ull',
+        'Lowest latency: 100 fps, 30 Mbit/s, largest picture: 916 KB, encoder NVENC p1 ull'], out['rows']
     assert out['on_row'].startswith('Sharpest:'), out
     assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 3)', out     # m3: the device is named
     assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, encoder NVENC p1 ull → NVENC p4 ull.'), out
-    assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.'], out['led']   # u164-vbv: both 250 ms
+    assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.'], out['led']
     assert out['rule'] == ('While streaming, if pictures are late, if too few pictures a second get through, or if the '
                            'graphics card reaches 87 °C, the program steps down to 50 fps by itself.'), out
     assert out['screen'] == ('Your screen is 5120x1440; the goggles show 1920x1080; the PC shrinks every picture and '

@@ -49,13 +49,28 @@ def fake_winreg(values, fail=None):
             raise OSError('no such value')       # a build that does not carry it
         return values[name], 1
 
-    mod.OpenKey, mod.QueryValueEx = open_key, query
+    def open_key_ex(root, path, *a, **k):
+        return open_key(root, path)
+
+    def no_registry(name):
+        def refuse(*a, **k):
+            raise OSError('fake winreg: %s is not part of this test' % name)
+        return refuse
+
+    # Lead 39 (17.12): the stand-in replaces winreg whole. Python's own platform module (win32_ver, win32_edition)
+    # calls winreg.OpenKeyEx and more while this module stands in sys.modules: Python 3.11 on the owner's PC got
+    # "module 'winreg' has no attribute 'OpenKeyEx'" inside the "access is denied" handler. Every other name opens
+    # nothing and raises OSError, which callers of the registry already expect.
+    mod.OpenKey, mod.OpenKeyEx, mod.QueryValueEx = open_key, open_key_ex, query
+    mod.__getattr__ = lambda name: no_registry(name)
     return mod
 
 
 def as_windows(monkeypatch, values=None, adapters=None, fail=None, gpu_error=None):
     monkeypatch.setattr(sl.os, 'name', 'nt')
     monkeypatch.setitem(sys.modules, 'winreg', fake_winreg(values if values is not None else W11, fail))
+    # the fallback text of windows_text() is platform.platform(): one fixed answer, not this PC's (nor its registry)
+    monkeypatch.setattr(sl.platform, 'platform', lambda *a, **k: 'Windows-10-10.0.22631-SP0')
 
     def adapters_now(with_ids=False):
         if gpu_error:

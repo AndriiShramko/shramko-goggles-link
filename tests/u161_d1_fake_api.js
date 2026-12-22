@@ -5,7 +5,7 @@
   const scen = new URLSearchParams(location.search).get('scen');
   const ok = o => Promise.resolve(Object.assign({ok: true}, o || {}));
   const notes = [], seen = [];
-  const REP = {ticked: [], groups: {}, preview: 'preview', sha256: 'x', summary: []};
+  const REP = {ticked: [], groups: {}, preview: 'preview', sha256: 'x', summary: [], contact: 'pilot@example.com'};   // 1.8.0: a kept e-mail
   const api = {
     home: {status: () => ok({state: 'waiting', kind: 'bridge', text: 'Waiting'}), stats: () => ok({stats: {}}),
            environment: () => ok({text: ''}), monitors: () => ok({monitors: []}), get_settings: () => ok({}),

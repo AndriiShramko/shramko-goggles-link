@@ -145,7 +145,7 @@ def test_nothing_is_sent_without_send(env):
 def test_send_posts_exactly_the_last_preview(env):
     a = env()
     a.build('user')
-    a.set_note('Problem: froze', '')
+    a.set_note('Problem: froze', 'me@example.com')     # 1.8.0: Send needs the e-mail
     pv = a.preview()
     assert not env.site.bodies
     r = a.send()
@@ -180,6 +180,7 @@ def test_dead_url_queues(env, tmp_path):
     s.close()
     a = env(url='http://127.0.0.1:%d/api/app-report' % port)
     a.build('user')
+    a.set_note('', 'me@example.com')
     r = a.send()
     assert r['ok'] and r['queued'] and not r['sent']
     assert list(feedback.queue_dir().glob('q-*.json'))
@@ -188,6 +189,7 @@ def test_dead_url_queues(env, tmp_path):
 def test_refused_gives_copy_and_issue_fallback(env):
     a = env(code=400)
     a.build('user')
+    a.set_note('', 'me@example.com')
     r = a.send()
     assert r['ok'] and not r['sent'] and not r['queued']
     assert r['issue_url'].startswith('https://github.com/') and r['copy_text']

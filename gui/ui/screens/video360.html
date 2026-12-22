@@ -17,6 +17,11 @@
   #scr-video360 .chip{background:var(--chip);border:1px solid var(--line);color:var(--txt);border-radius:999px;
     padding:6px 14px;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:6px}
   #scr-video360 .chip input{margin:0}
+  #scr-video360 #v-drag-options{margin-top:10px;padding:12px 16px;background:var(--panel2);border-radius:10px}
+  #scr-video360 .drag-axis{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:8px;font-size:13px}
+  #scr-video360 .drag-axis label:first-child{display:flex;align-items:center;gap:12px;flex:1;min-width:220px}
+  #scr-video360 .drag-axis input[type=range]{flex:1;min-width:70px;accent-color:var(--accent)}
+  #scr-video360 .drag-axis output{min-width:3em;color:var(--accent);font-variant-numeric:tabular-nums}
   #scr-video360 input[type=text]{flex:1;min-width:200px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);
     border-radius:10px;padding:9px 12px;font:inherit}
   #scr-video360 details{margin-top:12px}
@@ -93,6 +98,21 @@
   <div class="chips">
     <input type="text" id="v-url" placeholder="Paste a 360 video address" aria-label="360 video address" data-i18n-placeholder="video360.paste_a_360_video_address" data-i18n-aria-label="video360.360_video_address">
     <button class="btn" type="button" id="v-urlgo"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="video360.watch">Watch</span></button>
+  </div>
+  <div class="chips">
+    <label class="chip"><input type="checkbox" id="v-drag" aria-controls="v-drag-options"><span data-i18n="video360.drag">Simulate mouse dragging for this address (experimental)</span></label>
+  </div>
+  <div id="v-drag-options" hidden>
+    <div data-i18n="video360.drag_help">Play the video, point at the picture and press Alt+M to start or pause. Full screen works best.</div>
+    <div class="drag-axis">
+      <label><span data-i18n="video360.drag_x">Horizontal sensitivity</span><input type="range" id="v-gain-x" min="0.1" max="5" value="0.33" step="0.01"><output id="v-out-x" for="v-gain-x"></output></label>
+      <label><input type="checkbox" id="v-invert-x"> <span data-i18n="video360.drag_flip">Reverse</span></label>
+    </div>
+    <div class="drag-axis">
+      <label><span data-i18n="video360.drag_y">Vertical sensitivity</span><input type="range" id="v-gain-y" min="0.1" max="5" value="0.33" step="0.01"><output id="v-out-y" for="v-gain-y"></output></label>
+      <label><input type="checkbox" id="v-invert-y"> <span data-i18n="video360.drag_flip">Reverse</span></label>
+    </div>
+    <div class="note" data-i18n="video360.drag_keys">Click Watch to apply. Alt+0 resets the reference, Alt+X and Alt+Y reverse the axes, and Alt+[ and Alt+] adjust speed.</div>
   </div>
   <details>
     <summary><svg class="i" aria-hidden="true"><use href="icons.svg#settings"/></svg><span data-i18n="video360.field_of_view_2">Field of view</span></summary>
@@ -184,10 +204,26 @@
             e => say(msg, ggl.t('video360.nothing_was_started_error', {error: e && e.message || e}), true))
       .finally(() => { busy = false; buttons(); });
   }
-  function watch(target){
-    const s = STARTS[target] || ['v-urlgo', ggl.t('video360.opening_the_address')];
-    runFov = fov;
-    return begin($(s[0]), 'v-prog', s[1], () => api.goggles.watch_web360(target, fov), 'v-msg');
+  const dragBox = $('v-drag');
+  let runDrag = false;
+  function gain(axis){
+    return Number($('v-gain-' + axis).value) * ($('v-invert-' + axis).checked ? -1 : 1);
+  }
+  dragBox.addEventListener('change', () => { $('v-drag-options').hidden = !dragBox.checked; });
+  ['x', 'y'].forEach(axis => {
+    const slider = $('v-gain-' + axis);
+    const show = () => { $('v-out-' + axis).textContent = Number(slider.value).toFixed(2) + '×'; };
+    slider.addEventListener('input', show);
+    show();
+  });
+  function watch(target, fromAddress = false){
+    const s = fromAddress ? ['v-urlgo', ggl.t('video360.opening_the_address')] : STARTS[target];
+    const useDrag = fromAddress && dragBox.checked && !Object.hasOwn(STARTS, target.trim().toLowerCase());
+    const drag = useDrag ? [gain('x'), gain('y')] : null;
+    runDrag = !!drag;
+    runFov = drag ? undefined : fov;
+    return begin($(s[0]), 'v-prog', s[1], () => drag ? api.goggles.watch_web360(target, null, drag)
+                                                     : api.goggles.watch_web360(target, fov), 'v-msg');
   }
   function stop(btn){
     say('v-runmsg', '');
@@ -204,7 +240,8 @@
     $('v-posebox').hidden = !mine; $('v-details').hidden = !mine;
     $('v-fovtile').hidden = !(kind === 'web360' && runFov !== undefined);
     $('v-fovv').textContent = (runFov || FOV_DEFAULT) + '°';
-    if (s === 'picture') $('v-pictext').textContent = mine ? ggl.t('video360.turn_your_head_the_video_turns') : (p.text || ggl.t('video360.the_goggles_are_showing_your_screen'));
+    if (s === 'picture' && kind === 'web360' && runDrag) $('v-pictext').textContent = ggl.t('video360.drag_help');
+    else if (s === 'picture') $('v-pictext').textContent = mine ? ggl.t('video360.turn_your_head_the_video_turns') : (p.text || ggl.t('video360.the_goggles_are_showing_your_screen'));
     else clearPose();
     if (s === 'error' && !$('v-end').hidden) $('v-endnext').hidden = false;
     buttons();
@@ -238,7 +275,7 @@
     api = a;
     $('v-deovr').addEventListener('click', () => watch('deovr'));
     $('v-yt').addEventListener('click', () => watch('youtube'));
-    $('v-urlgo').addEventListener('click', () => watch($('v-url').value));
+    $('v-urlgo').addEventListener('click', () => watch($('v-url').value, true));
     $('v-play').addEventListener('click', e => begin(e.currentTarget, 'v-playprog', ggl.t('video360.opening_the_file'),
       () => api.goggles.play360($('v-path').value), 'v-playmsg'));
     $('v-cancel').addEventListener('click', e => stop(e.currentTarget));

@@ -16,6 +16,12 @@ MAX_KEYFRAME_S = 3          # u161-quality B2: 1 runs every day, 2-3 allowed (no
 ALLOWED_FPS = (50, 100)
 
 # preset: fps, Mbit/s, VBV in frames, IDR period in seconds, Mbit/s cap of the preset
+# Lane 182-b006 (1.8.2): latency and fps keep 1.8.1's 30 Mbit/s. The lane's 50 (48 after the NVENC per-fps cap at the
+# desktop's 60 Hz) was measured live on the train build (19.12.2026, ABBA against 1.8.1 build-9dba308): send->push
+# p95 34.7 ms against 24.1 at Auto, and 3-5x the pictures read from ffmpeg in bursts and the late drops after them
+# (docs/wip/182-b006.md, "A/B fixes 20.12"). The release rule: an encoder change is not worse than the previous release
+# at p95. 50 stays the Sharpest preset (quality), as in 1.8.1. Receiver path (Goggles 3) only: the bridge models and N3
+# keep their own numbers; the 0.9 MiB buffer cap, the NVENC per-fps cap and the start keyframes stay.
 PRESETS = {
     'latency': dict(fps=100, mbit=30, vbv_frames=1, keyframe_s=1, mbit_cap=30),
     'fps': dict(fps=100, mbit=30, vbv_frames=2, keyframe_s=1, mbit_cap=30),
@@ -477,7 +483,7 @@ class Plan:
 #   No readable temperature (empty dict, nvml missing, an error) = not hot and not blocking a step up
 #   (fail open: the fps rule still works).
 # - Down steps: 100 -> 50 fps (bitrate kept: preset cap), then bitrate x0.75. No step below that: the
-#   link is never dropped by the policy.
+#   link is never dropped by the policy. Heat steps only where the fps falls (L39-1, `_fewer_frames_left`).
 # - Up: after 60 s of good windows (not low as defined above, not paused) with the GPU <= 80 C or no
 #   reading, one step back. Any change (down or up) waits 30 s after the previous one.
 # - `idr_over_cap` (a new count since the last call; t2-a's send guard) steps the bitrate by 10 % at once,
@@ -702,6 +708,14 @@ class StepPolicy:
             self.stable_since = now
         return True
 
+    def _fewer_frames_left(self):
+        """L39-1: heat steps only to a level with fewer pictures (M1: heat is relieved by fewer frames, not by
+        bitrate). At the lowest fps a heat window makes no step: on the owner's hybrid laptop (RTX 3070 Laptop,
+        Liftoff, NVENC) the RTX read 95-96 C before and after both heat steps, each step froze the goggles for
+        about 1.5 s (encoder restart), and the bitrate step left 30 Mbit/s set at 10-14 Mbit/s real."""
+        steps = self.steps()
+        return any(f < steps[self.level][0] for f, _ in steps[self.level + 1:])
+
     def _gap_ok(self):
         return self.last_change is None or self.clock() - self.last_change >= STEP_MIN_GAP_S
 
@@ -738,7 +752,7 @@ class StepPolicy:
                 why += ', the capture helper busy (>= %.0f %% of the time)' % (STEP_BUSY_FRAC * 100)
             if self.temp is not None:
                 why += ', GPU %.0f C' % self.temp
-        elif self.hot:
+        elif self.hot and self._fewer_frames_left():
             why = 'temperature %.0f C (GPU, >= %d C)' % (self.temp, STEP_HOT_C)
             heat = True
         else:

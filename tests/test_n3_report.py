@@ -234,10 +234,11 @@ def test_launcher_refuses_a_goggles3_with_the_flag_before_adb(rig, monkeypatch):
 # -- without the flag nothing changes ---------------------------------------------------------------------------
 
 def test_refusal_texts_for_an_n3_are_those_of_1_4_0():
-    assert sl.not_goggles3_text('GogglesN3-FAKE01', 'zv300') == TEXT_140_PNP
+    """B-020 (1.8.4): the 1.4.0 refusal stays word for word; one line naming the N3 beta follows it."""
+    assert sl.not_goggles3_text('GogglesN3-FAKE01', 'zv300') == TEXT_140_PNP + '\n' + sl.N3_BETA_LINE
     with pytest.raises(sl.Fatal) as e:
         sl.refuse_service_mode({'refused': True, 'device_id': 'e3t_zv300'})
-    assert str(e.value) == TEXT_140_SERVICE
+    assert str(e.value) == TEXT_140_SERVICE + '\n' + sl.N3_BETA_LINE
     assert device_profiles.lookup('zv300').path == 'refused'
 
 

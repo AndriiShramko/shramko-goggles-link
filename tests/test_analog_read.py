@@ -143,9 +143,10 @@ class World:
     # 171-multi-panel GAP 1: a Goggles 3 beside other DJI devices is acted on (tests/test_analog_multi_goggles.py)
     (INTEGRA + OTHER, 'usb_no_goggles3', 'no_goggles3'),
     (G3 + G3_TG, 'usb_two', 'two'),
-    (INTEGRA, 'usb_other_goggles', 'other_goggles'),
-    (G2, 'usb_other_goggles', 'other_goggles'),
-    (N3, 'usb_other_goggles', 'other_goggles'),
+    # T17-7 (#169 rule): a USB name never says the model; the row says it is not read and nothing is offered
+    (INTEGRA, 'usb_model_unread', 'model_unread'),
+    (G2, 'usb_model_unread', 'model_unread'),
+    (N3, 'usb_model_unread', 'model_unread'),
     (OTHER, 'usb_other_dji', 'other_dji'),
 ])
 def test_usb_rows_touch_no_adb_and_no_duml(tmp_path, nodes, code, row):
@@ -185,7 +186,8 @@ def test_guard_path_without_adb_is_not_read(tmp_path):
 
 # -- read ------------------------------------------------------------------------------------------------------------------
 def test_wrong_model_no_package_calls(tmp_path):
-    w = World(tmp_path, adb=FakeAdb(device='e3t_zv901\r\n'))
+    # T17-7: a device no model table knows (a known other model gets its status: tests/test_gui_180_models.py)
+    w = World(tmp_path, adb=FakeAdb(device='e3t_zv999\r\n'))
     r = w.api.check()
     # 171-multi-panel: the one adb device is not a Goggles 3: the row says another device answers over adb
     assert r['row']['row'] == 'adb_other' and w.api._read['why'] == 'wrong_model'
@@ -209,11 +211,12 @@ def test_incremental_strict(tmp_path, answer, counts):
     assert all(c[3] == an.GETPROP_TIMEOUT_S and c[1] == '7' for c in w.adb.shells)
 
 
-def test_check_reads_main_fw_both_cards_try_first(tmp_path):
+def test_check_reads_main_fw_both_cards_keep_first(tmp_path):
+    # T17-4 (owner 17.12): Keep is the default offer; Install is the primary, Try (start) the second choice
     w = World(tmp_path)
     r = w.api.check()
     assert r['ok'] and w.reached == [w.adb]
-    assert r['row']['row'] == 'ready' and r['row']['primary'] == 'start' and r['row']['actions'] == ['start', 'install']
+    assert r['row']['row'] == 'ready' and r['row']['primary'] == 'install' and r['row']['actions'] == ['install', 'start']
     assert w.fp.verbs == ['status']
 
 

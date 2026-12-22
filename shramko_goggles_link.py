@@ -35,7 +35,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
-__version__ = '1.7.3'
+__version__ = '1.8.4'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -83,8 +83,13 @@ class Tee:
 LOG = {'path': None, 'fh': None, 'console': None}
 
 
+def logs_folder():
+    """The folder of the run logs (start_log; the window's Goggles -> PC tab writes its own there, gui/recv/runlog.py)."""
+    return Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs'
+
+
 def start_log():
-    base = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs'
+    base = logs_folder()
     try:
         base.mkdir(parents=True, exist_ok=True)
         old = sorted(base.glob('run-*.log'))
@@ -156,6 +161,22 @@ def console_status(line, mark=True):
         pass
 
 
+FLOW_PREFIX = 'picture flow 3 s:'      # = eyepiece_pc.FLOW_PREFIX (lane 182-b006, the 3 s counters line)
+LOW_RATE_PREFIX = 'Low picture rate:'   # = eyepiece_pc.LOW_RATE_PREFIX (its cause line)
+
+
+def flow_stats_line(line, state, log_only):
+    """Lane 182-b006: True for the sender's counters and cause lines, handled here. They are not progress (#76: only a
+    stats line with growing `shown` is), not the console's status line and not in the stats line's one-in-ten count;
+    the counters line goes to the log one in ten, the cause line always (the window reads it from the log)."""
+    if not line.startswith((FLOW_PREFIX, LOW_RATE_PREFIX)):
+        return False
+    state['flow'] = state.get('flow', 0) + 1
+    if line.startswith(LOW_RATE_PREFIX) or state['flow'] % 10 == 1:
+        log_only(line, mark=False)
+    return True
+
+
 def plain_stats_line(line):
     """An ordinary periodic stats line (logged one in ten); every other `on_stats` line is an event and is always
     logged (d1.2: `picture stopped:`, `picture back:`, restarts, capture restart were thinned away)."""
@@ -182,8 +203,10 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--no-match-display',            # 1.6.4 (u164-res): keep the monitor mode (the switch is on by default)
          '--gui', '--cli',                # train GUI: no options or --gui = the window (Windows), --cli = the console
          '--sim-cap',                     # sims capped at the stream's fps while the picture is up (simcaps.py)
-         '--pause-analog'}                # 171 coexist C2b: the console's yes to P1 (Analog FPV Permanent paused)
+         '--pause-analog',                # 171 coexist C2b: the console's yes to P1 (Analog FPV Permanent paused)
+         '--tinkerglass'}                 # docs/TINKERGLASS.md: the picture through tinkerglass' PC Display (console)
 GUI_FLAG, CLI_FLAG = '--gui', '--cli'
+TINKERGLASS_FLAG = '--tinkerglass'       # = tinkerglass_mode.FLAG
 BUTTONS_FLAG = '--goggles-buttons'
 PAUSE_ANALOG_FLAG = '--pause-analog'
 MATCH_DISPLAY_FLAG = '--match-display'   # = eyepiece_pc's flag; with --web360 the 360 rules win
@@ -208,21 +231,55 @@ STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minute
                    *PLAY360_FLAGS, *ENCODER_TEST_FLAGS)
 # web360: lane t3-a stage 4, a 360 video site in our own browser; bare `--web360` = deovr (stream_options)
 WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
-                '--web360-display', '--web360-predict-ms')   # stages L5 and L3 (chat 21)
+                '--web360-display', '--web360-predict-ms', '--web360-drag')
 FLAGS.add(WEB360_FLAGS[0])
 N3_REPORT_FLAG = '--experimental-n3-report'     # lane n3-a: read-only N3 readiness report over an open adb
 FLAGS.add(N3_REPORT_FLAG)
 N3_CHECK_FLAG = '--experimental-n3-check'       # lane n3-b: same read-only checks, but says first if the N3 is ready
 FLAGS.add(N3_CHECK_FLAG)
-N3_ADB_FLAG = '--experimental-n3-adb'           # lane n3-b: open the N3 command channel over DUML, switch the USB gadget to adb
+N3_ADB_FLAG = '--experimental-n3-adb'           # lane n3-b: open the N3 root command channel over DUML (stock RNDIS; no composition change)
 FLAGS.add(N3_ADB_FLAG)
-N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: n3-b, then the PC screen to the N3 through the bridge (adb reverse + relay)
+N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: open the root command channel (as n3-b), then the PC screen to the N3 over the stock RNDIS link (OpenN3Display path)
 FLAGS.add(N3_STREAM_FLAG)
 N3_SWEEP_FLAG = '--experimental-n3-sweep'       # lane n3-b probe: the fw 11/13 d6 wall payload sweep over the DUML port; read-only, writes nothing
 FLAGS.add(N3_SWEEP_FLAG)
+N3_ANALOG_FLAG = '--experimental-n3-analog'     # 181-n3-onebutton: temp-root (n3-b) -> the analog package's Try, one start, as on a Goggles 3
+FLAGS.add(N3_ANALOG_FLAG)
+N3_ANALOG_PKG_FLAG = '--analog-package'         # the checked analog package folder (analog_cli.py) the N3 Try runs
+VALUE_FLAGS.add(N3_ANALOG_PKG_FLAG)
+N3_ANALOG_WRITES_FLAG = '--analog-writes'       # a JSON file: the channel's `writes` of that version (none = nothing declared)
+VALUE_FLAGS.add(N3_ANALOG_WRITES_FLAG)
+# 181-n3 (bug B-063): the N3 firmware the user tells us, so the gate can refuse before any USB
+# activity on a firmware where it crashed Windows. Accepts --n3-firmware=NUMBER and --n3-firmware NUMBER.
+N3_FW_FLAG = '--n3-firmware'
+VALUE_FLAGS.add(N3_FW_FLAG)
+# Optional N3 encoder, for PCs without NVIDIA. Default stays OpenN3Display's d3d11-nvenc.
+N3_ENCODER_FLAG = '--n3-encoder'
+VALUE_FLAGS.add(N3_ENCODER_FLAG)
 # n3-b/n3-c use --stop to undo the activation; it has to be a known flag or check_argv refuses the
 # whole command line before those lanes ever see it (koderkolyok's v1.6.6-n3-test-2 report).
 FLAGS.add('--stop')
+
+
+def n3_firmware_arg(argv):
+    """The firmware number the user gave on the command line (--n3-firmware=NUMBER or
+    --n3-firmware NUMBER), or None. The gate (n3_firmware.gate_refusal) decides on it."""
+    for i, a in enumerate(argv):
+        if a.startswith(N3_FW_FLAG + '='):
+            return a.split('=', 1)[1].strip()
+        if a == N3_FW_FLAG and i + 1 < len(argv):
+            return argv[i + 1].strip()
+    return None
+
+
+def n3_encoder_arg(argv):
+    """The optional N3 encoder name (--n3-encoder=NAME or --n3-encoder NAME), or None."""
+    for i, a in enumerate(argv):
+        if a.startswith(N3_ENCODER_FLAG + '='):
+            return a.split('=', 1)[1].strip()
+        if a == N3_ENCODER_FLAG and i + 1 < len(argv):
+            return argv[i + 1].strip()
+    return None
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
 VALUE_FLAGS |= set(WEB360_FLAGS[1:])
 STREAM_PREFIXES += WEB360_FLAGS
@@ -562,6 +619,10 @@ def check_argv(argv):
         if a in VALUE_FLAGS:
             k += 2
             continue
+        if a.startswith((N3_FW_FLAG + '=', N3_ENCODER_FLAG + '=', N3_ANALOG_PKG_FLAG + '=',  # --n3-firmware / --n3-encoder,
+                         N3_ANALOG_WRITES_FLAG + '=')):                   # --analog-package= / --analog-writes=
+            k += 1
+            continue
         if a not in flags and not stream_name(a) and not (bridge and bridge_name(a)):
             return a
         k += 1
@@ -574,7 +635,12 @@ def usage():
     return (f'Shramko Goggles Link {__version__}\n'
             '  (no options)              the program window (on Windows; elsewhere the console run)\n'
             '  --cli                     the console version: service mode, receiver install, picture\n'
-            '  --goggles <name>          which DJI device to use when several are on USB: the name\n'
+            '  --tinkerglass             console only: the picture through the PC Display mod of tinkerglass,\n'
+            '                            on goggles with firmware 01.00.1600 that run tinkerglass (installed\n'
+            '                            from its web app; it stays on the goggles until removed there). No\n'
+            '                            service mode, no adb, nothing written to the goggles by this program\n'
+            '                            (docs/TINKERGLASS.md)\n'
+            '  --goggles <name>         which DJI device to use when several are on USB: the name\n'
             '                            --selfcheck prints, e.g. Goggles3-753XN9N702FSPF\n'
             '  --selfcheck               list the DJI devices on USB, change nothing\n'
             '  --scan-report             read-only SELinux report for a bug report\n'
@@ -634,15 +700,22 @@ def usage():
             '  --web360[=deovr|youtube|<address>]   open a 360 video site in Chrome or Edge on the\n'
             '                            streamed monitor; turning your head turns the view (default: deovr)\n'
             '  --web360-fov <deg>        360 site: field of view, 20 to 120 (default 70)\n'
+            '  --web360-drag=X,Y         generic mouse drag for a URL, signed gains e.g. 1,-1. Alt+M over the player\n'
             '  --web360-hook=off         DeoVR: use the site\'s own gyroscope setting instead\n'
             '  --web360-display=keep     360 site: never change the monitor mode\n'
             '  --web360-predict-ms=0     360 site: send the raw head pose (no prediction)\n'
             '  --gui                     open the program window (the same as no options on Windows)\n'
-            '  --experimental-n3-adb     N3: open the command channel over USB and switch the goggles to the\n'
-            '                            USB composition that answers adb; --stop closes the channel again\n'
+            '  --n3-firmware=NUMBER      N3: your N3 firmware (Settings > About, or DJI Assistant 2); the\n'
+            '                            experimental N3 modes need it and run only on 01.00.0900 / 01.00.0400\n'
+            '  --experimental-n3-adb     N3: open a root command channel over USB on the stock composition\n'
+            '                            (it does not change the USB composition); --stop closes it again\n'
+            '  --experimental-n3-analog  N3 on 01.00.0900: activate (as --experimental-n3-adb), then the analog\n'
+            '                            package\'s Try (--analog-package=FOLDER) over root adb on the USB network\n'
+            '                            link; Ctrl+C ends it and puts everything back\n'
             '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
-            '                            goggles through the verified bridge path; Ctrl+C stops it and the\n'
-            '                            goggles go back to their stock screen\n'
+            '                            goggles over the stock USB link; Ctrl+C stops it, the goggles go back\n'
+            '                            to their stock screen and the root command channel is closed\n'
+            '                            optional --n3-encoder=NAME: qsv-zc (Intel), amf-d3d11 (AMD); default NVIDIA\n'
             '  --experimental-n3-sweep   N3: probe the fw 11/13 activation wall (body=d6) by sending a short,\n'
             '                            read-only list of command strings and logging how each is answered\n'
             '  --about, --version, --help\n'
@@ -969,7 +1042,12 @@ def setup_winusb(instance_id, model, why):
     if winpnp.is_admin():
         code = bind_winusb_elevated(args[1:])
     else:
-        code = winpnp.run_elevated(args)
+        # review 3ef20ed0 #2: the Goggles -> PC tab's Stop ends this wait (REACH_DEADLINE 'cancel'; None elsewhere)
+        code = winpnp.run_elevated(args, cancel=REACH_DEADLINE.get('cancel'))
+        if code == winpnp.ELEVATION_CANCELLED:
+            log_only('driver setup: Stop came while Windows asked for permission; nothing more is sent to the '
+                     'goggles (a Yes in that prompt still sets up the driver on this PC)')
+            raise ServiceModeCancelled(REACH_STOPPED_TEXT)
     text = ''
     try:
         text = open(result, encoding='utf-8').read()
@@ -1227,6 +1305,40 @@ def _ago(seconds):
     return '%d min' % (seconds // 60) if seconds >= 60 else '%d s' % seconds
 
 
+# B-075 (1.8.4): the goggles on USB, but Windows never builds the interface this program talks to (MI_04). Seen live:
+# "parent driver=(none) problem=1" and no MI_xx at all, so the old wait (pull the cable, plug it in) went on every
+# 3 s for ever. Lead's decision (review of 595c72f0): a first driver setup can take longer than 90 s, so at
+# NO_DRIVER_ADVICE_S the advice (NO_DRIVER_TEXT) comes and the wait goes on; the interface may still appear and the
+# step then goes on by itself. Only NO_DRIVER_LIMIT_S without MI_04 ends it, with NO_DRIVER_FATAL_TEXT. Between them
+# one line per NO_DRIVER_REMIND_S; the window's step keeps its own words (gui/stream.py 'no_driver').
+NO_DRIVER_ADVICE_S = 90
+NO_DRIVER_LIMIT_S = 300
+NO_DRIVER_REMIND_S = 60
+NO_DRIVER_WAIT_TEXT = ('Windows shows the goggles on USB, but has not set up a driver for them yet.\n'
+                       '  The first driver setup on a PC can take a few minutes. This window waits and continues by '
+                       'itself.')
+NO_DRIVER_TEXT = ("Windows shows the goggles on USB, but has still not set up their USB connection.\n"
+                  '  Plug the cable into another USB port on the PC itself (not a hub or the front panel),\n'
+                  '  then switch the goggles off and on again. If that does not help, restart the PC.\n'
+                  '  This window keeps watching and continues by itself once Windows has set them up.')
+NO_INTERFACE_TEXT = ('Windows shows the goggles on USB, but without the interface this program talks to.\n'
+                     '  Pull the USB-C cable out, wait 5 seconds and plug it in again.\n'
+                     '  This window continues by itself.')
+NO_DRIVER_STILL_TEXT = "Still waiting for Windows to set up the goggles' USB connection (%s)."
+NO_DRIVER_FATAL_TEXT = ("Windows did not set up the goggles' USB connection within %s.\n"
+                        '  Plug the cable into another USB port on the PC itself (not a hub or the front panel),\n'
+                        '  switch the goggles off and on again, and run this program again.\n'
+                        '  If that does not help, restart the PC and run this program again.')
+
+
+def parent_without_driver(nodes):
+    """B-075: Windows lists only the goggles' own USB node (no MI_xx interface below it), and that one has no driver
+    or a problem code ("parent driver=(none) problem=1" in winpnp.describe)."""
+    nodes = list(nodes or ())
+    return bool(nodes) and all(n.get('mi') is None for n in nodes) \
+        and any(not n.get('service') or n.get('problem') for n in nodes)
+
+
 class AbsentWait:
     """The goggles are not on USB. Keep the person informed instead of showing one line forever.
 
@@ -1372,7 +1484,7 @@ def refuse_service_mode(info, bridge_run=False):
     if info.get('refused') or not prof.service_mode_allowed:
         raise Fatal(f'{prof.name} found on USB. It is not supported yet, so this program left it as it is:\n'
                     f'  no service mode, nothing changed on the device. {device_profiles.SUPPORTED_TEXT}\n'
-                    f'  {prof.why}')
+                    f'  {prof.why}' + n3_beta_tail(prof.code))
 
 
 # 1.7.1 field finding: said with the refusal of the e3t device whose model could not be read (no driver, no answer).
@@ -1422,7 +1534,22 @@ def not_goggles3_text(bus_name, code, bridge_run=False, unread=None):
                 '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
     return (f'{name} found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.\n'
             f'  {device_profiles.SUPPORTED_TEXT} Nothing was sent to it and its USB driver was not changed.\n'
-            '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
+            '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).'
+            + n3_beta_tail(code))
+
+
+# B-020 (1.8.4): the N3 refusal of a normal start keeps its 1.4.0 text (tests/test_n3_report.py) and gets this one line:
+# the N3 beta of this same release and how to turn it on, in the words of its flag help (help_text(): N3_STREAM_FLAG,
+# --n3-firmware) and of the window's experimental N3 picture card (README "DJI Goggles N3 is experimental").
+N3_CODE = 'zv300'
+N3_BETA_LINE = ('  N3 beta (experimental, off by default): put the PC screen on the goggles over the stock USB link with\n'
+                '  %s --n3-firmware=NUMBER (01.00.0900 / 01.00.0400 only), or with the experimental N3 picture card\n'
+                '  on the Goggles screen of the window.' % N3_STREAM_FLAG)
+
+
+def n3_beta_tail(code):
+    """'\\n' + N3_BETA_LINE for an N3 (device code zv300), else ''."""
+    return '\n' + N3_BETA_LINE if code == N3_CODE else ''
 
 
 def logged_refusal(text):
@@ -1482,6 +1609,9 @@ def adb_evidence(adb, winpnp, nodes, listed_rows=None):
         except Exception as e:  # noqa: BLE001 - evidence only, the message must still come out
             lines = ['could not be read: %r' % e]
         log_only('%s:\n%s' % (what, '\n'.join('  ' + ln for ln in lines[:12])))
+    met = getattr(adb, 'foreign_server', None)          # B-081
+    if met:
+        log_only('adb met another adb server during this run: %s' % met)
 
 
 def other_adb_running(adb, winpnp):
@@ -1494,12 +1624,42 @@ def other_adb_running(adb, winpnp):
         for pid, name in winpnp._processes():
             if name.lower().endswith('adb.exe'):
                 path = winpnp._process_path(pid)
-                if not path or os.path.normcase(path).lower() != ours:
+                if not path or not own_adb_path(os.path.normcase(path).lower(), ours):
                     return True
         return False
     except Exception as e:  # noqa: BLE001 - not knowing keeps the old sentence
         log_only('the adb programs on this PC could not be listed: %r' % e)
         return None
+
+
+def own_adb_path(path, ours):
+    """B-081 (review of 595c72f0 #5): True for our adb (`ours`), an adb inside this program's own unpack folder
+    (sys._MEIPASS of the one-file build) or inside our work folder %LOCALAPPDATA%\\ShramkoGogglesLink. Both paths
+    lower-case. Such an adb is not a mirroring program's, so it never brings ADB_NOT_SEEN_TEXT. Review round 2 (R2-4):
+    never a sibling %TEMP%\\_MEI<digits> folder: every PyInstaller one-file program unpacks there, a mirroring tool too."""
+    import ntpath
+    if path == ours:
+        return True
+    roots = [getattr(sys, '_MEIPASS', None), ntpath.join(os.environ['LOCALAPPDATA'], 'ShramkoGogglesLink')
+             if os.environ.get('LOCALAPPDATA') else None]
+    return any(path.startswith(os.path.normcase(r).lower().rstrip('\\/') + '\\') for r in roots if r)
+
+
+def note_other_adb(adb, winpnp):
+    """B-081: remember on `adb` that another program's adb ran at some point of this wait. Called before each restart
+    of the adb server in reach_service_mode(): our client kills a foreign server, so the verdict alone misses it."""
+    if other_adb_running(adb, winpnp) and not getattr(adb, 'other_adb_seen', False):
+        try:
+            adb.other_adb_seen = True
+            log_only('another adb program runs on this PC (seen during the wait)')
+        except Exception:  # noqa: BLE001 - a fake or frozen object: the verdict reads the process list as before
+            pass
+
+
+def foreign_adb_met(adb):
+    """B-081: True when this run met another program's adb: seen running during the wait (note_other_adb) or adb's
+    "adb server version (N) doesn't match this client (M)" line (deploy_goggles3.Adb.foreign_server)."""
+    return bool(getattr(adb, 'other_adb_seen', False) or getattr(adb, 'foreign_server', None))
 
 
 def adb_wait_text(adb, winpnp, nodes=None):
@@ -1515,11 +1675,12 @@ def adb_wait_text(adb, winpnp, nodes=None):
             n['mi'] == 2 and (n['service'] or '').upper() == 'WINUSB' and not n['problem'] for n in nodes or ()):
         # C3: every row offline, I2: no row at all; with no adb program but ours: the goggles' own link is stuck,
         # not a rival adb
-        stuck = (every_offline or not rows) and other_adb_running(adb, winpnp) is False
+        # B-081: an adb of another program met during the run (killed by our client since) is one too
+        stuck = (every_offline or not rows) and not foreign_adb_met(adb) and other_adb_running(adb, winpnp) is False
         head = ADB_NOT_SEEN_TEXT if not stuck else ADB_OFFLINE_TEXT if rows else ADB_NOT_LISTED_TEXT
         return '%s%s\n  Over adb: %s' % (head, '\n  Looked for: %s' % want if want else '', ', '.join(
             '%s (product %s)' % (st, p or 'unknown') for _s, st, p in rows) or 'nothing')
-    offline = every_offline and other_adb_running(adb, winpnp) is False
+    offline = every_offline and not foreign_adb_met(adb) and other_adb_running(adb, winpnp) is False
     if not want and not g3:
         return ('The goggles are in service mode but Windows did not attach them.\n'
                 '  Unplug the USB cable, plug it in again and run this program again.')
@@ -1630,6 +1791,11 @@ def bridge_path(argv):
     path = device_profiles.dispatch(dev['code'], dev['verdict'], experimental=True)
     log_only('bridge path: device %s (%s) code %s verdict %s -> %s'
              % (dev['bus_name'], dev['instance_id'], dev['code'], dev['verdict'], path))
+    if analog_gate(dev['bus_name']) == 'keep_model':
+        # 1.8.1: Analog FPV (Keep) from this PC on these Goggles 2 (product from their getprop + this bus name): no
+        # record gives a way to pause it there, so the bridge does not start over it; nothing is sent
+        log_only('analog gate: keep_model; the PC screen was not started')
+        raise Fatal(ANALOG_GATE_TEXTS['keep_model'] + '\n  Nothing was sent to the goggles.')
     if bridge.PROBE_FLAG in argv and path != 'bridge':    # t4-c r1 B1: the probe never reaches another path
         log_only('bridge path: %s refused, device not on the bridge path' % bridge.PROBE_FLAG)
         raise Fatal(probe_not_bridge_text(dev))
@@ -1710,6 +1876,9 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
     driver_tries = 0
     unsettled = 0
     odd_said = False
+    odd_line = 0.0
+    nodrv_since = None         # B-075: the first round on USB without the interface this program talks to (MI_04)
+    advice_said = False        # B-075: NO_DRIVER_TEXT said in this stretch without MI_04
     adb_since = None
     adb_restarted = 0.0
     adb_bound = False
@@ -1717,7 +1886,8 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
         # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
         # switch; the thread waits for dead-man's exit. Without --web360 STOPPING is never set: a no-op.
         park_if_deadman_stopping()
-        assistant_gate()       # no question in a round: it may have been opened after the start, to update the goggles
+        reach_total(silent_since)   # the Goggles -> PC tab's Start only (REACH_DEADLINE 'until'); else a no-op
+        assistant_gate()      # no question in a round: it may have been opened after the start, to update the goggles
         if tinkerglass_guard.present(log=log_only):  # read-only; before every adb query and DUML packet of this round
             log_only('tinkerglass guard: the goggles are in its USB mode; nothing was sent and nothing installed')
             raise Fatal(tinkerglass_guard.GUARD_TEXT)
@@ -1747,7 +1917,9 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
                 wait = AbsentWait(winpnp, first and not seen)
             if wait is not None:
                 wait.tick()
-            adb_since = silent_since = None
+            reach_clock(False)         # review-39 F1: gone from USB: no limit, no count (1.7.3's wait)
+            reach_silent(False)        # review aba57bae #1: gone from USB is not "switched off, only charging"
+            adb_since = silent_since = nodrv_since = None
             unsettled = 0
             time.sleep(1.0)
             continue
@@ -1770,10 +1942,12 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
                 log_only('ADB interface has no driver:\n' + winpnp.describe(nodes))
                 setup_winusb(node['id'], 'ADB Device', 'service-mode interface')
                 if not _analog_run_live():
+                    note_other_adb(adb, winpnp)     # B-081: before our restart, while a foreign server may still run
                     adb.kill_server()
                 adb_restarted = time.monotonic()
             elif waited > 45 and time.monotonic() - adb_restarted >= 30:    # F5: never a second a slow round steps over
                 if not _analog_run_live():
+                    note_other_adb(adb, winpnp)     # B-081
                     adb.kill_server()      # a stale adb server sometimes misses a new device
                 adb_restarted = time.monotonic()
             if waited > 150:
@@ -1799,6 +1973,9 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
             # Right after plugging in, Windows is still attaching the interfaces and installing its
             # own drivers (on a PC that sees the goggles for the first time this takes a while).
             # Acting on a half-built device list would ask for a driver setup nobody needs.
+            if e.instance_id is None and nodrv_since is None:
+                nodrv_since = time.monotonic()     # B-075: NO_DRIVER_LIMIT_S counts from here, the settling time too
+                advice_said = False
             unsettled += 1
             if unsettled <= (20 if e.instance_id is None else 4):
                 if unsettled == 6:
@@ -1808,13 +1985,24 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
             log_only('no usable driver: %s\n%s' % (e, winpnp.describe(nodes)))
             if e.instance_id is None:
                 # on USB for half a minute, but the control interface never showed up
+                now = time.monotonic()
+                waited = now - (nodrv_since if nodrv_since is not None else now)
+                if waited > NO_DRIVER_LIMIT_S:          # B-075: never a wait for ever
+                    log_only('no MI_04 for %d s: stopped' % waited)
+                    raise Fatal(NO_DRIVER_FATAL_TEXT % _ago(NO_DRIVER_LIMIT_S))
                 if not odd_said:
-                    odd_said = True
-                    say('Windows shows the goggles on USB, but without the interface this program talks to.\n'
-                        '  Pull the USB-C cable out, wait 5 seconds and plug it in again.\n'
-                        '  This window continues by itself.')
+                    odd_said, odd_line = True, now
+                    say(NO_DRIVER_WAIT_TEXT if parent_without_driver(nodes) else NO_INTERFACE_TEXT)
+                elif waited >= NO_DRIVER_ADVICE_S and not advice_said:     # the advice; the wait goes on
+                    advice_said, odd_line = True, now
+                    log_only('no MI_04 for %d s: advice given, still watching\n%s' % (waited, winpnp.describe(nodes)))
+                    say(NO_DRIVER_TEXT)
+                elif now - odd_line >= NO_DRIVER_REMIND_S:
+                    odd_line = now
+                    say(NO_DRIVER_STILL_TEXT % _ago(waited))
                 time.sleep(3.0)
                 continue
+            nodrv_since = None
             if hand_over.active():         # F3: Windows had the time to settle; still never a driver for it
                 raise Fatal(logged_refusal(hand_over_driver_text(nodes)))
             driver_tries += 1
@@ -1826,12 +2014,14 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
                         '  or install DJI Assistant 2 (Consumer Drones Series) and run this program again:\n'
                         '  %s' % DJI_ASSISTANT)
         unsettled = 0
+        nodrv_since = None
         if g.adb_mode:
             time.sleep(1.0)
             continue
         log_only('USB link: %s; interfaces: %s' % (g.driver, '; '.join(g.iface_summary)))
         try:
             info = g.detect()
+            reach_stopped()   # review 3ef20ed0 #2: Stop during detect() (up to ~17 s, silent goggles): nothing more
         except goggles_usb.UsbBusy as e:
             busy_rounds += 1
             log_only('USB link busy: %s' % e)
@@ -1866,6 +2056,7 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
         if not info.get('handshake_ok'):
             # On USB but silent. Seen live: goggles that are switched off while the cable is in sit in
             # a charging mode that still shows all the USB interfaces - and answers nothing.
+            reach_clock(False)         # review-39 F1: switched off and only charging is not B-001's hang
             now = time.monotonic()
             if silent_since is None:
                 silent_since = now
@@ -1874,6 +2065,7 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
             quiet = now - silent_since
             if quiet >= SILENT_HINT_S and not silent_line:
                 silent_line = now
+                reach_silent(True)     # review aba57bae #1: the Goggles -> PC tab shows rx_msg_goggles_off from here
                 say()
                 say('The goggles are on USB but have been silent for %d seconds.' % quiet)
                 say('  Most likely they are switched off and only charging: goggles that were left alone fall\n'
@@ -1889,6 +2081,11 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
             time.sleep(2.0)
             continue
         silent_since = None
+        reach_silent(False)            # review aba57bae #1: they answer
+        # 1.8.0 B-001 / review-39 F1: on USB, answering, still not in service mode; only stream_rounds' reconnect sets a
+        # limit, so for every other caller this is a no-op. Never a service-mode command past the limit.
+        reach_clock(True)
+        reach_total()         # G8 59c28050 F1: Stop of the Goggles -> PC tab during detect(): no service-mode command
         model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
         if info.get('firmware'):
             RUN_SEEN['firmware'] = info['firmware']      # I5: the report file has it (the line below)
@@ -1940,6 +2137,9 @@ UNINSTALL_WAIT_S = 600    # Q6: --uninstall waits at most 10 min for the other c
 BUSY_MODES = ('--restore-usb', '--selfcheck', '--scan-report')
 
 
+HELD_GUARD = {'guard': None, 'again': False}   # the one-copy guard this process holds; again = run()'s Try again
+
+
 def take_instance_guard(argv):
     """Lane p131-a: one running copy per PC. Called once in main(), before the first USB, adb or goggles contact.
 
@@ -1952,8 +2152,11 @@ def take_instance_guard(argv):
     mode = next((m for m in BUSY_MODES if m in argv), None)
     if mode is None and '--uninstall' in argv:
         mode = '--uninstall'
+    if HELD_GUARD['again'] and HELD_GUARD['guard'] is not None:   # B-001: run()'s "try again", same process
+        return HELD_GUARD['guard']
     guard = instance_guard.acquire(log=log_only)
     if guard is not None:
+        HELD_GUARD['guard'] = guard
         return guard
     log_only('another copy of Shramko Goggles Link holds the one-copy guard; mode: %s' % (mode or 'stream'))
     if mode == '--uninstall':
@@ -2135,6 +2338,12 @@ def _frees_analog_lock(main_fn):
 @_frees_analog_lock
 def main(argv=None, hooks=None):
     """The launcher's one path. `argv` None = the command line; `hooks` (see Hooks) only from the program window."""
+    # 183-stopfix item 4: this run's own stop verdict starts clean; the window runs main() many times in one process,
+    # and a stop_open left True by an earlier session (a Ctrl+C inside its checked stop) read as this run's stop
+    FB.update(stop_open=False, stop_doubt='', stop_unfinished=False, receiver_left=False)
+    _dg = sys.modules.get('deploy_goggles3')      # review 1: and deploy's own verdict (new_run clears it again later)
+    if isinstance(getattr(_dg, 'SESSION', None), dict):
+        _dg.SESSION['stop_doubt'] = ''
     argv = dropped_video(sys.argv[1:] if argv is None else list(argv))   # contract 15: a dropped video plays in 360
     if argv[:1] == ['--bind-winusb']:    # the hidden elevated copy: result goes to its file, no console (as 1.5.0)
         raise SystemExit(bind_winusb_elevated(argv[1:]))
@@ -2178,6 +2387,9 @@ def main(argv=None, hooks=None):
     mixed = [a for a in argv if BRIDGE_FLAG in argv and a.partition('=')[0] in NOT_WITH_BRIDGE]
     if mixed:                            # int pr73: the 360 player / 360 site are not on the Goggles 2 path
         raise SystemExit(f'{mixed[0].partition("=")[0]} cannot be combined with {BRIDGE_FLAG}: nothing was started')
+    tg_clash = [f for f in ('--scan-report', '--uninstall', BRIDGE_FLAG) if TINKERGLASS_FLAG in argv and f in argv]
+    if tg_clash:                         # A1/A2 (07.12 intake): never the service-mode or bridge path under --tinkerglass
+        raise SystemExit(f'{tg_clash[0]} cannot be combined with {TINKERGLASS_FLAG}: nothing was started')
     options = stream_options(argv)       # a missing value stops here, before anything is started
     probe = latprobe_options(argv, options)   # contract 14: a wrong probe value stops here too
 
@@ -2202,35 +2414,38 @@ def main(argv=None, hooks=None):
         import eyepiece_pc
         args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
         raise SystemExit(eyepiece_pc.tuning_report(args, out=say) or 0)
+    # the N3 modes and --restore-usb are dispatched before --selfcheck and talk to the goggles (adversary r3 M3)
+    goggles_modes_first = (N3_REPORT_FLAG, N3_CHECK_FLAG, N3_ADB_FLAG, N3_SWEEP_FLAG, N3_STREAM_FLAG, N3_ANALOG_FLAG,
+                           '--restore-usb')
+    if '--selfcheck' in argv and not any(f in argv for f in goggles_modes_first):
+        # lead 18.12.2026: --selfcheck reads PnP data, files and `adb version`; it opens no USB link, no adb server and
+        # no goggles, so it runs beside an open copy without the one-copy guard (and without the Assistant gate)
+        raise SystemExit(selfcheck(bridge=True) if BRIDGE_FLAG in argv else selfcheck())   # no flag: c7a3d50 call
     take_instance_guard(argv) if hooks is None else hooks.instance_guard(argv)   # one copy per PC: before any USB
     import hand_over
     hand_over.forget()                   # F3: an answer counts for one session (the window runs several in one process)
     sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
-    # selfcheck opens no link while Assistant runs, so the gate is skipped only when selfcheck is the mode that runs:
-    # the N3 modes and --restore-usb below are dispatched before it and talk to the goggles (adversary r3 M3)
-    goggles_modes_first = (N3_REPORT_FLAG, N3_CHECK_FLAG, N3_ADB_FLAG, N3_SWEEP_FLAG, N3_STREAM_FLAG, '--restore-usb')
-    if '--selfcheck' not in argv or any(f in argv for f in goggles_modes_first):   # every other mode talks to the goggles
-        # a question only for a person at a console: the window asks before it starts a session, and the hidden
-        # elevated copy of --restore-usb has nobody in front of it
-        import winpnp
-        elevated_restore = '--restore-usb' in argv and os.name == 'nt' and winpnp.is_admin()
-        assistant_gate(None if hooks is not None or elevated_restore else console_person())
+    # every mode from here on talks to the goggles: a question only for a person at a console: the window asks
+    # before it starts a session, and the hidden elevated copy of --restore-usb has nobody in front of it
+    import winpnp
+    elevated_restore = '--restore-usb' in argv and os.name == 'nt' and winpnp.is_admin()
+    assistant_gate(None if hooks is not None or elevated_restore else console_person())
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
         if hooks is None:
             raise SystemExit(n3_report_mode())
         raise SystemExit(n3_report_mode(ask=hooks.ask, offer=False))   # the window: its consent, no console offer
     if N3_CHECK_FLAG in argv:            # lane n3-b: same read-only checks, after a readiness answer; no USB write
         raise SystemExit(n3_check_mode())
-    if N3_ADB_FLAG in argv:              # lane n3-b: no video, no bridge; opens the DUML port, wakes the command channel, switches the gadget to adb
+    if N3_ADB_FLAG in argv:              # lane n3-b: no video; opens the DUML port and wakes the root command channel over the stock RNDIS composition (never changes the USB composition, bug B-063)
         raise SystemExit(n3_adb_mode(argv))
     if N3_SWEEP_FLAG in argv:            # lane n3-b probe: the fw 11/13 d6 wall payload sweep over the DUML port; read-only, no USB write
         raise SystemExit(n3_sweep_mode(argv))
+    if N3_ANALOG_FLAG in argv:           # 181-n3-onebutton: n3-b, then the analog package's Try over root adb on RNDIS
+        raise SystemExit(n3_analog_mode(argv))
     if N3_STREAM_FLAG in argv:           # lane n3-c: n3-b first, then the PC screen toward the N3's rndis address
         raise SystemExit(n3_stream_mode(argv))
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
-    if '--selfcheck' in argv:
-        raise SystemExit(selfcheck(bridge=True) if BRIDGE_FLAG in argv else selfcheck())   # no flag: c7a3d50 call
     if '--scan-report' not in argv and '--uninstall' not in argv:
         options = tune_before_goggles(options)   # review bb r1 M1: measure before any goggles contact
     if '--scan-report' not in argv:      # 171 rule L: before the first adb or DUML action (bridge path included),
@@ -2276,7 +2491,16 @@ def main(argv=None, hooks=None):
         except Exception:  # noqa: BLE001
             pass
     log_only(environment_report())
-    adb = deploy.Adb(deploy.find_adb())
+    tg_mode = tinkerglass_wanted(argv)   # only --tinkerglass, never chosen automatically (docs/TINKERGLASS.md)
+    if tg_mode:
+        import tinkerglass_mode          # with the flag only: without it no tinkerglass code is imported
+        if hooks is not None:
+            raise Fatal(tinkerglass_mode.WINDOW_TEXT)   # the window's own stream steps are not wired to this mode yet
+    log_only('receiver: %s' % ('tinkerglass PC Display' if tg_mode else 'Eyepiece (this program\'s own)'))
+    if tg_mode:
+        say(tinkerglass_mode.NOTICE)
+        say()
+    adb = None if tg_mode else deploy.Adb(deploy.find_adb())
     FB['adb'] = adb                      # d2: read only by goggles_end_state() in run(), after main() returned
     if '--scan-report' in argv:         # read-only SELinux report for volunteers: never writes
         reach_service_mode(adb)
@@ -2287,7 +2511,9 @@ def main(argv=None, hooks=None):
     if new_run is not None:              # 171 coexist: one run's flags start clean in a GUI process too
         new_run()
     import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
-    if hooks is None:
+    if tg_mode:                          # tinkerglass: nothing to undo on the goggles; a -1 bridge ends with its client
+        pass
+    elif hooks is None:
         deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
     else:                                # train GUI K1: this thread (the window's session) feeds the keep-alive
         import threading
@@ -2307,7 +2533,10 @@ def main(argv=None, hooks=None):
         except deploy.TmpRefused as e:               # t3-c H8: the first upload refused; this run installed nothing
             raise Fatal(deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary)) from e
         return
-    if BUTTONS_FLAG in argv:            # lane b2: one calm line, stream start only
+    if BUTTONS_FLAG in argv and tg_mode:
+        log_only('goggles buttons: tinkerglass PC Display handles them (Back ends it, OK recenters); '
+                 '--goggles-buttons has no effect')
+    elif BUTTONS_FLAG in argv:          # lane b2: one calm line, stream start only
         import notices
         say(notices.BUTTONS_EXPERIMENTAL.replace('{issues}', ISSUES).rstrip())
         log_only('goggles buttons: on (--goggles-buttons, bridge -b)')
@@ -2323,6 +2552,8 @@ def main(argv=None, hooks=None):
                     % LATPROBE_SESSION_ENV))
 
     def on_stats(line):
+        if flow_stats_line(line, state, log_only):
+            return
         state['n'] += 1
         if deadman.stats_progress(line):      # t3-b: a stats line with a flat `shown` is not progress (#76)
             _progress()
@@ -2334,7 +2565,10 @@ def main(argv=None, hooks=None):
         sampler_start()                  # d1.3: foreground sampler with the stream, memory only
         say()
         say('READY: the goggles are showing your screen (%d frames on their display so far).' % stats['shown'])
-        say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
+        if tg_mode:
+            say(tinkerglass_mode.READY_STOP)
+        else:
+            say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
         if SIM_CAP_FLAG in argv and not state.get('sim_cap') and os.name == 'nt':
@@ -2356,14 +2590,30 @@ def main(argv=None, hooks=None):
         if (deploy.SESSION.get('receiver_started') or deploy.SESSION.get('selinux_wrote')
                 or deploy.SESSION.get('unrestorable')):
             FB['stop_open'] = True       # R2-m2 (b): a Ctrl+C inside the checked stop leaves it True
-            deploy.stop_receiver(adb, log=log_only,                    # RECOVERY reaches the console
-                                 warn=lambda text: stop_warn(deploy, text))
-            FB['stop_open'] = False
+            FB['stop_doubt'] = ''        # 183-stopfix: the last stop decides (a lost-path stop before a reconnect too)
+            ended = False                # False only while a Ctrl+C (BaseException) cuts the stop
+            try:
+                deploy.stop_receiver(adb, log=log_only,                # RECOVERY reaches the console
+                                     warn=lambda text: stop_warn(deploy, text))
+                ended = True
+            except Exception as e:
+                # 183-stopfix final review: an ordinary error ends the checked stop too. stop_open left True would make
+                # the window skip every later interrupt of the run (LauncherCore.interrupt), e.g. after a lost-path stop
+                # that failed (eyepiece_pc.run logs the hook's error and the rounds reconnect). Not "Stopped" either.
+                ended = True
+                FB['stop_doubt'] = 'the checked stop of the receiver failed: %s' % e
+                raise
+            finally:
+                if ended:
+                    FB['stop_doubt'] = FB['stop_doubt'] or deploy.SESSION.get('stop_doubt') or ''  # deploy's verdict
+                    FB['stop_open'] = False
 
     args.on_stop = stop_once                                             # contract 3
     args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
     try:
-        if hooks is None:
+        if tg_mode:
+            tinkerglass_rounds(argv, args, eyepiece_pc)
+        elif hooks is None:
             stream_rounds(argv, adb, args, deploy, eyepiece_pc)
         else:
             hooks.stream(argv, adb, args, deploy, eyepiece_pc)   # the window: same rounds, its pushes chained
@@ -2375,6 +2625,123 @@ def main(argv=None, hooks=None):
             sim_cap_stop(log_only, state['sim_cap'])
         # web360: the browser never outlives the program (a fatal error, --once or Back after a lost connection)
         eyepiece_pc.web360_stop(args)
+
+
+def tinkerglass_wanted(argv):
+    """True only for an explicit --tinkerglass (tinkerglass_mode.wanted: never next to an Eyepiece-path tool).
+    Without the flag tinkerglass_mode, goggles_link and tg_usb are not imported, so no tinkerglass USB is opened."""
+    if TINKERGLASS_FLAG not in argv:
+        return False
+    import tinkerglass_mode
+    return tinkerglass_mode.wanted(argv)
+
+
+def tinkerglass_rounds(argv, args, eyepiece_pc):
+    """Stream to tinkerglass' PC Display until the user quits (docs/TINKERGLASS.md). Nothing is installed or
+    changed on the goggles: each picture session asks tinkerglass to start the bridge (Launch, control 1) and
+    ends it with Quit. Waits for the goggles in tinkerglass' USB mode, comes back after a pulled cable."""
+    import deadman
+    import goggles_link
+    import tg_usb
+    import tinkerglass_mode
+    try:
+        tcp = tg_usb.tcp_override()          # host tests only: a bridge on 127.0.0.1, never another host
+    except tg_usb.TcpRefused as e:
+        raise Fatal(str(e)) from None
+    if tcp is not None:
+        say('TG_PIPE_TCP is set: streaming to the PC Display bridge at %s:%d on this PC, not to the goggles.' % tcp)
+    args.transport = 'tinkerglass'
+    args.on_link_log = log_only
+    args.health_probe = tinkerglass_mode.Health(log=say)    # contract 2 over the control link
+    waiting_since = said_at = None
+    first = True
+    starts = left = 0       # review 39: Launches in a row with no picture (m2); ends with no word from status (m1)
+    try:
+        while True:
+            park_if_deadman_stopping()
+            set_phase('setup')
+            found, why = tinkerglass_mode.present(log=log_only), ''
+            if found:
+                try:            # one device only (rule 3): the one in tinkerglass' USB mode, or the one --goggles names
+                    device = tinkerglass_mode.choose()
+                except tg_usb.TwoTinkerglass as e:
+                    log_only('tinkerglass: %s' % e)
+                    raise Fatal(str(e)) from None
+                except OSError as e:          # the named goggles are not in that mode, or they just left
+                    found, why = False, str(e)
+            if not found:
+                starts = left = 0          # the goggles left USB: whatever comes next is a new start
+                now = time.monotonic()
+                if waiting_since is None:
+                    waiting_since = now
+                if said_at is None or now - said_at >= tinkerglass_mode.WAIT_AGAIN_S:
+                    say(tinkerglass_mode.WAIT_TEXT + ('\n  (%s)' % why if why else ''))
+                    said_at = now
+                _progress()
+                time.sleep(1.0)
+                continue
+            goggles_link.use_device(device)   # control 1 and video are opened on this device only
+            if device is not None:
+                log_only('tinkerglass: using %s (%s)' % (device.name, device.key))
+            if waiting_since is not None:
+                say('The goggles are on USB in tinkerglass mode.')
+            waiting_since = said_at = None
+            if first:
+                import device_profiles
+                remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
+                first = False
+            say('tinkerglass is running on the goggles. Starting PC Display...')
+            set_phase('stream')
+            deadman.reset_stats_progress()
+            goggles_link.new_round()
+            try:
+                eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
+                return
+            except eyepiece_pc.ReceiverRefused as e:
+                raise Fatal('%s\n%s' % (e, tinkerglass_mode.REFUSED_HINT)) from e
+            except eyepiece_pc.GogglesLost as e:
+                if goggles_link.back_pressed():
+                    say()
+                    say(tinkerglass_mode.BACK_TEXT)
+                    return
+                if goggles_link.bridge_info() is not None:   # the picture was up: did the person leave it? (m1)
+                    starts = 0
+                    state = goggles_link.bridge_state()
+                    log_only('tinkerglass: after the end, status says PC Display is %s' % (state or 'unknown'))
+                    if state == 'gone':          # it ended on the goggles with the cable in: Back, its line lost
+                        say()
+                        say(tinkerglass_mode.LEFT_TEXT)
+                        return
+                    if state is None and tinkerglass_mode.present(log=log_only):
+                        left += 1                # no answer, goggles still on USB: maybe Back; a limit, not a guess
+                    else:
+                        left = 0
+                    if left >= tinkerglass_mode.LEFT_MAX:
+                        say()
+                        say(tinkerglass_mode.LEFT_MAX_TEXT % left)
+                        return
+                elif goggles_link.launch_sent():  # a Launch went out and no picture came (m2)
+                    starts += 1
+                say()
+                say('The connection to PC Display on the goggles ended (%s).' % e)
+                if 'not running' in str(e) or 'did not answer' in str(e):
+                    say(tinkerglass_mode.NOT_RUNNING_HINT)
+                if '--once' in argv or getattr(args, 'latprobe', 0):
+                    return
+                if starts >= tinkerglass_mode.START_MAX:   # no 4th Launch; main()'s finally ends as after Ctrl+C
+                    raise Fatal(tinkerglass_mode.START_MAX_TEXT % (starts, e)) from None
+                say('Leave this window open: the picture comes back by itself when the goggles are there again.')
+                time.sleep(3)
+            except eyepiece_pc.PictureStopped as e:
+                raise Fatal(str(e))
+            except eyepiece_pc.StreamError as e:
+                if getattr(args, 'play360', None):
+                    raise Fatal('%s\n  The 360 player stopped on this PC. Try another video file, or update the '
+                                'graphics driver and run this program again.' % e)
+                raise Fatal('%s\n  This PC could not encode the screen. Update the graphics driver and run this '
+                            'program again.' % e)
+    finally:
+        goggles_link.close_control()     # control 1 is free for another PC app
 
 
 SIM_CAP_FLAG = '--sim-cap'
@@ -2518,6 +2885,72 @@ LINK_DROP_TEXT = ('The connection to the goggles kept ending soon after the star
 # so the line under it no longer says the picture comes back by itself
 LINK_DROP_LAST = ('Leave this window open: when the goggles are back, this program stops the receiver on them and '
                   'ends. It does not start the picture again.')
+# 1.8.0 B-001 (10 reports up to 1.7.3; fw 01.00.1600, RTX 5060, ddagrab + NVENC 100 fps): the picture is confirmed,
+# 10-26 s later the receiver logs `push_frame vop#0: -1001`, the goggles leave ADB and show their home screen, on every
+# start. I1 (1.7.0) already stops after LINK_DROP_MAX short connections in a row, but it reconnected every 3 s, offered
+# no "try again" and left nothing in the report. The pauses between those reconnects now grow.
+# AN ESTIMATE, NOT A MEASUREMENT: nobody has timed how long such goggles need before a new install holds.
+#   - 1st pause 3 s: the 1.7.0 pause, so a single drop reconnects exactly as before (same lines, same wait).
+#   - then 10, 20, 30 s: docs/wip/t2-s-report.md read the drop 15-20 s after the stream start on fw 1600 (B-001 says
+#     10-26 s) and on every start, so a fast pace only repeats the same cycle, each time a service-mode command and a
+#     full install. 30 s = deploy_goggles3.WD_FINISH_S, the longest the clean stop waits for the goggles' watchdog
+#     (its shortest own timer is 20 s, deadman.ALIVE_EVERY_S): by then the watchdog of the dropped round is done.
+#   - the count stays LINK_DROP_MAX = 5 of 1.7.0: 4 reconnects with 63 s of pauses plus 5 setups, then the stop.
+RECONNECT_PAUSES_S = (3, 10, 20, 30)     # before the 1st, 2nd, 3rd, 4th reconnect after short connections in a row
+RECONNECT_WAIT_LINE = 'Connecting again in %d s (short connections in a row: %d of %d).'
+# the console's "try again" key after that stop; the window asks the same with a Try again button (shell.html)
+RETRY_PROMPT = 'Press R and then Enter to try again, or only Enter to go on: '
+# run(): the stop of LINK_DROP_TEXT is the one end the console offers to start again (the goggles were stopped first)
+LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped'
+# the receiver's own error lines ("dispout: push_frame vop#0: -1001"): only the code goes to the report
+DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)
+# what the report file says about this run's reconnects (feedback group 2, technical; no names, no paths)
+RECONNECT = {'count': 0, 'in_row': 0, 'last_code': None}
+# B-001 (lead): after a stream the goggles may stay on their home screen (stock USB mode) and reach_service_mode sent
+# 0x64 for ever. stream_rounds sets the limit 's' (deploy_goggles3.REACH_AGAIN_S) around the reach of a round after a
+# stream; None = no limit (every other caller, and the stop round after LINK_DROP_LAST).
+# review-39 F1 (lead): the clock runs only while the goggles are on USB and answer but stay out of service mode (that
+# is B-001's hang): reach_clock() starts it at the first service-mode command of such a stretch ('at') and checks it
+# before every later one. Goggles gone from USB, or on USB but silent (switched off, only charging), stop the clock:
+# the wait is 1.7.3's, without a limit and without a count; when they answer again the clock starts from the beginning.
+# 'until' (a time.monotonic value): the Goggles -> PC tab's Start (gui/recv/api.py) bounds the whole reach, whatever the
+# goggles do (switched off but charging answers nothing, and the wait for them has no end); None for every other caller.
+# 'cancel' (a threading.Event): the same tab's Stop or window close (G8 59c28050 F1); set, the reach ends at its next check.
+# 'silent' (a threading.Event, review aba57bae #1): the same tab's goggles-off flag, set by reach_silent.
+REACH_DEADLINE = {'at': None, 's': None, 'until': None, 'cancel': None, 'silent': None}
+SERVICE_MODE_TIMEOUT_CODE = 'service_mode_timeout'     # the report's last code for such a round, never -1001
+SERVICE_MODE_TIMEOUT_LINE = 'The goggles are on USB but did not go into service mode within %d s.'
+# the stop when the last of LINK_DROP_MAX problems in a row was such a round: what happened and what helps (no cable)
+SERVICE_MODE_STOP_TEXT = ('The goggles are on USB but did not go into service mode within %d s, so this program '
+                          'stopped.\n  Switch the goggles off and on, then run this program again.')
+SERVICE_MODE_STOP_PART = 'did not go into service mode within'     # run() and the window: this stop offers Try again
+
+
+class ServiceModeTimeout(Fatal):
+    """B-001: the goggles answered on USB for REACH_DEADLINE's limit without going into service mode; stream_rounds
+    counts it with the short connections."""
+
+
+class ServiceModeCancelled(Fatal):
+    """G8 59c28050 F1: the Goggles -> PC tab's Stop (or the window close) came during its service-mode step; the reach
+    ended at its next check (the top of a round, or just before the service-mode command), nothing more was sent."""
+
+
+def reach_clock(on_usb):
+    """review-39 F1: reach_service_mode's clock of REACH_DEADLINE. on_usb=True (the goggles answer on USB and the round
+    is about to send the service-mode command): starts the clock, or raises ServiceModeTimeout once it has run out.
+    on_usb=False (gone from USB, or silent): the clock stops; it starts again from zero. No limit set: a no-op."""
+    s = REACH_DEADLINE.get('s')
+    if s is None:
+        return
+    if not on_usb:
+        REACH_DEADLINE['at'] = None
+        return
+    at = REACH_DEADLINE.get('at')
+    if at is None:
+        REACH_DEADLINE['at'] = time.monotonic() + s
+    elif time.monotonic() >= at:
+        raise ServiceModeTimeout(SERVICE_MODE_TIMEOUT_LINE % round(s))
 
 
 def stamp(what):
@@ -2569,6 +3002,10 @@ def watch_screen(args, seen):
     def on_goggles_log(line):
         if SCREEN_HELD_LINE in line:
             seen['held'] = True
+        import re
+        code = re.search(DISPOUT_CODE, line or '')
+        if code:
+            seen['code'] = code.group(1)       # 1.8.0 B-001: the last error code of this connection, for the report
         if base_log is not None:
             base_log(line)
 
@@ -2594,6 +3031,114 @@ def screen_held(adb, seen, seconds):
         return False
 
 
+def reconnect_pause(dropped):
+    """B-001: seconds before the next round; 1.7.0's 3 s unless short connections came in a row (RECONNECT_PAUSES_S)."""
+    if dropped < 1:
+        return RECONNECT_PAUSES_S[0]
+    return RECONNECT_PAUSES_S[min(dropped, len(RECONNECT_PAUSES_S)) - 1]
+
+
+def drop_code(seen, err):
+    """B-001: the code the report keeps for a lost connection: the receiver's last error code of that connection
+    ('-1001'), else the connection's own cause in plain words ('connection closed'); never a path, name or number of
+    the PC. None when neither is plain."""
+    import re
+    code = seen.get('code')
+    if code:
+        return code
+    cause = str(getattr(err, 'cause', None) or '')
+    return cause if re.fullmatch(r'[a-z][a-z ]{0,39}', cause) else None
+
+
+def reconnect_facts():
+    """B-001: the report's technical facts about this run's automatic reconnects; empty when there were none."""
+    if not RECONNECT.get('count') and not RECONNECT.get('last_code'):
+        return {}
+    return {'reconnects': int(RECONNECT.get('count') or 0), 'reconnectsInRow': int(RECONNECT.get('in_row') or 0),
+            'reconnectLastCode': RECONNECT.get('last_code') or ''}
+
+
+def deploy_limit_s():
+    """B-001: deploy_goggles3.REACH_AGAIN_S (the reasons are next to WD_FINISH_S there)."""
+    import deploy_goggles3
+    return deploy_goggles3.REACH_AGAIN_S
+
+
+REACH_STOPPED_TEXT = 'Stop came during the service-mode step; nothing more was sent to the goggles.'
+
+
+def reach_stopped():
+    """REACH_DEADLINE 'cancel' set (the Goggles -> PC tab's Stop): ServiceModeCancelled; else a no-op. reach_total
+    checks it too; alone after detect() (review 3ef20ed0 #2), where the time limit keeps its old checks."""
+    cancel = REACH_DEADLINE.get('cancel')
+    if cancel is not None and cancel.is_set():
+        raise ServiceModeCancelled(REACH_STOPPED_TEXT)
+
+
+# The Goggles -> PC tab shows the first line of the reach's end as its reason (gui/recv/api.py, rx_msg_fallback {why}).
+# Lead 39, 19.12 (B1): goggles on USB that do not answer get the same words as the reach loop's silent branch.
+REACH_SILENT_TEXT = ('the goggles are on USB but silent for %d s: most likely switched off, only charging; '
+                     'switch them on (if they are on, switch them off and on again)')
+
+
+def reach_silent(on):
+    """review aba57bae #1: the Goggles -> PC tab's goggles-off flag (REACH_DEADLINE 'silent'). Set when the reach loop's
+    own silent detection is sure: on USB, no answer to detect() for SILENT_HINT_S, the moment the console says "most
+    likely they are switched off and only charging". Cleared when the goggles answer or leave USB. The tab shows
+    rx_msg_goggles_off while it is set and, when the step ends with it set, takes no USB network path and raises no
+    prompt. Not set (every caller but that tab's Start): a no-op."""
+    flag = REACH_DEADLINE.get('silent')
+    if flag is not None:
+        flag.set() if on else flag.clear()
+
+
+def reach_total(silent_since=None):
+    """REACH_DEADLINE 'until' passed: ServiceModeTimeout at the top of the next round of reach_service_mode, whatever
+    the goggles do; its 'cancel' set (the tab's Stop): ServiceModeCancelled. Also checked just before the service-mode
+    command, so neither a Stop nor the end of the time limit is followed by one. Not set (every caller but the Goggles
+    -> PC tab's Start): a no-op. `silent_since`: the reach loop's own silent detection (on USB, no answer to detect(),
+    the branch that tells the console "most likely switched off and only charging"); set, the timeout says that."""
+    reach_stopped()
+    until = REACH_DEADLINE.get('until')
+    if until is not None and time.monotonic() >= until:
+        if silent_since is not None:
+            raise ServiceModeTimeout(REACH_SILENT_TEXT % max(0, time.monotonic() - silent_since))
+        raise ServiceModeTimeout('Service mode was not reached within the time this step allows.')
+
+
+def reach_within(adb, rounds, bridge_kw, limit_s, total_s=None, cancel=None, silent=None):
+    """reach_service_mode as before; with `limit_s` (a round after a stream) it ends with ServiceModeTimeout once the
+    goggles answered that long on USB without going into service mode (reach_clock). With `total_s` (the Goggles -> PC
+    tab's Start) the whole call ends with ServiceModeTimeout after that many seconds (reach_total); with `cancel` (the
+    same tab's Stop, a threading.Event) it ends with ServiceModeCancelled at the next check once the event is set; with
+    `silent` (that tab's goggles-off flag, a threading.Event) reach_silent sets and clears it. The limits never outlive
+    this call, so no other caller of reach_service_mode ever sees them."""
+    REACH_DEADLINE.update(at=None, s=limit_s, until=None if total_s is None else time.monotonic() + total_s,
+                          cancel=cancel, silent=silent)
+    try:
+        reach_service_mode(adb, first=(rounds == 1), **bridge_kw)
+    finally:
+        REACH_DEADLINE.update(at=None, s=None, until=None, cancel=None, silent=None)
+
+
+PARK_STEP_S = 0.2                        # 182-stopreconnect: a pause of stream_rounds looks at the park point this often
+
+
+def parked_sleep(park, seconds, hooks=None, step_s=PARK_STEP_S):
+    """182-stopreconnect (G8 train T1): a pause of the reconnect loop. The window (hooks): the park point between
+    slices of at most step_s, so a Stop during the pause ends it within step_s even when the stop's one Ctrl+C was
+    lost earlier in the round (the window's park raises KeyboardInterrupt once its stop began). The console: one
+    sleep as before (its Ctrl+C is a signal to the main thread and wakes that sleep)."""
+    if hooks is None:
+        time.sleep(seconds)
+        return
+    n = max(1, int(math.ceil(seconds / step_s)))
+    for _ in range(n):
+        park()
+        time.sleep(seconds / n)
+    park()
+
+
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     """Deploy and stream until the user quits; redeploys after the goggles come back. `hooks` (the program
     window's, see Hooks) takes the park points; None = the console."""
@@ -2602,6 +3147,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     lost = 0                             # I5: setup rounds that ended with the goggles gone (said with the end)
     # review M1: the window runs main() again in this process for every Start; this run's firmware and stamp clock
     RUN_SEEN.update(firmware=None, t0=None)
+    RECONNECT.update(count=0, in_row=0, last_code=None)    # B-001: this run's reconnects only
     held, seen = 0, {}                   # F7: ends in a row with the goggles' screen taken
     dropped, hinted = 0, False           # I1: short connections in a row (screen not held); the hint said once
     watch_screen(args, seen)
@@ -2612,11 +3158,38 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     bridge_kw = {'bridge_run': True} if bridge_run_of(argv) else {}
     ask = pause_ask(argv, hooks)         # 171 coexist C2b: P1; None = deploy refuses B5 on an Analog FPV session
     ask_kw = {'ask': ask} if ask is not None else {}
+    streamed = False                     # B-001: a stream ran in this run; later reaches get REACH_AGAIN_S
     while True:
         park()                           # review 21 m1: no new round after dead-man fired (only --web360 sets it)
         rounds += 1
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
-        reach_service_mode(adb, first=(rounds == 1), **bridge_kw)
+        # review-39 F1: the round after LINK_DROP_LAST only reaches the goggles for the stop it promised (I1): no limit,
+        # as in 1.7.3, so main()'s stop_once finds them over ADB whenever they come back
+        limit = deploy_limit_s() if streamed and dropped < LINK_DROP_MAX else None
+        try:
+            # review of b99dae91 item 3: the window's stop ends the service-mode wait at its next check (no time
+            # limit there in the first round and after LINK_DROP_MAX); the console has no such event (None)
+            reach_within(adb, rounds, bridge_kw, limit, cancel=getattr(hooks, 'reach_cancel', None))
+        except ServiceModeCancelled:
+            park()                       # the window's park: KeyboardInterrupt (= console Ctrl+C), a clean stop
+            raise
+        except ServiceModeTimeout as e:  # B-001: counted with the short connections: the same pauses, limit, dialog
+            dropped = min(dropped + 1, LINK_DROP_MAX)
+            RECONNECT.update(in_row=dropped, last_code=SERVICE_MODE_TIMEOUT_CODE)
+            stamp('service mode did not come back')
+            say(str(e))
+            if dropped >= LINK_DROP_MAX:     # F1: its own words; no "kept ending soon after the start", no cable
+                log_only('short connections in a row: %d; last code: %s; stop' % (dropped, SERVICE_MODE_TIMEOUT_CODE))
+                raise Fatal(SERVICE_MODE_STOP_TEXT % round(limit)) from None
+            pause = reconnect_pause(dropped)
+            RECONNECT['count'] += 1
+            log_only('reconnect %d (short connections in a row: %d, last code: %s), pause %d s'
+                     % (RECONNECT['count'], dropped, SERVICE_MODE_TIMEOUT_CODE, pause))
+            if dropped >= 2:
+                say(RECONNECT_WAIT_LINE % (pause, dropped, LINK_DROP_MAX))
+            parked_sleep(park, pause, hooks)
+            continue
+        park()                           # 182-stopreconnect: a Stop during the reach starts no install
         if dropped >= LINK_DROP_MAX:     # I1: ADB is up again here, so main()'s stop_once reaches the goggles
             log_only('short connections in a row: %d; no new install' % dropped)
             raise Fatal(LINK_DROP_TEXT % dropped)
@@ -2656,7 +3229,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 if rounds < 5:
                     held = 0
                     say('The goggles went away during setup. Starting over...')
-                    time.sleep(2)
+                    parked_sleep(park, 2, hooks)
                     continue
                 # I5: this round lost the goggles too; its error only says what they did not answer
                 log_only('the last setup round ended with: %s' % e)
@@ -2666,6 +3239,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             also = SETUP_LOST_LINE % lost + '\n' if lost else ''    # I5: the goggles stayed this time, not before
             raise Fatal('Setting up the receiver in the goggles failed: %s\n%s%s%s' % (
                 e, also, again, REPORT_FW_LINE if RUN_SEEN['firmware'] else REPORT_LINE))
+        # 182-stopreconnect (G8 train T1): a Stop that came during this install starts no stream; main()'s finally
+        # (stop_once) stops the receiver this round just started, even when the stop's one Ctrl+C was lost in it
+        park()
         if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
             say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')
@@ -2673,7 +3249,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
         set_phase('stream')              # d1.3: a key now only marks the log (c)
         import deadman
         deadman.reset_stats_progress()   # t3-b r3 R1: a run that ended in RETRY does not leave RETRY to this one
-        seen.update(held=False, up=False)
+        seen.update(held=False, up=False, code=None)
         started = time.monotonic()
         try:
             eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
@@ -2686,6 +3262,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 say((getattr(notices, 'BACK_STOPPED', '') or BACK_STOPPED_TEXT).rstrip())
                 return                                   # main()'s finally: stop_once() does the checked stop
             seconds = time.monotonic() - started
+            streamed = True
             stamp('the connection ended after %.1f s' % seconds)
             say()
             say('The connection to the goggles ended (%s).' % e)
@@ -2699,12 +3276,24 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 say(SCREEN_HELD_HINT)
             if not was_held:             # I1: F7's ends have their own count; a long connection starts it again
                 dropped = dropped + 1 if seconds < LINK_DROP_S else 0
+            RECONNECT.update(in_row=dropped, last_code=drop_code(seen, e))
             if dropped >= LINK_DROP_HINT_AT and not hinted:
                 hinted = True
                 say(LINK_DROP_HINT)
-            say(LINK_DROP_LAST if dropped >= LINK_DROP_MAX else
-                'Leave this window open: the picture comes back by itself when the goggles are there again.')
-            time.sleep(3)
+            if dropped >= LINK_DROP_MAX:     # no reconnect: the next round only reaches the goggles for the stop
+                log_only('short connections in a row: %d; last code: %s; no reconnect'
+                         % (dropped, RECONNECT['last_code'] or 'none'))
+                say(LINK_DROP_LAST)
+                parked_sleep(park, RECONNECT_PAUSES_S[0], hooks)
+                continue
+            pause = reconnect_pause(dropped)
+            RECONNECT['count'] += 1
+            log_only('reconnect %d (short connections in a row: %d, last code: %s), pause %d s'
+                     % (RECONNECT['count'], dropped, RECONNECT['last_code'] or 'none', pause))
+            say('Leave this window open: the picture comes back by itself when the goggles are there again.')
+            if dropped >= 2:                 # B-001: a single drop says and waits as in 1.7.0
+                say(RECONNECT_WAIT_LINE % (pause, dropped, LINK_DROP_MAX))
+            parked_sleep(park, pause, hooks)
         except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
             raise Fatal(str(e))                   # no "could not encode", no reconnect, no redeploy; stop_once runs
         except eyepiece_pc.StreamError as e:
@@ -2748,6 +3337,10 @@ def _analog_run_live():
 
 
 ANALOG_GATE_TEXTS = {   # review 7f: the console PC screen asks the Analog FPV panel's gate too (gui/analog.py)
+    # 1.8.1: Keep on N3 / Goggles 2: no record gives a way to pause it there, so --pause-analog does not pass it either
+    'keep_model': 'Analog FPV (Keep) is installed on these goggles, and this program cannot pause it on this model yet, '
+                  'so the PC screen did not start. Remove Analog FPV in the Analog FPV panel of the program window '
+                  'first; you can Keep it again later.',
     'after_try': 'Analog FPV may still run on the goggles. Switch the goggles off and on (or press End in Analog FPV '
                  'in the program window), then press Check my goggles and start again.',
     # 172 item 2 follow-up (lead 38): name the way forward for a Keep owner, never "press Remove"
@@ -2829,10 +3422,26 @@ UNCLEAN_LINE = {'unclean': 'The last run did not end cleanly.', 'trouble': 'The 
 UNCLEAN_TAIL = ' Press R now to see what a report about it would contain; nothing is sent unless you press S.'
 OFFER_KEYS = 'Keys: 1-5 tick or untick a group, N add a note or an e-mail, S send, Enter close.'
 KEYS_EARLY = 'Keys: 1-4 tick or untick a group, S send, R show it again. The program goes on meanwhile.'
+# 1.8.0 (owner 17.12): the e-mail is required for S, as for the window's Send; the kept one (feedback.load_contact,
+# report-contact.json beside settings.json) is filled in at R. Console lines never name the address (a prompt of
+# input() goes through the Tee into the run log).
+CONTACT_GIVEN = 'E-mail: given (group 5). We use it only to answer you about this report and its fix.'
+CONTACT_MISSING = 'E-mail: required. S sends nothing without a valid e-mail in group 5.'
+CONTACT_NEEDED = ('Not sent: the report needs your e-mail (name@example.com) in group 5. Press N to write it; '
+                  'we use it only to answer you about this report and its fix.')
+CONTACT_NEEDED_EARLY = ('Not sent: the report needs your e-mail and none is kept on this PC yet. Write it once with N '
+                        'in a report the program offers after a run, or in the window (Report a problem); '
+                        'it is kept for your next report.')
+CONTACT_PROMPT = 'E-mail (required): '
+CONTACT_PROMPT_KEPT = 'E-mail (required; Enter keeps the one you gave before, - deletes it): '
+CONTACT_DELETED = ('The kept e-mail is deleted from this PC: from the settings and from the saved copies of reports. '
+                   'Reports not sent yet still go out with it.')
+CONTACT_TOO_LONG = ('Not taken: the e-mail is longer than 200 characters, and a shortened one could reach someone '
+                    'else. Press N to write it again.')
 REPORT_URL = ''          # '' = feedback.ENDPOINT; tests set a local address
 FB = {'phase': 'setup', 'state': None, 'prev': None, 'keys': None, 'sampler': None, 'samples': [], 'report': None,
       'play360': False, 'receiver_left': False, 'stop_unfinished': False, 'stop_open': False, 'adb': None,
-      'end_state': None}
+      'end_state': None, 'stop_doubt': ''}
 
 
 def set_phase(phase):
@@ -2947,6 +3556,8 @@ def report_build(trigger, log_path, exit_class='', argv=None):
         facts = {'displayModes': s['modes'], 'gpuTempMaxC': s['gpu_temp_max_c'], 'gpuLoadMaxPct': s['gpu_load_max_pct']}
         fg = [{'t': '' if x.get('t_s') is None else '%.0f' % x['t_s'], 'exe': x.get('exe') or '',
                'fullscreen': x.get('fullscreen')} for x in samples]
+    if exit_class != 'previous run':
+        facts.update(reconnect_facts())          # B-001: automatic reconnects of this run and the last code
     es = FB.get('end_state') if exit_class != 'previous run' else None     # d2: this run's reads only
     goggles = dict(es['goggles'], endState=es['status']) if es else None
     bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], prev=FB['prev'],
@@ -2965,8 +3576,54 @@ def report_show(rep, keys=OFFER_KEYS):
         _console(line)
     _console('The exact text is in this file (it opens now): %s' % path)
     _console('S sends exactly this file, SHA-256 %s' % feedback.sha256(path.read_bytes()))
+    _console(CONTACT_GIVEN if feedback.ready_contact(path.read_bytes()) else CONTACT_MISSING)
     _console(keys)
     _open_file(path)
+
+
+def report_with_kept_contact(rep):
+    """R in the console: the e-mail kept from the last report is filled in (group 5 with it), as in the window."""
+    import feedback
+    kept = feedback.load_contact()
+    if kept and not rep.contact:
+        rep.set_note(rep.note, kept)
+    return rep
+
+
+def ask_contact(rep):
+    """N in the console: the purpose line, then the e-mail. With one given before, Enter keeps it and `-` deletes the
+    kept one (an empty answer never deletes it silently). Returns the e-mail for Report.set_note."""
+    import feedback
+    _console(feedback.CONTACT_WHY)
+    before = rep.contact or feedback.load_contact()
+    typed = input(CONTACT_PROMPT_KEPT if before else CONTACT_PROMPT).strip()
+    if len(typed) > feedback.CONTACT_MAX:
+        _console(CONTACT_TOO_LONG)        # lead 39 (F9): refused, never cut; the report keeps what it had
+        return rep.contact
+    if not before:
+        return typed
+    if typed == '-':
+        feedback.save_contact('')
+        feedback.scrub_previews(before, getattr(rep, 'base', None))   # F3: and from the saved copies on this PC
+        _console(CONTACT_DELETED)
+        return ''
+    return typed or before
+
+
+def console_send(rep, early=False):
+    """S in the console: only a body with a valid e-mail in group 5 goes (else one line, nothing sent); that e-mail is
+    kept for the next report. True when report_send() ran."""
+    import feedback
+    try:
+        contact = feedback.ready_contact(Path(rep.last_path).read_bytes())
+    except OSError:
+        contact = ''
+    if not contact:
+        _console(CONTACT_NEEDED_EARLY if early else CONTACT_NEEDED)
+        return False
+    feedback.save_contact(contact)
+    report_send(rep)
+    return True
 
 
 def report_send(rep):
@@ -2990,15 +3647,15 @@ def on_key(ch):
     rep = FB['report']
     if c == 'r':
         prev = FB['prev']
-        rep = FB['report'] = (report_build(prev[0], prev[1], 'previous run') if prev
-                              else report_build('user', LOG['path'], 'running'))
+        rep = FB['report'] = report_with_kept_contact(report_build(prev[0], prev[1], 'previous run') if prev
+                                                      else report_build('user', LOG['path'], 'running'))
         report_show(rep, KEYS_EARLY)
     elif rep is not None and c in '1234':
         rep.toggle(int(c))
         report_show(rep, KEYS_EARLY)
     elif rep is not None and c == 's' and rep.last_path:
-        report_send(rep)
-        FB['report'] = None
+        if console_send(rep, early=True):
+            FB['report'] = None
 
 
 def feedback_start():
@@ -3079,6 +3736,23 @@ def stop_trouble():
     if FB.get('stop_unfinished') or FB.get('stop_open'):
         out.append('stop')
     return out
+
+
+def stop_unconfirmed():
+    """183-stopfix (R1, 5c): why this run's checked stop could not confirm that the goggles are back to their own state,
+    or '' when it did (or nothing of ours had to be stopped). From the stop's own verdict only, never from a log line:
+    FB['stop_open'] (a Ctrl+C cut the checked stop) and FB['stop_doubt'] (deploy_goggles3 SESSION['stop_doubt'] after
+    the last stop_receiver of this run: adb did not answer after this run changed the goggles, a RECOVERY text, a
+    receiver left, SELinux unchecked). The window's end text reads it (gui/stream.py LauncherCore.stop_end).
+    Review 1: deploy's own stops (its except paths at [4/6]-[6/6] call stop_receiver directly, with warn = say, and
+    then main()'s stop_once has nothing left to stop) never pass through FB, so SESSION['stop_doubt'] is read too; it
+    is this run's last stop either way (stop_receiver clears it at its start, main() and new_run at the run's start)."""
+    if FB.get('stop_open'):
+        return 'the checked stop of the receiver did not finish'
+    dg = sys.modules.get('deploy_goggles3')
+    session = getattr(dg, 'SESSION', None)
+    own = session.get('stop_doubt') if isinstance(session, dict) else ''
+    return FB.get('stop_doubt') or own or ''
 
 
 def trouble_reasons(log_path):
@@ -3170,19 +3844,18 @@ def report_offer(trigger, line, exit_class):
             return True
         try:
             if c == 'r':
-                rep = rep or report_build(trigger, LOG['path'], exit_class)
+                rep = rep or report_with_kept_contact(report_build(trigger, LOG['path'], exit_class))
                 report_show(rep)
             elif rep is not None and c in '12345':
                 rep.toggle(int(c))
                 report_show(rep)
             elif rep is not None and c == 'n':
                 note = input('Note (one line, Enter to skip): ')
-                contact = input('E-mail for an answer (Enter to skip): ')
-                rep.set_note(note, contact)
+                rep.set_note(note, ask_contact(rep))
                 report_show(rep)
             elif rep is not None and c == 's' and rep.last_path:
-                report_send(rep)
-                return True
+                if console_send(rep):
+                    return True
         except (EOFError, KeyboardInterrupt):
             return True
         except Exception as e:  # noqa: BLE001
@@ -3234,133 +3907,284 @@ def n3_check_mode():
 
 
 def n3_adb_mode(argv):
-    """--experimental-n3-adb (lane n3-b): open the N3 log-export port over libusb, ask the log service
-    for a command channel, push the three readable scripts and switch the USB gadget to the composition
-    that answers adb. No video, no bridge, nothing written on the goggles outside /data/local/tmp."""
+    """--experimental-n3-adb (lane n3-b): open the N3 log-export port over libusb and ask the log
+    service for a root command channel on 192.168.60.2:4444 over the STOCK RNDIS composition. It no
+    longer changes the USB composition (bug B-063: the gadget teardown/rebuild was the Windows RNDIS
+    bluescreen). Refused before any USB unless --n3-firmware is one where a user got the picture."""
     import n3_adb
-    return n3_adb.run(log=say, stop='--stop' in argv)
+    return n3_adb.run(log=say, stop='--stop' in argv, firmware=n3_firmware_arg(argv))
 
 
 def n3_sweep_mode(argv):
     """--experimental-n3-sweep (lane n3-b probe): the fw 11/13 d6 wall probe. Opens the N3 log-export
     port and sends the payload sweep (E420Z's probe_payload_sweep, adapted) over the blackbox command
     channel, logging what each candidate is answered with. Read-only: every candidate is a no-op even
-    if the handler runs it, and nothing is written to the goggles."""
+    if the handler runs it, and nothing is written to the goggles. Gated by --n3-firmware (bug B-063)."""
     import n3_adb
-    return n3_adb.run_sweep(log=say)
+    return n3_adb.run_sweep(log=say, firmware=n3_firmware_arg(argv))
+
+
+N3_ANALOG_KEPT_TEXT = ('Analog FPV (Keep) is installed on these goggles (from this PC or another), and this program cannot '
+                       'pause it on this model yet, so the PC screen did not start. Remove Analog FPV in the Analog FPV '
+                       'panel first. Nothing was changed on the goggles.')
+
+
+def n3_analog_kept(shell):
+    """1.8.1: the paths of the channel's `models` writes for the product this N3 answers that exist on it (gui/analog.py
+    model_kept_on: getprop and one `ls -d`, read-only). `shell`: one command -> its output; on the receiver path the
+    root command channel (n3_adb.one_shot). [] without the panel module or a channel."""
+    try:
+        from gui import analog
+    except ImportError:
+        return []
+    try:
+        return analog.model_kept_on(shell)
+    except Exception:  # noqa: BLE001 - a check that cannot run finds nothing (the 1.8.0 behaviour)
+        return []
 
 
 def n3_stream_mode(argv):
-    """--experimental-n3-stream (lane n3-c): one command for the N3 picture. If the N3 is not yet in the USB
-    composition that answers adb it is activated first (n3_adb.run: the command channel, the helper scripts and
-    the composition switch); an already-activated pair skips that. Then the PC
-    screen goes to the goggles through the verified bridge path: the separate 0002-build eyepiece_bridge
-    (goggles-mods/dist-n3/, swdec -> ION NV12 -> VIDEO0) is pushed to /data/local/tmp and run with -R, so it connects out over `adb reverse
-    tcp:19000`, and reverse_relay pipes it to the sender (eyepiece_pc) on 127.0.0.1:19001. This is the path
-    koderkolyok verified the path on a real N3. Ctrl+C stops the picture and the goggles go back to
-    their stock screen."""
+    """--experimental-n3-stream (lane n3-c): one command for the N3 picture, as the user-confirmed
+    OpenN3Display project does it (nitinbngowda/OpenN3Display, GPL-3.0). Refused before any USB
+    activity unless --n3-firmware is one where a user got the picture (bug B-063). n3_adb.run opens the
+    root command channel over the STOCK RNDIS composition (the USB composition is never changed -- that
+    gadget teardown/rebuild was the Windows RNDIS bluescreen). n3_video0.run then follows OpenN3Display's
+    path over that stock RNDIS link: push a small receiver (n3_video0_rx) to our own folder
+    /data/local/tmp/shramko-n3 with zero /vendor writes, stop the DJI screen, launch the receiver on
+    TCP 5572, and stream the PC screen to it as [u32 LE len][Annex-B AU]. Ctrl+C / Stop / a window close
+    brings the DJI screen back, removes our folder and closes the root command channel; the receiver also
+    restores the DJI screen itself if the PC link drops."""
     import n3_adb
+    import n3_firmware
+    import n3_video0
     if '--stop' in argv:
         return n3_adb.run(log=say, stop=True)
-    if not n3_adb.in_adb_composition(log=say):
-        code = n3_adb.run(log=say)      # a fresh pair: the command channel, the scripts and the adb composition first
-        if code:
-            return code
-    return n3_video()
-
-
-def n3_restore_stock(adb, log=say, timeout=15):
-    """Kill the bridge on the goggles and bring the stock screen back, then check that it came back.
-    busybox pkill WITHOUT -f (review of #235): with -f the pattern is matched against whole command
-    lines, and the shell that runs the command has "eyepiece_bridge" in its own line, so it killed
-    itself before `start dji_glasses` ran and Ctrl+C left the bridge screen up (koderkolyok found it
-    in the code, zoladkow hit it on real goggles; only a power-cycle helped). Returns True when
-    init.svc.dji_glasses reports running afterwards; otherwise the log says to power-cycle."""
-    try:
-        out = adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null; start dji_glasses; sleep 1; '
-                        'getprop init.svc.dji_glasses', timeout=timeout)
-    except Exception as exc:  # noqa: BLE001 - the power-cycle hint below is the fallback
-        log('[n3] the stock screen could not be restored automatically (%s)' % type(exc).__name__)
-        return False
-    if 'running' in (out or ''):
-        return True
-    log('[n3] the stock screen did not come back on its own: switch the goggles off and on.')
-    return False
-
-
-def n3_video():
-    """The bridge-video half of --experimental-n3-stream, after n3_adb.run turned adb on: push the bridge,
-    open `adb reverse`, start the relay and the bridge on the goggles, and send the PC screen. The bridge's
-    -R mode reconnects after a drop, so the stop is explicit: kill it and put the stock screen back."""
-    import deploy_goggles3 as deploy
-    import eyepiece_pc
-    import reverse_relay
-    adb = deploy.Adb(deploy.find_adb())
-    # The N3 bridge is the separate 0002 build in goggles-mods/dist-n3/ (swdec -> ION NV12 -> VIDEO0),
-    # NOT the default Goggles 3 receiver in deploy.DIST. Keeping them apart is what makes the default
-    # Goggles 3 receiver byte-for-byte equal to v1.6.7; this experimental path pushes its own binary.
-    bridge = deploy.DIST_N3 / 'eyepiece_bridge'
-    if not bridge.is_file():
-        say('[n3] the bridge binary is missing from the bundle: %s' % bridge)
+    # The firmware gate runs before ANY USB activity (bug B-063).
+    firmware = n3_firmware_arg(argv)
+    refusal = n3_firmware.gate_refusal(firmware)
+    if refusal:
+        say('[n3] %s' % refusal)
         return 1
-    # The USB gadget just re-enumerated into the adb composition; give the PC's adb server a moment to see it.
-    try:
-        subprocess.run([adb.adb, 'wait-for-device'], timeout=45, env=deploy.ADB_ENV,
-                       creationflags=deploy.NO_WINDOW)
-    except subprocess.TimeoutExpired:
-        say('[n3] the goggles did not show up on adb after activation; power-cycle them and repeat.')
+    encoder = n3_encoder_arg(argv)
+    if encoder is not None and encoder not in n3_video0.SUPPORTED_ENCODERS:
+        say('[n3] unsupported N3 encoder %s; choose one of: %s'
+            % (encoder, ', '.join(n3_video0.SUPPORTED_ENCODERS)))
         return 1
-    adb.shell('mkdir -p /data/local/tmp')
-    say('[n3] pushing the bridge to the goggles...')
-    adb.push(bridge, '/data/local/tmp/eyepiece_bridge')
-    adb.shell('chmod 755 /data/local/tmp/eyepiece_bridge')
-    if adb._run(['reverse', 'tcp:19000', 'tcp:19000']).returncode:
-        say('[n3] adb reverse tcp:19000 failed; the bridge could not reach the PC.')
+    code = n3_adb.run(log=say, firmware=firmware)   # the root command channel over the stock RNDIS composition
+    if code:
+        return code
+    # 1.8.1 (models lane, kept on the receiver path): Analog FPV (Keep) on this N3, from this PC or another, is
+    # never run over. The same read-only query as before (getprop + one `ls -d`), now over the root command
+    # channel, after the firmware gate and before ANY change on the goggles: no receiver push, the DJI screen
+    # untouched. The channel this start opened is closed again, as every other end of this path does.
+    kept = n3_analog_kept(lambda cmd: n3_adb.one_shot(cmd))
+    if kept:
+        say('[n3] ' + N3_ANALOG_KEPT_TEXT + ' (found: %s)' % ', '.join(kept))
+        n3_adb.stop_and_revert(log=say)
         return 1
-    try:
-        _serve, s_dev, s_pc = reverse_relay.start_relay(19000, 19001, log_fn=say)
-    except OSError as exc:
-        say('[n3] the relay could not listen on 127.0.0.1:19000/19001: %s' % exc)
-        return 1
-    # The trailing `start dji_glasses` is best effort only: when a stop closes the PC's adb client, the
-    # device-side shell may be gone before it runs (review of #235), so the restore below is the
-    # authoritative one and the dead man repeats it when the window is closed.
-    bridge_cmd = ('stop dji_glasses; /data/local/tmp/eyepiece_bridge -R -p 19000 -H -K -D sw -O plane:1 -M -1; '
-                  'start dji_glasses')
-    bridge_proc = subprocess.Popen([adb.adb, 'shell', bridge_cmd], stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, env=deploy.ADB_ENV, creationflags=deploy.NO_WINDOW)
-    say('[n3] the PC screen goes to the N3 through the bridge. Ctrl+C to stop; the stock screen comes back '
-        'when it stops, but root ADB stays on until --experimental-n3-stream --stop or a power cycle.')
-    # Closing the window, logging off or shutting Windows down skips the finally below (larynai: the
-    # bridge outlived the window), so the dead man sends the same restore within its ~5 s budget.
+    # Lead decision 3 (review 39): bring back train-181's console-close safety net. Closing the console
+    # window (or Windows log-off / shutdown) kills the process and skips the finally below, so the dead
+    # man sends one emergency restore over the channel within its short budget: DJI screen back, our
+    # receiver killed by full path, our folder removed, the root command channel closed.
     import deadman
-    session = {'bridge_up': True}
-    deadman.install(adb, active=lambda: session['bridge_up'], log=log_only,
-                    request_stop=lambda _adb, timeout: n3_restore_stock(_adb, log=log_only, timeout=timeout),
+    session = {'streaming': True}
+    deadman.install(None, active=lambda: session['streaming'], log=say,
+                    request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say, timeout=timeout),
                     keep_alive=lambda _adb: None)
-    sender = ['--host', '127.0.0.1', '--port', '19001', '--source', 'desktop',
-              '--encoder', 'libx264', '--x264-threads', '4', '--fps', '50']
     try:
-        eyepiece_pc.main(sender)
-        return 0
+        return n3_video0.run(log=say, encoder=encoder or 'd3d11-nvenc')
     finally:
-        session['bridge_up'] = False
-        if bridge_proc.poll() is None:
-            bridge_proc.terminate()
-            try:
-                bridge_proc.wait(5)
-            except subprocess.TimeoutExpired:
-                bridge_proc.kill()
-        n3_restore_stock(adb, log=say)
-        adb._run(['reverse', '--remove', 'tcp:19000'])
-        for sock in (s_dev, s_pc):
-            try:
-                sock.close()
-            except OSError:
-                pass
+        # Lead decision 1 (review 39): Stop, a dropped PC link and a window close must ALSO close the
+        # root command channel the stream path opened, exactly as --stop does, so nothing of ours is
+        # left running on the goggles afterwards. n3_adb.stop_and_revert kills the nc listener and, as a
+        # belt-and-braces, restores the screen and removes our folder again.
+        session['streaming'] = False
+        try:
+            n3_adb.stop_and_revert(log=say)
+        except OSError as exc:
+            say('[n3] could not close the command channel on stop (%s); '
+                'switch the goggles off and on to be sure.' % type(exc).__name__)
+
+
+def n3_analog_arg(argv, flag=None):
+    """The value of --analog-package (default) or another `flag` (FLAG=VALUE or FLAG VALUE), or None."""
+    flag = flag or N3_ANALOG_PKG_FLAG
+    for i, a in enumerate(argv):
+        if a.startswith(flag + '='):
+            return a.split('=', 1)[1].strip() or None
+        if a == flag and i + 1 < len(argv):
+            return argv[i + 1].strip() or None
+    return None
+
+
+def n3_analog_writes(argv):
+    """The channel's `writes` list from the --analog-writes JSON file; [] without one or when it cannot be read
+    (nothing declared: then any write the Try reports fails the check)."""
+    import json
+    path = n3_analog_arg(argv, N3_ANALOG_WRITES_FLAG)
+    try:
+        doc = json.loads(Path(path).read_text(encoding='utf-8')) if path else []
+    except (OSError, ValueError):
+        return []
+    return [w for w in doc if isinstance(w, str)] if isinstance(doc, list) else []
+
+
+N3_WRITES_RC = 6
+N3_WRITES_TEXT = ('The analog Try wrote files on the goggles that the analog channel does not list for this version, '
+                  'so it is refused: it is ended now and everything is put back.')
+
+
+def _n3_analog_verb(adb, package, verb, serial, incremental, writes=(), timeout=None):
+    """One verb of the analog package with the arguments the analog panel's runner passes on a Goggles 3
+    (analog_runner.Runner.params validates them, cli_args builds them; --no-service-mode, --accept-risk), in
+    this program's hidden mode, with the analog lock environment. After `try` its real writes (the CLI's final
+    `result.wrote`) are judged against the channel's `writes` with the N3's own rule (analog_runner.judge, model
+    e3t_zv300; the panel's check for N3 / Goggles 2 runs): a mismatch returns N3_WRITES_RC, any other outcome but
+    'done' its exit code (or 1), so n3_onebutton ends the Try and rolls back. Returns the exit code.
+    timeout: seconds for the verb (the dead man's emergency `end`, review F1); None = no limit."""
+    import json
+    import tempfile
+    from gui import analog_runner as ar
+    params = ar.Runner.params(verb, Path(package) / ar.ENTRY_NAME, adb=adb, expect_device=serial,
+                              expect_incremental=incremental, writes=list(writes), accept_risk=True,
+                              model='e3t_zv300')
+    run_dir = Path(tempfile.mkdtemp(prefix='gl-n3-analog-%s-' % verb))
+    args = ar.program_command() + [str(package)] + ar.Runner.cli_args(None, verb, params, run_dir)
+    say('[n3] analog %s: log in %s' % (verb, run_dir))
+    rc = subprocess.run(args, env=ar.child_env(ar.default_lock_path()), timeout=timeout).returncode
+    if verb != 'try':
+        return rc
+    try:
+        marker = json.loads((run_dir / ar.DONE_MARKER).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        marker = {}
+    final = ar.parse_final(marker.get('last_stdout') if isinstance(marker, dict) else None)
+    outcome, code = ar.judge('try', rc, final, writes=list(writes), model='e3t_zv300')
+    if outcome == 'not_as_declared':
+        say('[n3] ' + N3_WRITES_TEXT)
+        return N3_WRITES_RC
+    if outcome != 'done':
+        say('[n3] the analog Try did not start: %s%s' % (outcome, ' (%s)' % code if code else ''))
+        return rc or 1
+    return 0
+
+
+def n3_analog_mode(argv):
+    """--experimental-n3-analog (181-n3-onebutton): ONE start for the N3 analog Try, as the Goggles 3 runs it:
+    the firmware preflight (01.00.0900 only; 1000+ is told the DJI Assistant 2 downgrade is the user's own step),
+    DJI Assistant 2 closed (main()'s assistant_gate, as for every N3 mode since 2d7f0895), the temp-root channel
+    over the stock RNDIS composition (n3_adb, E420Z), the identity + Keep checks, root adb over TCP on that link,
+    then the analog package's `try` and on every end its `end` and the full rollback (n3_onebutton)."""
+    import subprocess
+    import deploy_goggles3
+    import n3_adb
+    import n3_onebutton
+    if '--stop' in argv:
+        return n3_adb.run(log=say, stop=True)
+    package = n3_analog_arg(argv)
+    firmware = n3_firmware_arg(argv)
+    refusal = n3_onebutton.n3_firmware.onebutton_refusal(firmware)
+    if refusal:                          # before anything else: no adb lookup, no USB
+        say('[n3] %s' % refusal)
+        return 1
+    if not package or not (Path(package).is_absolute() and (Path(package) / 'analog_cli.py').is_file()):
+        say('[n3] The one-button N3 analog needs the checked analog package folder (%s=FOLDER with '
+            'analog_cli.py). Nothing was sent to the goggles.' % N3_ANALOG_PKG_FLAG)
+        return 1
+    adb = deploy_goggles3.find_adb(log=lambda *_a, **_k: None)
+    writes = n3_analog_writes(argv)      # the channel's list the Try's real writes are judged against
+
+    def adb_connect(serial):
+        for _ in range(5):
+            r = subprocess.run([adb, 'connect', serial], capture_output=True, text=True, timeout=20)
+            if 'connected to' in (r.stdout or ''):
+                return True
+            time.sleep(1.0)
+        return False
+
+    # Review F1 (as n3_stream_mode, lead decision 3 of review 39): closing the console or the window, or Windows
+    # logging off or shutting down, ends the process and skips run()'s finally. The dead man then runs the same
+    # rollback within its short budget (n3_onebutton.emergency_stop): the analog package's `end`, the adb settings
+    # put back, the command channel closed (n3_adb.stop_and_revert). Installed only after the preflight and the
+    # package check, so a refused start installs nothing.
+    import deadman
+    state = n3_onebutton.new_state()
+    session = {'active': True}
+    deadman.install(None, active=lambda: session['active'], log=say,
+                    request_stop=lambda _adb, timeout: n3_onebutton.emergency_stop(
+                        state, timeout, log=say, shot=lambda cmd: n3_adb.one_shot(cmd),
+                        analog_end=lambda serial, inc, limit: _n3_analog_verb(adb, package, 'end', serial, inc,
+                                                                              writes, timeout=limit),
+                        close_channel=lambda: n3_adb.stop_and_revert(log=say)),
+                    keep_alive=lambda _adb: None)
+    try:
+        return _n3_onebutton_run(firmware, adb, package, writes, adb_connect, state)
+    finally:
+        session['active'] = False
+
+
+def _n3_onebutton_run(firmware, adb, package, writes, adb_connect, state):
+    """n3_analog_mode's chain with the real steps (n3_onebutton.run with this program's adb, package and writes)."""
+    import subprocess
+    import n3_adb
+    import n3_onebutton
+    return n3_onebutton.run(
+        firmware, log=say, state=state,
+        activate=lambda fw: n3_adb.run(log=say, firmware=fw),   # main() ran assistant_gate first (2d7f0895)
+        shot=lambda cmd: n3_adb.one_shot(cmd),
+        kept=n3_analog_kept,
+        adb_connect=adb_connect,
+        adb_disconnect=lambda serial: subprocess.run([adb, 'disconnect', serial], capture_output=True, timeout=20),
+        analog_try=lambda serial, inc: _n3_analog_verb(adb, package, 'try', serial, inc, writes),
+        analog_end=lambda serial, inc: _n3_analog_verb(adb, package, 'end', serial, inc, writes),
+        close_channel=lambda: n3_adb.stop_and_revert(log=say))
+
+
+def ask_retry(e):
+    """B-001: after the stop of LINK_DROP_TEXT or SERVICE_MODE_STOP_TEXT (main() returned, its finally ran the stop) a
+    person at this console may start again with R + Enter. Any other end, a redirected console, Ctrl+C or EOF: False."""
+    if not any(part in str(e) for part in (LINK_DROP_STOP_PART, SERVICE_MODE_STOP_PART)) or not _console_read():
+        return False
+    try:
+        keys_stop()                      # d1.3: the key thread ends before any input()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        answer = input('\n' + RETRY_PROMPT)
+    except (EOFError, KeyboardInterrupt):
+        return False
+    yes = (answer or '').strip().lower() == 'r'
+    log_only('console: try again after the stop of short connections: %s' % ('R pressed' if yes else 'no'))
+    return yes
 
 
 def run():
+    code = 0
+    while True:
+        code = _run_main()
+        if not isinstance(code, Fatal) or not ask_retry(code):
+            break
+        HELD_GUARD['again'] = True       # the next main() keeps the guard this process took
+        say('\nStarting again...')
+    code = 1 if isinstance(code, Fatal) else code
+    # R20-S1: main() returned, so the goggles are stopped. A second Ctrl+C from here never escapes run(), and
+    # run.state is final (from the stop's own verdict) before any log parsing; no step waits longer than before.
+    for step in (keys_stop,                # d1.3: the key thread ends before any offer or input()
+                 lambda: set_phase('ended'),
+                 lambda: feedback_end(code, stop_trouble())):
+        try:
+            step()
+        except KeyboardInterrupt:
+            pass
+    try:
+        _run_end(code)
+    except KeyboardInterrupt:
+        pass
+    return code
+
+
+def _run_main():
+    """One main() for run(): its exit code, or the Fatal itself (its text said) so run() may offer to start again."""
     code = 0
     try:
         main()
@@ -3376,26 +4200,13 @@ def run():
         code = ASSISTANT_OPEN_RC
         say('\n%s' % assistant_refusal(e))
     except Fatal as e:
-        code = 1
         say('\nProblem: %s' % e)
+        return e
     except Exception as e:  # noqa: BLE001
         code = 1
         import traceback
         log_only(traceback.format_exc())
         say('\nUnexpected problem: %s' % e)
-    # R20-S1: main() returned, so the goggles are stopped. A second Ctrl+C from here never escapes run(), and
-    # run.state is final (from the stop's own verdict) before any log parsing; no step waits longer than before.
-    for step in (keys_stop,                # d1.3: the key thread ends before any offer or input()
-                 lambda: set_phase('ended'),
-                 lambda: feedback_end(code, stop_trouble())):
-        try:
-            step()
-        except KeyboardInterrupt:
-            pass
-    try:
-        _run_end(code)
-    except KeyboardInterrupt:
-        pass
     return code
 
 

@@ -225,6 +225,10 @@ _PAUSED_RE = re.compile(r'\|\s*paused (\S+)')
 _PLAYER_HELD_RE = re.compile(r'^360: [^|]* (?:paused|end)\s*(?:\||$)')
 PICTURE_STOPPED_LINE = 'picture stopped:'      # t3-b r2: = eyepiece_pc.PICTURE_STOPPED + ':' (test checks it)
 PICTURE_BACK_LINE = 'picture back:'            # t3-b r2: = eyepiece_pc.PICTURE_BACK + ':'
+# Lane 182-b006 (adversary review): the sender's 3 s counters line and its cause line (= eyepiece_pc.FLOW_PREFIX,
+# LOW_RATE_PREFIX; a test checks it) come right after the stats line and carry no `shown` counter. They are never
+# progress: as "no counter" lines they kept the keep-alive alive on a frozen picture, every 3 s.
+FLOW_LINES = ('picture flow 3 s:', 'Low picture rate:')
 
 
 class ShownProgress:
@@ -243,6 +247,8 @@ class ShownProgress:
             if line.startswith(PICTURE_BACK_LINE):
                 self.retry = False                  # the retry reached the confirmed picture
                 return True
+            if line.startswith(FLOW_LINES):
+                return False                        # lane 182-b006: the stats line alone tells `shown` growth
             m = _SHOWN_RE.search(line)
             if m is None:
                 return not self.retry               # no counter: deploy step, probe, restart reason (today)
@@ -273,6 +279,7 @@ def stats_progress(line):
     - t3-b r2: the sender's RETRY, from a `picture stopped:` line (False) to a `picture back:` line (True): only
       real `shown` growth is progress; every other line, paused or malformed ones too, is False. RETRY ends the
       run within SHOWN_BACK_S, so the keep-alive cannot lapse on a stream that recovers;
+    - the sender's 3 s counters line and its cause line (FLOW_LINES): False, always (lane 182-b006);
     - no `shown N dropped` counter in the line (deploy steps, encoder probes, restart reasons): True, as every
       line was before;
     - counter present and the stream is paused (`paused` field not `False`) or the 360 player is paused or at

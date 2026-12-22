@@ -1,5 +1,10 @@
 # 1.7.1: the Analog FPV panel and the first screen (spec r3, no code)
 
+> **Superseded order (17.12.2026, T17-4):** the "Try first" order of the cards below is cancelled by the owner's
+> decision of 17.12: Keep (permanent install) is the first offer, Try follows as the choice for people who are not
+> sure yet. Branch `wip/180-keep-default`, lane [180-keep](../180-keep.md). Read every "Try first" in this spec as
+> "Keep first".
+
 Why: the owner, 13.12.2026 ~13:40 UTC: the 1.7.0 Analog FPV button opens a pile of GitHub buttons; people should read
 it here, press one button to switch analog on with the newest colour version, a new analog version must arrive without
 a new Goggles Link release, and non-programmers are taught to join. ~14:10 UTC: colour was already checked on

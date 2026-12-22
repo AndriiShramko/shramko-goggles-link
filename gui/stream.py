@@ -55,6 +55,12 @@ STOPPING_BUSY_TEXT = 'The previous session is still stopping. Wait a moment and 
 STARTING_TEXT = 'Starting...'
 STOPPING_TEXT = 'Stopping: the goggles go back to their own state...'
 STOPPED_TEXT = 'Stopped. The goggles are back to their own state.'
+# 183-stopfix R1 / 5c: the window's stop ended, but the launcher's own checked stop could not confirm that the goggles are
+# back (adb offline at the stop, the watchdog did not finish and SELinux still reads permissive, a receiver left, a cut
+# stop step): never the success words then (shramko_goggles_link.stop_unconfirmed, LauncherCore.stop_end)
+STOP_UNCONFIRMED_TEXT = ('The session stopped with a problem: this program could not confirm that the goggles are back '
+                         'to their own state. Switch the goggles off and on before you fly (hold the power button, '
+                         'switch off, switch on). If something still looks wrong after that, send a report.')
 # u164 I2: the Goggles 2 / Integra path reads no goggles state, so its stop never claims the goggles went back.
 BRIDGE_STOPPING_TEXT = 'Stopping...'
 BRIDGE_STOPPED_TEXT = 'Stopped.'
@@ -71,6 +77,7 @@ STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their 
 ENDED_TEXT = 'The session ended.'
 # FA2-2a (G8 A2, lead 26): the program's exit never ends the process while a session thread still runs.
 CLOSING_TEXT = 'The program is closing: nothing new is started.'
+RECEIVING_TEXT = 'The Goggles → PC tab is receiving the goggles\' picture. Stop it there first.'   # lane 181-recv
 ANALOG_BUSY_TEXT = 'The Analog FPV panel is using the goggles. Start again when it is done.'
 ANALOG_AFTER_TRY_TEXT = ('Analog FPV may still run on the goggles. Switch the goggles off and on (or press End in '
                          'Analog FPV), then press Check my goggles and start again.')
@@ -78,7 +85,11 @@ ANALOG_KEEP_TEXT = ('Analog FPV (Keep) is installed on goggles used with this PC
                     ' and agree to pause Analog FPV until you switch the goggles off. Or open Analog FPV, press Remove, then switch the goggles off and on.')
 ANALOG_POWER_CYCLE_TEXT = ('Analog FPV may still run on the goggles until they are switched off. Switch the goggles '
                            'off and on, then press Check my goggles and start again.')
-ANALOG_GATE_TEXTS = {'after_try': ANALOG_AFTER_TRY_TEXT, 'keep': ANALOG_KEEP_TEXT,
+# 1.8.1: Keep on N3 / Goggles 2 (gui/analog.py keep_gate 'keep_model'): no record gives a way to pause it there
+ANALOG_KEEP_MODEL_TEXT = ('Analog FPV (Keep) is installed on these goggles, and this program cannot pause it on this '
+                          'model yet, so the PC screen did not start. To use the PC screen, remove Analog FPV in the '
+                          'Analog FPV panel first; you can Keep it again later.')
+ANALOG_GATE_TEXTS = {'after_try': ANALOG_AFTER_TRY_TEXT, 'keep': ANALOG_KEEP_TEXT, 'keep_model': ANALOG_KEEP_MODEL_TEXT,
                      'power_cycle': ANALOG_POWER_CYCLE_TEXT}   # gui/analog.py pc_screen_gate(); else ANALOG_BUSY_TEXT
 # 172-keep-screen: a PC screen start on goggles with Analog FPV (Keep) asks P1 (orchestrator/tg_coexist.py TEXTS['P1'],
 # the same words; tests/test_gui_keep_screen_172.py pins them) instead of the Remove text. The page (shell.html
@@ -86,6 +97,14 @@ ANALOG_GATE_TEXTS = {'after_try': ANALOG_AFTER_TRY_TEXT, 'keep': ANALOG_KEEP_TEX
 ANALOG_PAUSE_TEXT = ("These goggles have Analog FPV (Permanent). The PC screen pauses it: ANALOG leaves the goggles' "
                      'menu until you switch the goggles off and on. Continue?')
 ANALOG_PAUSE_CODE = 'analog_pause'
+# 1.8.0 B-001: the launcher stopped after LINK_DROP_MAX short connections in a row (its LINK_DROP_TEXT, the goggles
+# stopped first); the end carries this code and the page offers Try again (the bar's Start with the same settings)
+RECONNECT_LIMIT_CODE = 'reconnect_limit'
+RECONNECT_LIMIT_PART = 'kept ending soon after the start, so this program stopped'
+# review-39 F1: the same stop when the last of them was goggles on USB that did not go into service mode in time (its
+# SERVICE_MODE_STOP_TEXT): the page asks Try again with that reason and advice, not the cable's
+SERVICE_MODE_LIMIT_CODE = 'service_mode_limit'
+SERVICE_MODE_LIMIT_PART = 'did not go into service mode within'
 # 172-c m5: the end card of a session that ended at P1 states what happened (the question lives only in the dialog, so
 # after Cancel no "Continue?" stays on the card without a button)
 ANALOG_PAUSE_END_TEXT = ('These goggles have Analog FPV (Permanent). It was left running, so the PC screen did not '
@@ -123,6 +142,44 @@ def _pause_scope(on):
 EXIT_WAIT_TEXT = ('Stopping: the goggles finish their current step safely, then the program closes. '
                   'Keep the cable in.')
 EXIT_WAIT_SLICE_S = 0.5
+EXIT_WAIT_MAX_S = 90.0        # review of b99dae91 item 3: then the window-close wait goes on only while it must
+
+
+def clock_text(t=None):
+    """Wall-clock time with milliseconds for the stop trace lines (HH:MM:SS.mmm)."""
+    t = time.time() if t is None else t
+    return time.strftime('%H:%M:%S', time.localtime(t)) + '.%03d' % int((t % 1) * 1000)
+
+
+_MASK = {}       # the masking context of this process (feedback.make_ctx: user and PC names, home folders, a salt)
+MASK_FAILED = '(text not kept: it could not be masked)'
+
+
+def prepare_mask():
+    """183-stopfix review 5: the full masking context (feedback.make_ctx asks Windows for the account's display name,
+    GetUserNameExW, which can wait on a domain controller) is built at the session's start in the session thread
+    (Session._worker), never in the Stop path. Never raises."""
+    try:
+        import feedback
+        if _MASK.get('ctx') is None:
+            _MASK['ctx'] = feedback.make_ctx()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def masked(text):
+    """183-stopfix item 4 (review of 182-stopreconnect): a stop trace line carries a step's error text (adb's words, an
+    exception), which may hold a serial, a user path or the PC name. It goes through the report's own masking first
+    (orchestrator/feedback.sanitise, the rules every report line passes). Never raises; if masking fails the text is
+    left out, never written as it was."""
+    try:
+        import feedback
+        ctx = _MASK.get('ctx') or _MASK.get('quick')
+        if ctx is None:      # review 5: before prepare_mask() ran: no display-name call here (full_name given)
+            ctx = _MASK['quick'] = feedback.make_ctx(full_name='')
+        return feedback.sanitise(str(text), ctx)
+    except Exception:  # noqa: BLE001
+        return MASK_FAILED
 WAITING_TEXT = 'Waiting for the goggles...'
 PICTURE_TEXT = 'The goggles are showing your screen.'
 
@@ -138,6 +195,7 @@ STEPS = {                     # step_id: (state, step_n, steps_total, plain word
     'picture': ('waiting', 4, 5, 'Starting the picture'),
     'confirmed': ('picture', 5, 5, 'Picture confirmed'),
     'switch_on': ('waiting', 1, 5, 'Waiting for the goggles to answer'),    # texts.AT_THE_MOMENT (u161-ux item 4)
+    'no_driver': ('waiting', 2, 5, "Waiting for Windows to set up the goggles' USB connection"),   # B-075
     'request': ('stopping', 1, 3, 'Asking the goggles to stop'),
     'receiver': ('stopping', 2, 3, 'Stopping the receiver'),
     'selinux': ('stopping', 3, 3, 'Returning the goggles to their own state'),
@@ -147,17 +205,26 @@ STOP_STEPS = ('request', 'receiver', 'selinux')
 # per-step `usual_s` is sent: none was measured). Owner's U4 words for the start; the stop's from STOP_LATE_TEXT.
 FIRST_START_HINT = 'The first start can take up to ~40 s.'
 STOP_HINT = 'If this takes long, the goggles return to their own state by themselves within about 20 s.'
+# B-075 (1.8.4): the launcher's NO_DRIVER_TEXT / NO_INTERFACE_TEXT state (on USB, no MI_04): its own step and hint, so
+# the step's timer never runs under "The first start can take up to ~40 s." while Windows has no driver for the goggles
+NO_DRIVER_HINT = ('Plug the cable into another USB port on the PC itself, then switch the goggles off and on again. '
+                  'If that does not help, restart the PC.')
 STEP_HINT = {'looking': 'Switch the goggles on and connect them to this PC with a USB cable.',
              'service': FIRST_START_HINT, 'install': FIRST_START_HINT, 'picture': FIRST_START_HINT,
-             'request': STOP_HINT, 'receiver': STOP_HINT, 'selinux': STOP_HINT, 'switch_on': texts.SWITCH_ON_HINT}
+             'request': STOP_HINT, 'receiver': STOP_HINT, 'selinux': STOP_HINT, 'switch_on': texts.SWITCH_ON_HINT,
+             'no_driver': NO_DRIVER_HINT}
 # what to do now (the "at the moment" hint), not a "taking long" line: shown after 1 s, not the block's default 20 s
-STEP_USUAL_S = {'switch_on': 1}
+# B-075 (lead, review of 595c72f0): 'no_driver' begins with the launcher's first line after ~30 s of settling; its
+# advice (NO_DRIVER_HINT) shows 60 s later, at the launcher's NO_DRIVER_ADVICE_S (90 s without MI_04), not at once
+STEP_USUAL_S = {'switch_on': 1, 'no_driver': 60}
 # The launcher's own milestone lines (say() / log_only(), leading spaces stripped) that begin a step. The other
 # steps come from the hooks: looking = instance guard, service = stream_rounds begins (reach_service_mode),
 # confirmed = on_picture, request / receiver = the window's stop (S1 steps 1 and 2).
 LINE_STEPS = (
     ('Waiting for the goggles', 'looking'),              # AbsentWait; also after a lost cable
     ('Goggles found on USB', 'service'),
+    ('Windows shows the goggles on USB, but', 'no_driver'),      # B-075: NO_DRIVER_TEXT, NO_INTERFACE_TEXT
+    ('Still waiting for Windows to set up the goggles', 'no_driver'),   # NO_DRIVER_STILL_TEXT
     ('The goggles are back on USB', 'service'),
     ('Service mode is on. Installing the receiver', 'install'),
     ('Receiver is running. Starting the picture', 'picture'),
@@ -213,14 +280,16 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           STOPPED_TEXT: 'stopped', BRIDGE_STOPPING_TEXT: 'stopping_bridge', BRIDGE_STOPPED_TEXT: 'stopped_bridge',
           NOTHING_RUNS: 'nothing_runs', STOP_LATE_TEXT: 'stop_late', ENDED_TEXT: 'ended',
           CLOSING_TEXT: 'closing', EXIT_WAIT_TEXT: 'exit_wait', WAITING_TEXT: 'waiting', PICTURE_TEXT: 'picture',
-          FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', STEP_HINT['looking']: 'looking_hint',
+          FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', NO_DRIVER_HINT: 'no_driver_hint', STEP_HINT['looking']: 'looking_hint',
           BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
-          PROBLEM_TEXT: 'problem',
+          PROBLEM_TEXT: 'problem', STOP_UNCONFIRMED_TEXT: 'stop_unconfirmed',
           NOT_STARTED_TEXT: 'nothing_started',
           ANALOG_BUSY_TEXT: 'analog_busy', ANALOG_AFTER_TRY_TEXT: 'analog_after_try',
-          ANALOG_KEEP_TEXT: 'analog_keep', ANALOG_POWER_CYCLE_TEXT: 'analog_power_cycle',   # lane 171-analog 6a item 1
+          ANALOG_KEEP_TEXT: 'analog_keep', ANALOG_KEEP_MODEL_TEXT: 'analog_keep_model',
+          ANALOG_POWER_CYCLE_TEXT: 'analog_power_cycle',   # lane 171-analog 6a item 1
           ANALOG_PAUSE_TEXT: 'analog_pause',                                                  # 172-keep-screen
-          ANALOG_PAUSE_END_TEXT: 'analog_pause_end'}                                          # 172-c m5
+          ANALOG_PAUSE_END_TEXT: 'analog_pause_end',                                          # 172-c m5
+          RECEIVING_TEXT: 'receiving'}                                                        # lane 181-recv
 for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS)):
     for _sid, _row in _tbl.items():
         _KNOWN.setdefault(_row[3], _pre + _sid)
@@ -236,6 +305,15 @@ def _language():
     if now - _LANG[0] > LANG_TTL_S or _LANG[0] == 0.0:
         _LANG[1], _LANG[0] = i18n.current(), now
     return _LANG[1]
+
+
+def _receiving():
+    """Lane 181-recv: True while the Goggles -> PC tab receives (gui/recv/session.receiving)."""
+    try:
+        from gui.recv import session as recv_session
+    except Exception:  # noqa: BLE001 - no receiver in this build: nothing receives
+        return False
+    return recv_session.receiving()
 
 
 def shown(text):
@@ -299,6 +377,12 @@ MODE_CHANGE_LINE = 'A game in exclusive fullscreen changed the screen mode, so t
 GAME_LOAD_LINE = re.compile(r'autotune step-down: \d+ fps [\d.]+ Mbit/s -> (\d+) fps [\d.]+ Mbit/s, restarting[^\n]*?'
                             r'\(reason: low send fps ([\d.]+)/55 over ')
 BUSY_REASON = 'the capture helper busy'
+# Lane 182-b006 (B-006): eyepiece_pc.low_rate_line -> ONE 'notice' event {kind, id 'low_fps', n = pictures a second
+# that reach the goggles, fps = the asked rate, cause 'link', gpu None, text}; Home shows home.low_fps_link. It speaks
+# between 55 and 95 fps too (no step there). Only the measured link is named (adversary review, lead's decision): a
+# game_load step-down stays its own notice with the advice to cap the game's frame rate, as in 1.8.1.
+LOW_RATE_LINE = re.compile(r'Low picture rate: (\d+) of (\d+) pictures a second reach the goggles; measured cause: '
+                           r'(link) ')
 PROCESSOR_LINE = re.compile(r'Streaming with processor \(x264\) \(\w+[^)]*\), (\d+) frames per second\.')
 STALL_LINE = 'The encoder gave no picture for '
 NVENC_OLD_CARD_LINE = re.compile(r"This program's FFmpeg needs NVIDIA driver (\d+)[\d.]* or newer for NVENC, and "
@@ -306,7 +390,7 @@ NVENC_OLD_CARD_LINE = re.compile(r"This program's FFmpeg needs NVIDIA driver (\d
                                  r'a driver update does not help and the processor encodes')
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'vbv_cut', 'encoder', 'encoder_preset', 'capture',
-                 'chain')
+                 'chain', 'encoder_mbit', 'vbv_bytes')
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
 POSE_EVERY_S = 0.2            # the 'pose' event: at most this often, only when the sender read a new head pose
@@ -473,10 +557,25 @@ class Events:
                     return
             for prefix, step_id in self._lines:
                 if s.startswith(prefix):
+                    if step_id == 'selinux' and self._lost_path_stop():
+                        return                          # 183-stopfix 3b: a reconnect follows, not the end
                     self.status(step_id)
                     return
         except Exception:  # noqa: BLE001
             pass
+
+    def _lost_path_stop(self):
+        """183-stopfix 3b (G8 1.8.2 A/B, 20.12): True when a 'bridge stopped' line is the receiver stop of a lost
+        connection, not the session's end: the launcher still runs its rounds (core phase 'stream': eyepiece_pc.run's
+        own finally calls stop_once on GogglesLost, and a setup round's unwind stops too) and the window's stop has not
+        begun (no stop step yet). Then stream_rounds reconnects, and a stop step here hid the reconnect's install,
+        picture and confirmed steps and took Stop away until the window closed. The window's stop (request, receiver)
+        and main()'s own stop after the rounds (phase 'stop') still show 'selinux', and no start step follows them
+        (_status). A core without a phase (tests' fakes) keeps the old mapping."""
+        core = getattr(self._s, '_core', None)
+        with self._slock:
+            began = self.step_id in STOP_STEPS
+        return not began and getattr(core, 'phase', None) == 'stream'
 
     def slow_draw_line(self, s):
         """u164-q Q2: True for the session's slow-draw line; the first one while the session runs becomes the
@@ -542,7 +641,10 @@ class Events:
         try:
             found = None
             m = GAME_LOAD_LINE.search(s)
-            if m and BUSY_REASON not in s:
+            low = LOW_RATE_LINE.search(s)
+            if low:
+                found = ('low_fps', {'n': int(low.group(1)), 'fps': int(low.group(2)), 'cause': low.group(3)})
+            elif m and BUSY_REASON not in s:
                 found = ('game_load', {'n': int(float(m.group(2))), 'fps': int(m.group(1))})
             elif PROCESSOR_LINE.search(s):
                 found = ('processor', {'n': int(PROCESSOR_LINE.search(s).group(1))})
@@ -613,12 +715,20 @@ class Events:
             self._cap_steps = getattr(self, '_cap_steps', 0) + 1      # review 34 m2: the encoder's cut shrinks per event
         if self._buffer_for is not None and 'mbit' in values and 'vbv_ms' not in values:
             try:        # u164-hz F2: a step to another bitrate gets another buffer (the 1 MiB cut depends on it)
-                from gui.home import _buffer
-                values['vbv_ms'], values['vbv_cut'] = _buffer(*self._buffer_for, mbit=values['mbit'],
-                                                                cap_steps=getattr(self, '_cap_steps', 0))
+                from gui.home import _buffer_values
+                values.update(_buffer_values(*self._buffer_for, mbit=values['mbit'],
+                                             cap_steps=getattr(self, '_cap_steps', 0),
+                                             fps=values.get('fps') or self._now.get('fps')))
             except Exception:  # noqa: BLE001 - the window never breaks the stream
                 pass
         self._now.update(values)
+        if self._steps is not BRIDGE_STEPS:
+            try:        # lane 182-b006: the NVENC per-fps cap (the run log's `encoder bitrate` line), None = not cut
+                from gui.home import _encoder_mbit
+                self._now['encoder_mbit'] = _encoder_mbit(self._now.get('fps'), self._now.get('mbit'),
+                                                          self._now.get('encoder'))
+            except Exception:  # noqa: BLE001 - the window never breaks the stream
+                self._now['encoder_mbit'] = None
         if change is not False:
             self._change = change
         payload = dict(self._now, path='bridge' if self._steps is BRIDGE_STEPS else 'receiver', change=self._change)
@@ -701,8 +811,8 @@ class Events:
             if isinstance(mbit, (int, float)) and not isinstance(mbit, bool) and mbit > 0:
                 values['mbit'] = float(mbit)
             if plan is not None:
-                from gui.home import _buffer
-                values['vbv_ms'], values['vbv_cut'] = _buffer(plan, str(encoder), values.get('mbit'))
+                from gui.home import _buffer_values     # 182-b006: the window shows vbv_bytes, not vbv_ms
+                values.update(_buffer_values(plan, str(encoder), values.get('mbit'), fps=values.get('fps')))
             self._settings(**values)
         except Exception:  # noqa: BLE001 - the window never breaks the stream
             pass
@@ -736,6 +846,10 @@ def end_extra(events, text):
     code = getattr(events, 'end_code', None)
     if not code and CONSENT_REFUSED_PART in str(text or ''):
         code = texts.CONSENT_CODE
+    if not code and RECONNECT_LIMIT_PART in str(text or ''):
+        code = RECONNECT_LIMIT_CODE      # B-001: the page asks "Try again" (shell.html, same start as the bar's)
+    if not code and SERVICE_MODE_LIMIT_PART in str(text or ''):
+        code = SERVICE_MODE_LIMIT_CODE   # review-39 F1: the same Try again, its own reason and advice
     return {'code': code} if code else {}
 
 
@@ -819,6 +933,8 @@ class Session(js.Session):
                 return js.fail('closing', shown(CLOSING_TEXT))
             if self._thread is not None:
                 return js.fail('busy', shown(STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT))
+            if _receiving():        # lane 181-recv: the Goggles -> PC tab receives; one use of the goggles at a time
+                return js.fail('receiving', shown(RECEIVING_TEXT))
             import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
             import winpnp
             try:
@@ -865,10 +981,20 @@ class Session(js.Session):
             return js.fail('refused', shown(text or NOT_STARTED_TEXT))
         return js.ok(kind=kind)
 
+    def note(self, text):
+        """182-stopreconnect (re-review item 2): one stamped 'stop trace' line in the session's run log, for the next
+        live run (G8 T1's lost Stop). 183-stopfix item 4: a step's error text in it is masked (masked()). Never raises,
+        never waits on the session."""
+        log = getattr(self._core, '_log', None)
+        if log is not None:
+            self._call(log, 'stop trace %s: %s' % (clock_text(), masked(text)))
+
     def clean_stop(self, reason):
+        self.note('clean_stop(%s) arrived' % (reason,))
         with self._lock:
             th, kind = self._thread, self._kind
             if th is None:
+                self.note('clean_stop(%s): nothing runs' % (reason,))
                 return js.ok(clean=True, code=NOTHING_RUNS_CODE, text=shown(NOTHING_RUNS))
             if self._stop_evt is not None:
                 evt, owner = self._stop_evt, False
@@ -876,8 +1002,11 @@ class Session(js.Session):
                 evt, owner = threading.Event(), True
                 evt.result = None
                 self._stop_evt = evt
+        self.note('clean_stop(%s): %s' % (reason, 'runs the stop' if owner else
+                                          'joins the stop already running (or given up)'))
         if not owner:
             evt.wait(self._join_s + REQUEST_BUDGET_S + 5)
+            self.note('clean_stop(%s): the joined stop %s' % (reason, 'answered' if evt.is_set() else 'did not answer'))
             return evt.result or js.ok(clean=False, text=shown(STOP_LATE_TEXT))
         result = js.ok(clean=False, text=shown(STOP_LATE_TEXT))
         try:
@@ -897,13 +1026,21 @@ class Session(js.Session):
         with self._lock:
             self._closing = True
 
-    def wait_ended(self, slice_s=EXIT_WAIT_SLICE_S):
+    def wait_ended(self, slice_s=EXIT_WAIT_SLICE_S, max_s=None):
         """Block until no session thread of this process is alive. Every exit calls it after clean_stop: a stop
         that gave up (STOP_LATE: a launcher step, e.g. an adb call inside a deploy step, has not reached its own
         safe point) is never followed by a process exit that kills that thread mid-step (rule 5: a killed run
         leaves permissive, /vendor rw). No upper bound: the launcher's own steps end by their own time-outs; while
-        it waits the window shows 'stopping' with EXIT_WAIT_TEXT. Returns True when it had to wait."""
-        told = False
+        it waits the window shows 'stopping' with EXIT_WAIT_TEXT. Returns True when it had to wait.
+        Review of b99dae91 item 3, re-review item 1 (never leave people's devices changed): after EXIT_WAIT_MAX_S the
+        window says it again and the run log says why; the exit goes on early only when the core says nothing on the
+        goggles can be left half-done (`exit_safe`: the picture runs with this session's watchdog watching, or main()
+        returned). While the closed order's pre-guard window is open (SESSION['wd_pending']: SELinux permissive, no
+        watchdog yet, e.g. in permissive_first on a slow link), a setup step or a stop step runs, it keeps waiting:
+        those steps end by their own time-outs (adb 60 s each) and the park points."""
+        told = late = False
+        limit = EXIT_WAIT_MAX_S if max_s is None else max_s
+        end = time.monotonic() + limit
         while True:
             with self._lock:
                 th, kind = self._thread, self._kind
@@ -913,7 +1050,30 @@ class Session(js.Session):
                 told = True
                 self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(EXIT_WAIT_TEXT),
                                       'step': shown(EXIT_WAIT_TEXT)})
+            if time.monotonic() >= end:
+                safe, why = self._exit_safe()
+                if safe:
+                    self.note('window exit: the session thread still runs after %.0f s, nothing on the goggles is '
+                              'mid-step (%s): the exit goes on' % (limit, why))
+                    self._emit('status', {'state': 'error', 'kind': None, **shown_pair(STOP_LATE_TEXT)})
+                    return told
+                if not late:
+                    late = True
+                    self.note('window exit: still waiting after %.0f s: %s' % (limit, why))
+                    self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(EXIT_WAIT_TEXT),
+                                          'step': shown(EXIT_WAIT_TEXT), 'since': round(time.monotonic(), 3)})
             th.join(slice_s)
+
+    def _exit_safe(self):
+        """(safe, why) from the core's exit_safe(); a core without it, or any error, is never safe."""
+        check = getattr(self._core, 'exit_safe', None)
+        if check is None:
+            return False, 'this core cannot say whether a step on the goggles runs'
+        try:
+            safe, why = check()
+            return safe is True, str(why)
+        except Exception as e:  # noqa: BLE001 - doubt keeps the wait
+            return False, 'the check failed (%s)' % (str(e)[:120],)
 
     # -- internals ------------------------------------------------------------------------------------------
     def _call(self, fn, *a):
@@ -931,17 +1091,30 @@ class Session(js.Session):
             self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(stop_texts(kind)[0])})
         begin = getattr(self._core, 'begin_stop', None)
         if begin is not None:
+            self.note('step 0 begin_stop: start')
             self._call(begin)                           # 0. no new round, no adb query after a lost connection
-        self._call(self._core.request_stop)             # 1. dead-man stop request (only while ours runs)
+            self.note('step 0 begin_stop: end')
+        self.note('step 1 request_stop: start')
+        req = self._call(self._core.request_stop)       # 1. dead-man stop request (only while ours runs)
+        self.note('step 1 request_stop: end: %s' % (req,))
         if ev is not None:
             ev.status('receiver')                       # U4 stop step 2; 'bridge stopped' in the log = step 3
+        self.note('step 2 interrupt: start')
         if th.is_alive():
-            self._call(self._core.interrupt, th)        # 2. = console Ctrl+C
+            got = self._call(self._core.interrupt, th)  # 2. = console Ctrl+C
+        else:
+            got = 'skipped: the session thread already ended'
+        self.note('step 2 interrupt: end: %s' % (got,))
+        t0 = time.monotonic()
         th.join(self._join_s)                           # 3. the launcher's own finally: stop_once, web360_stop
         joined = not th.is_alive()
+        self.note('step 3 join: %s after %.1f s' % ('the session thread ended' if joined else
+                                                    'the session thread still runs', time.monotonic() - t0))
         if joined:                                      # 4. never concurrently with the launcher's own stop
+            self.note('step 4 stop_once, web360_stop: start')
             self._call(self._core.stop_once)
             self._call(self._core.web360_stop)
+            self.note('step 4 stop_once, web360_stop: end')
         code, text = self._end or (0, '')
         clean = joined and not code
         out = stop_texts(kind)[1] if clean else (text or STOP_LATE_TEXT)
@@ -953,16 +1126,18 @@ class Session(js.Session):
         self._emit('session_end', dict({'kind': kind, 'reason': str(reason), 'clean': clean, **shown_pair(out)}, **extra))
         # 'ended' (not 'idle'): the result stays on Home until the next Start (home.IDLE_STATES; G8 A, lead 26)
         self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
+        self.note('end message queued: clean=%s, state %s' % (clean, 'ended' if clean else 'error'))
         return js.ok(clean=clean, text=shown(out))
 
     def _worker(self, kind, options, events):
         code, text = 1, ''
+        prepare_mask()                 # 183-stopfix review 5: in the session thread, before any Stop can need it
         try:
             try:
                 with _pause_scope(getattr(events, 'pause_ok', False)):
                     code, text = self._core.run(options, events)
             except KeyboardInterrupt:
-                code, text = 0, stop_texts(kind)[1]
+                code, text = self._stop_end(kind)
             except Exception as e:  # noqa: BLE001 - a session never takes the window down
                 code, text = 1, 'Unexpected problem: %s' % (e,)
                 try:
@@ -970,9 +1145,20 @@ class Session(js.Session):
                 except Exception:  # noqa: BLE001
                     pass
         except KeyboardInterrupt:      # the stop's Ctrl+C landed in a handler above
-            code, text = 0, stop_texts(kind)[1]
+            code, text = self._stop_end(kind)
         finally:
             self._ended(kind, code, text, events)
+
+    def _stop_end(self, kind):
+        """(code, text) of a session the stop's Ctrl+C ended outside the core's own run(): the core's verdict
+        (LauncherCore.stop_end, 183-stopfix R1 / 5c) when it has one, else the kind's stopped words. Never raises."""
+        end = getattr(self._core, 'stop_end', None)
+        if end is not None and kind != BRIDGE_KIND:
+            try:
+                return end()
+            except BaseException:  # noqa: BLE001 - a late Ctrl+C or an error: the verdict below is not claimed
+                return 1, STOP_UNCONFIRMED_TEXT
+        return 0, stop_texts(kind)[1]
 
     def _ended(self, kind, code, text, events=None):
         # 172 item 1: P1 said no (WindowHooks.ask_pause: nobody was asked) and the launcher refused P1_win: the person's
@@ -1093,6 +1279,12 @@ class WindowHooks:
                 core.phase = 'stop'      # main()'s finally (stop_once, web360_stop) runs next: never interrupted
             _flush()                     # a Ctrl+C sent just before lands here, not inside that finally
 
+    @property
+    def reach_cancel(self):
+        """Review of b99dae91 item 3: the service-mode wait of stream_rounds (reach_within's `cancel`) ends at its next
+        check once the window's stop began (ServiceModeCancelled, then this park point), with no time limit there."""
+        return self.core.stopping
+
     def park(self):
         if self.core.stopping.is_set() and self.core.phase in ('setup', 'stream'):
             self.core.requested.wait(REQUEST_BUDGET_S + 0.5)   # the dead-man request first, then the launcher's stop
@@ -1142,6 +1334,8 @@ class LauncherCore:
         self.requested.set()
         self.finished = False         # main() returned: its own finally (stop_once, web360_stop) has run
         self._plock = threading.Lock()   # phase changes and the Ctrl+C injection never interleave
+        self._owner = None            # the thread that runs main() (the stream's park point acts only there)
+        self._stream_parked = False   # the stream's park point raised for this session's stop (once)
 
     def begin_stop(self):
         self.requested.clear()        # Session._stop sends the dead-man request right after this
@@ -1160,6 +1354,7 @@ class LauncherCore:
 
         def on_stats(line):
             base_stats(line)
+            self._park_in_stream()       # 182-stopreconnect: a stream after a lost Ctrl+C ends at its next stats line
             try:
                 events.stats(line, held.get('stats'))
             except Exception:  # noqa: BLE001
@@ -1187,6 +1382,22 @@ class LauncherCore:
                 pass
 
         args.on_stats, args.on_picture, args.on_goggles_log = on_stats, on_picture, on_goggles_log
+
+    def _park_in_stream(self):
+        """182-stopreconnect (G8 train T1): the stream's park point. The stop's Ctrl+C is one asynchronous exception;
+        CPython drops one raised inside a finalizer or callback ("Exception ignored in"), and then the session
+        streamed on after Stop until the window closed. Once the stop began, the session thread's next stats line
+        raises KeyboardInterrupt (= console Ctrl+C) after the dead-man request; other threads are never touched.
+        Review of b99dae91 item 2: once per stop, and never from a line of the stream's own cleanup (eyepiece_pc
+        in_cleanup: ffmpeg's end, the reader, the pan thread and the socket are always ended)."""
+        if (self.stopping.is_set() and not self._stream_parked and self.phase in ('setup', 'stream')
+                and threading.current_thread() is self._owner):
+            cleaning = getattr(self._ep, 'in_cleanup', None)
+            if cleaning is not None and cleaning():
+                return
+            self._stream_parked = True
+            self.requested.wait(REQUEST_BUDGET_S + 0.5)
+            raise KeyboardInterrupt
 
     def _pose_pump(self, held, events, every_s=None):
         """Section 12 item 1: the 'pose' event for the 360 indicator from the sender's stats dict (the one on_picture
@@ -1246,6 +1457,8 @@ class LauncherCore:
         self.stopping.clear()
         self.requested.set()
         self.finished = False
+        self._owner = threading.current_thread()
+        self._stream_parked = False
         self.phase = 'setup'
         code, text = 0, ''
         streams = (sys.stdout, sys.stderr)
@@ -1253,7 +1466,7 @@ class LauncherCore:
         try:
             sl.main(list(options), hooks)
         except KeyboardInterrupt:
-            code, text = 0, STOPPED_TEXT
+            code, text = self.stop_end()     # 183-stopfix R1 / 5c: the success words only from a confirmed stop
         except SystemExit as e:
             if isinstance(e.code, int) or e.code is None:
                 code = e.code or 0
@@ -1280,6 +1493,24 @@ class LauncherCore:
         self._close_log(streams)
         return code, text
 
+    def stop_end(self):
+        """183-stopfix R1 / 5c: (code, text) of a session that the window's stop (= console Ctrl+C) ended. STOPPED_TEXT
+        only when the launcher's own checked stop confirmed the goggles are back; else (1, STOP_UNCONFIRMED_TEXT) and
+        the reason in the run log. Since 1bad9107 every Ctrl+C end said "back to their own state", also when the stop
+        logged "receiver not stopped ... switch the goggles off and on" (adb offline) or RECOVERY (the watchdog did
+        not finish, SELinux still permissive). The reason is the stop's own verdict (shramko_goggles_link
+        stop_unconfirmed), never a log line; a launcher without it keeps the old words."""
+        verdict = getattr(self.launcher(), 'stop_unconfirmed', None)
+        try:
+            why = verdict() if verdict is not None else ''
+        except Exception as e:  # noqa: BLE001 - doubt is not a confirmed stop
+            why = 'the stop verdict could not be read (%s)' % (masked(str(e)[:120]),)
+        if not why:
+            return 0, STOPPED_TEXT
+        self._log('window stop: the goggles could not be confirmed back to their own state (%s); the end says so'
+                  % (masked(why),))
+        return 1, STOP_UNCONFIRMED_TEXT
+
     def _problem_line(self, text):
         """The console's `Problem: ...` line (run() in the launcher) for a session the window runs: the run log and the
         report signature need it; without it an adb that is not found left an error exit with no reason (08.12)."""
@@ -1303,9 +1534,45 @@ class LauncherCore:
 
     # -- S1 steps -------------------------------------------------------------------------------------------
     def interrupt(self, th):
-        with self._plock:             # never once main()'s finally may have begun (phase 'stop' / 'idle')
+        # never once main()'s finally may have begun (phase 'stop' / 'idle'); bounded (182-stopreconnect): a stop
+        # step never waits without end, the park points end the session when this Ctrl+C is not sent
+        if not self._plock.acquire(timeout=REQUEST_BUDGET_S):
+            return 'lock not taken in %.1f s (phase %s): interrupt skipped' % (REQUEST_BUDGET_S, self.phase)
+        try:
+            fb = getattr(self.launcher(), 'FB', None)
+            if isinstance(fb, dict) and fb.get('stop_open'):
+                # 183-stopfix review 4: the launcher's checked stop runs (the lost path's stop_once inside eyepiece_pc.run's
+                # finally, phase 'stream'): a Ctrl+C would cut it part-way. It is waited for, as main()'s own stop is
+                # (phase 'stop'); right after it the rounds' park point (begin_stop ran) raises KeyboardInterrupt
+                return ('lock taken, phase %s: interrupt skipped: the checked stop of the receiver runs; the park point '
+                        'after it ends the session' % self.phase)
             if self.phase in ('setup', 'stream') and th.ident is not None:
                 _interrupt_thread(th)
+                return 'lock taken, phase %s: interrupt sent' % self.phase
+            return 'lock taken, phase %s: interrupt skipped' % self.phase
+        finally:
+            self._plock.release()
+
+    def exit_safe(self):
+        """Re-review of a0a40bb8 item 1: (True, why) only when ending the process now leaves nothing on the goggles
+        half-done: main() returned (its own stop ran), or the picture runs (launcher phase 'stream', between the
+        rounds' steps) with this session's watchdog watching (no SESSION['wd_pending']) and no stop step open
+        (FB['stop_open']). Else (False, why): main()'s steps before the rounds or its finally, a setup step (service
+        mode, deploy, permissive_first, its unwind), or the closed order's pre-guard window."""
+        phase = self.phase
+        if phase == 'idle':
+            return True, "main() returned: the launcher's own stop ran"
+        if phase != 'stream':
+            return False, 'launcher phase %s (its own steps before the rounds, or its stop)' % phase
+        session = getattr(self.deploy, 'SESSION', None) or {}
+        fb = getattr(self._sl, 'FB', None) or {}
+        if session.get('wd_pending'):
+            return False, 'SELinux is permissive and no watchdog of this session watches yet (wd_pending)'
+        if fb.get('stop_open'):
+            return False, 'the checked stop of the receiver runs'
+        if fb.get('phase') != 'stream':
+            return False, 'a setup step runs (launcher phase %s)' % (fb.get('phase'),)
+        return True, "the picture runs and this session's watchdog watches"
 
     def active(self):
         if self.deploy is None:
@@ -1320,8 +1587,10 @@ class LauncherCore:
             self.requested.set()
 
     def _request_stop(self):
-        if self.adb is None or not self.active():
-            return None
+        if self.adb is None:
+            return 'request skipped: adb not known yet'
+        if not self.active():
+            return 'request skipped: session inactive'
         result = {}
 
         def send():
@@ -1335,7 +1604,7 @@ class LauncherCore:
         th.start()
         th.join(REQUEST_BUDGET_S)
         self._log('window stop: dead-man stop request %s' % ('sent' if result.get('ok') else
-                                                             'not taken (%s)' % result.get('err', 'no answer')))
+                                                             'not taken (%s)' % masked(result.get('err', 'no answer'))))
         return 'sent' if result.get('ok') else 'failed'
 
     def stop_once(self):

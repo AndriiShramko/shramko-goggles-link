@@ -57,7 +57,8 @@ def test_each_form_is_the_deploy_and_bridge_sentence():
 FORM_KEYS = {'py.texts.adb_not_listed': (), 'py.texts.setup_failed': (), 'py.texts.setup_again': (),
              'py.texts.setup_link_lost': (), 'py.texts.setup_lost_line': ('n',), 'py.texts.report_fw_line': (),
              'py.texts.report_line': (), 'py.texts.link_drop_hint': (), 'py.texts.link_drop_stop': ('n',),
-             'py.texts.link_drop_last': (), 'py.texts.silent_block': (), 'py.texts.adb_lost_setup': ('where', 'words'),
+             'py.texts.link_drop_last': (), 'py.texts.service_mode_stop': ('n',),     # review-39 F1
+             'py.texts.silent_block': (), 'py.texts.adb_lost_setup': ('where', 'words'),
              'py.texts.loader_failed': (), 'py.texts.nvenc_old_card': ('card', 'installed', 'need'),
              'py.texts.no_nvidia_amd_model': ('cards', 'code', 'model'), 'py.texts.only_identity': ()}
 

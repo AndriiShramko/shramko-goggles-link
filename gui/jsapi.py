@@ -49,14 +49,18 @@ EVENTS = {
                    "refusal, 'analog_pause' = ask P1, Continue = home.pause_analog(True) restarts that start)}",
     # u164-q Q2 (lead 33): once per 360 session when its page keeps drawing slowly (gui/stream.Events.slow_draw_line)
     'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh'|'nvenc_driver'|'mode_change'|'game_load'|'processor'|"
-                   "'encoder_stall'|'nvenc_old_card', 'n': int, 'gpu': str|None, 'text': str}  (English text; "
-                   "game_load adds 'fps': int, nvenc_old_card 'card': str; the 360 screen shows video360.slow_draw / "
+                   "'encoder_stall'|'nvenc_old_card'|'low_fps', 'n': int, 'gpu': str|None, 'text': str}  (English "
+                   "text; game_load adds 'fps': int, low_fps 'fps': int and 'cause': 'link', "
+                   "nvenc_old_card 'card': str; the 360 screen shows video360.slow_draw / "
                    "video360.slow_draw_nogpu, Home home.nvenc_driver / home.mode_change / home.game_load / "
-                   "home.processor / home.encoder_stall / home.nvenc_old_card)",
+                   "home.processor / home.encoder_stall / home.nvenc_old_card / home.low_fps_link)",
     # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
     'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
                    "'vbv_frames': int|None, 'encoder': str|None, 'encoder_preset': str|None, 'capture': str|None, "
-                   "'chain': 'gpu'|'copy'|None, "
+                   "'chain': 'gpu'|'copy'|None, 'encoder_mbit': float|None (lane 182-b006: the bitrate the "
+                   "encoder really gets when the NVENC per-fps cap lowers 'mbit', else None), "
+                   "'vbv_bytes': int|None (lane 182-b006: the encoder buffer the window shows, the largest one "
+                   "picture may be; 'vbv_ms' and 'vbv_cut' come with it, ms never shown), "
                    "'change': None | {'why': 'step_down'|'step_up'|'idr_cap'|'bridge_fallback'|'bridge_slow', "
                    "'from': {'fps', 'mbit'}, 'to': {'fps', 'mbit'}}}  (gui/stream.Events.settings_line). "
                    "encoder_preset = the words the sender passes to the encoder (eyepiece_pc.encoder_words, review 29 "
@@ -69,7 +73,8 @@ EVENTS = {
                    "(gui/analog.py AnalogApi.snapshot; the drawer renders it with ggl.on('analog', …))",
 }
 
-SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report', 'n3_stream')
+SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report', 'n3_stream',
+                 'n3_analog')
 STOP_REASONS = ('button', 'window', 'exception', 'signal', 'exit', 'ended')
 WEB360_TARGETS = ('deovr', 'youtube')          # or an http(s) address, as `--web360=<address>`
 REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/feedback.TRIGGERS
@@ -82,9 +87,14 @@ DEOVR_TIME_PATH = '/go/deovr-time?from=goggles-app&v={version}&open={open}&track
 SIM_LINK_KINDS = ('fly', 'more', 'sound')      # = gui/sim.LINKS keys (lane D); the page passes a kind, never a URL
 COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'idea', 'help')   # no 'recommendation' (owner 04.12)
 UPDATE_WHERE = ('banner', 'about')             # the Download buttons of the update notice (= utm_content)
+FUND_WHERE = ('header', 'community')           # 1.8.0: the two Support the project buttons (community.support)
 COMMUNITY_FEED_URLS = (                        # lane D: the only network reads of the Community tab, in this order
     'https://raw.githubusercontent.com/AndriiShramko/shramko-goggles-link/update-feed/community.json',
     'https://cdn.jsdelivr.net/gh/AndriiShramko/shramko-goggles-link@update-feed/community.json',
+)
+ECOSYSTEM_FEED_URLS = (                        # issue #288: the "Our projects for DJI goggles" list, next to community.json
+    'https://raw.githubusercontent.com/AndriiShramko/shramko-goggles-link/update-feed/ecosystem.json',
+    'https://cdn.jsdelivr.net/gh/AndriiShramko/shramko-goggles-link@update-feed/ecosystem.json',
 )
 
 
@@ -181,7 +191,8 @@ class HomeApi:
         `preset` = the chip shown as chosen ('' | None = Auto). Reads no goggles (Home's last listing gives the path);
         autotune.analyse() reads this PC's graphics cards and monitors on every call.
         ok(chosen=str, path='receiver'|'bridge', problem=str ('' or why the Goggles 3 plan could not be read),
-        receiver={'' (Auto) | preset: {'preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset',
+        receiver={'' (Auto) | preset: {'preset', 'fps', 'mbit', 'encoder_mbit', 'vbv_frames', 'vbv_bytes', 'vbv_ms',
+        'vbv_cut', 'encoder', 'encoder_preset',
         'may_step': bool, 'measured': bool}} | None  (autotune.plan with the sender's ffmpeg, as the sender's start;
         measured = from this PC's `--tune-full` cache; encoder_preset = the words the sender passes to the encoder,
         eyepiece_pc.encoder_words),
@@ -223,9 +234,10 @@ class GogglesApi:
         """Remember the device for the next session (= --goggles <bus_name>). ok(bus_name=...) | fail('unknown')."""
         raise NotImplementedError
 
-    def watch_web360(self, target, fov):
+    def watch_web360(self, target, fov, drag=None):
         """Watch DeoVR 360 / YouTube 360 / an address: one click. target in WEB360_TARGETS or an http(s) address;
-        fov in degrees or None (default of the sender). -> Session.run_session('web360', ['--web360=<target>',
+        fov in degrees or None. Optional drag = signed [horizontal, vertical] gains for a URL.
+        -> Session.run_session('web360', ['--web360=<target>',
         ...]) and, for deovr, one GET to DEOVR_COUNT_PATH (not followed, failure ignored)."""
         raise NotImplementedError
 
@@ -248,10 +260,27 @@ class GogglesApi:
         Session.run_session('n3_report', ['--experimental-n3-report'])."""
         raise NotImplementedError
 
-    def n3_stream(self, risk_ack):
-        """Experimental N3 picture. fail('risk_not_accepted') unless risk_ack is True; else
-        Session.run_session('n3_stream', ['--experimental-n3-stream']). The launcher refuses unless the one DJI
-        device on USB is an N3 by name; Stop brings the DJI screen back (n3_video's finally, n3_restore_stock)."""
+    def n3_stream(self, risk_ack, firmware=None):
+        """Experimental N3 picture. fail('risk_not_accepted') unless risk_ack is True; then the firmware gate
+        (bug B-063): fail('n3_firmware_missing') with no firmware, fail('n3_firmware_blocked') unless `firmware`
+        is one where a user got the picture (01.00.0900 / 01.00.0400); else Session.run_session('n3_stream',
+        ['--experimental-n3-stream', '--n3-firmware=' + firmware]). The launcher also refuses unless the one DJI
+        device on USB is an N3 by name; Stop brings the DJI screen back and removes the receiver (n3_video0.run).
+        A refusal of a picked firmware carries help=True: the window then offers n3_firmware_help()."""
+        raise NotImplementedError
+
+    def n3_analog(self, risk_ack, firmware=None):
+        """181-n3-onebutton: one start for the N3 analog Try. fail('risk_not_accepted') unless risk_ack is True;
+        fail('n3_firmware_missing') with no firmware; fail('n3_firmware_blocked', help=True, downgrade=bool) unless
+        it is 01.00.0900 (downgrade True on 1000+: the DJI Assistant 2 downgrade is the user's own step; nothing
+        starts); fail('n3_no_package') without the analog panel's checked N3 package; else
+        Session.run_session('n3_analog', ['--experimental-n3-analog', '--n3-firmware=01.00.0900',
+        '--analog-package=' + folder])."""
+        raise NotImplementedError
+
+    def n3_firmware_help(self):
+        """181-n3: open the N3 firmware page (docs/n3-firmware.md: how to check, update or roll back) in the
+        browser. ok(url) or fail('no_browser'). A fixed page; nothing goes to the goggles."""
         raise NotImplementedError
 
 
@@ -260,7 +289,8 @@ class ReportApi:
 
     def build(self, trigger):
         """Build a feedback.Report for `trigger` (REPORT_TRIGGERS) via the launcher's report_build().
-        ok(ticked=[int], groups={n: title}, preview=str, sha256=str)."""
+        ok(ticked=[int], groups={n: title}, preview=str, sha256=str, contact_ok=bool, contact=str); `contact` = the
+        e-mail kept from the last report (1.8.0: the field is required; '' when none is kept)."""
         raise NotImplementedError
 
     def toggle(self, group):
@@ -268,7 +298,8 @@ class ReportApi:
         raise NotImplementedError
 
     def set_note(self, text, contact):
-        """Note and e-mail (group 5). ok(ticked=..., preview=..., sha256=...)."""
+        """Note and e-mail (group 5, ticked by the field). ok(ticked=..., preview=..., sha256=..., contact_ok=bool);
+        an empty `contact` deletes the kept e-mail."""
         raise NotImplementedError
 
     def preview(self):
@@ -277,7 +308,8 @@ class ReportApi:
 
     def send(self):
         """The one consent: send exactly the last preview (launcher report_send / feedback.send; queued when offline).
-        ok(sent=bool, queued=bool, id=str|None, text=str) | fail(...)."""
+        ok(sent=bool, queued=bool, id=str|None, text=str) | fail(...); fail('no_contact') without a valid e-mail
+        with group 5 (1.8.0); a valid one is kept for the next report."""
         raise NotImplementedError
 
 
@@ -333,9 +365,26 @@ class CommunityApi:
         """u161-ux S2 item 9: the Build it with us panel. ok(links={contributing, good_first, roadmap, start_here,
         ideas: url} (fixed GitHub links, opened through open()), prompt=str (the repository, AGENTS.md, the program
         version and `problem` without e-mail, paths, links or serials), version=str, recv={recv_plan, recv_prompt,
-        recv_issue: url} (u167-recv-tab: the doors of the Goggles to PC / phone tab), building={vista_repo,
+        recv_issue: url} (u167-recv-tab: the doors of the Goggles -> PC tab, which receives the goggles' LiveView
+        picture on this PC: ReceiveApi), building={vista_repo,
         recv_issue, phone_page, n3_firmware: url} (1.6.8: the Being built now list of this panel; 1.6.9 adds
         phone_page, the page of the phone apps on our site). Opens and sends nothing."""
+        raise NotImplementedError
+
+    def fund(self):
+        """1.8.0 (T17-13, owner 17.12): the fund line next to Support the project. The one read: GET
+        community.FUND_STATUS_URL (the project site's /api/fund/status: no query, no identifier, no cookie, 3 s, at
+        most 64 KB, no redirect off that host), started by the first fund() of the run (the window's start), never
+        repeated (a failed read is not retried). Only two values survive the validation: ok(balance={amount: int
+        (cents, >= 0), currency: str (three capitals)} | None (no answer, not 'live', or not valid: the window hides
+        the line), pending=bool (the read still runs after the capped wait: the window asks once more)). Opens
+        nothing."""
+        raise NotImplementedError
+
+    def support(self, where):
+        """1.8.0: open the project's Open Collective page (community.FUND_URL, fixed in the code; the page passes no
+        address, the fund answer never changes it) in the default browser; `where` in FUND_WHERE (the button).
+        ok(url=...) | fail('unknown', ...) | fail('no_browser', ...). No payment happens in the program."""
         raise NotImplementedError
 
 
@@ -420,18 +469,74 @@ class AnalogApi:
         raise NotImplementedError
 
 
+class ReceiveApi:
+    """Lane 181-recv (gui/recv/api.py): the "Goggles -> PC" tab. Receives the DJI Goggles 3 liveview (OTG Wired
+    Connection to Computer: a RNDIS adapter, H.264 over UDP from 192.168.60.2:9003); sends the goggles only
+    the stream request and its acknowledgements. Goggles in this program's service mode (adb) instead: the relay
+    /data/local/tmp/ggl_lvrelay (tools/goggles-recv/lvrelay, SHA-256 pinned) reads the same service on the goggles
+    and its output comes over `adb exec-out`; no network step. One receive at a time; refused while
+    Session.busy() (and Session.run_session refuses with 'receiving' while this receives).
+    Every action answers {'ok': bool, 'message': i18n key, 'detail': plain text or ''}; message keys only
+    shell.rx_msg_idle|busy_pc|no_adapter|several|needs_setup|setup_cancelled|setup_failed|waiting_picture|live|
+    picture_stopped|no_ffmpeg|saved|record_failed|error|tile_off, and for the Screen Cast source
+    tg_no_goggles|tg_not_installed|tg_busy|tg_no_frames|tg_ended. Second source 'screencast' (gui/recv/screencast.py):
+    tinkerglass' Screen Cast mod over tinkerglass' USB mode, the whole goggles screen; it launches the mod's bridge
+    over the control link and never switches the goggles' USB mode or installs anything."""
+
+    def state(self):
+        """{'phase': 'idle'|'preparing'|'waiting_link'|'waiting_picture'|'live'|'stopping'|'error', 'message': key,
+        'detail': str, 'preview_url': '/recv/live.mjpg?k=<token>' or '' (same origin, MJPEG multipart),
+        'recording': bool, 'record_file': str, 'folder': str, 'stats': {'width', 'height', 'fps', 'mbps',
+        'pictures', 'dropped', 'seconds'} (numbers or None), 'can_start': bool,
+        'net': 'no_adapter'|'several'|'needs_setup'|'ready'|'unknown', 'source': 'live'|'screencast' (of the last
+        start), 'sources': ['live'] or ['live', 'screencast'] (while goggles in tinkerglass' USB mode are found),
+        'step': 'service_mode' while Start's service-mode step runs (phase 'preparing': the button is an enabled Stop)
+        else '', 'fallback': why service mode was not used while the session on the goggles' USB network path runs
+        because of it, else ''}.
+        Never waits for the network read or the USB look."""
+        raise NotImplementedError
+
+    def start(self, opts):
+        """Start receiving; `opts` = {'record': bool, 'source': 'live' (default) | 'screencast'}. Refused (busy_pc)
+        while the PC -> goggles session runs. 'screencast' skips the network step."""
+        raise NotImplementedError
+
+    def stop(self):
+        """Stop receiving; a recording is remuxed to .mp4 on the way out (state shows stopping, then idle/saved)."""
+        raise NotImplementedError
+
+    def record(self, on):
+        """Start (True) or end (anything else) recording while receiving: raw .h264, remuxed by copy to .mp4."""
+        raise NotImplementedError
+
+    def setup_network(self):
+        """Give the goggles' adapter (USB VID_2CA3&PID_0020 only) 192.168.60.1/24 with one Windows elevation
+        prompt. ok | setup_cancelled | setup_failed (detail = why)."""
+        raise NotImplementedError
+
+    def choose_folder(self):
+        """The recordings folder (pywebview folder dialog); detail = the chosen folder. Kept in settings.json (window
+        block, `recv_folder`) and read back on the next start; a saved folder that no longer exists -> Videos."""
+        raise NotImplementedError
+
+    def open_folder(self):
+        """Open the recordings folder in Explorer (made when missing)."""
+        raise NotImplementedError
+
+
 class Desktop:
     """The `js_api` object. Built by lane A's host with the lanes' handlers and lane A's Session. `sim` and
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
     def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None,
-                 analog=None):
+                 analog=None, receive=None):
         self.home = home
         self.goggles = goggles
         self.report = report
         self.sim = sim if sim is not None else SimApi()
         self.community = community if community is not None else CommunityApi()
         self.update = update if update is not None else UpdateApi()
+        self.receive = receive if receive is not None else ReceiveApi()     # lane 181-recv: Goggles -> PC tab
         self._session = session
         self._version = version
         if analog is not None:
@@ -452,12 +557,18 @@ class Desktop:
     def closing(self):
         """S1: bound by the host to pywebview's window `closing` event. Returns True (let the window close) only
         after Session.clean_stop('window') returned."""
+        close_receive = getattr(self.receive, '_close', None)    # lane 181-recv: a recording is saved first
+        if close_receive is not None:
+            try:
+                close_receive()
+            except Exception:  # noqa: BLE001 - the S1 stop below runs in any case
+                pass
         self._session.clean_stop('window')
         return True
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'update': UpdateApi, 'analog': AnalogApi}
+              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi}
 
 
 def public_methods(cls):

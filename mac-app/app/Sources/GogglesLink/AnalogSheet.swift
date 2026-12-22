@@ -5,6 +5,9 @@ import SwiftUI
 /// of it is in this app. The facts are those of its README and of its release page (11 December 2026).
 struct AnalogSheet: View {
     let onClose: () -> Void
+    /// The helper's analog command (AppModel.analogCommand); nil: the panel says the helper is missing.
+    var command: BackendCommand?
+    var texts: AnalogTexts = .bundled()
 
     private static let width: CGFloat = 480
 
@@ -25,11 +28,12 @@ struct AnalogSheet: View {
                     A third alpha for the bench. The picture is clean up close but black and white, in one \
                     eyepiece, it splits into lagging bands on fast turns, and nobody has measured the delay yet. At your own risk.
                     """)
-                Fact(text: "Only Goggles 3 with firmware 01.00.1400.")
                 Fact(text: """
-                    It starts from a Windows PC. Help us bring it to the Mac: you can begin without goggles.
+                    DJI Goggles 3, and DJI Goggles N3 and Goggles 2 when the signed analog channel lists them \
+                    (experimental).
                     """)
             }
+            AnalogPanelView(command: command, texts: texts)
             Label {
                 Text("Do not fly with it. The picture can stop at any moment.")
                     .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
@@ -39,12 +43,10 @@ struct AnalogSheet: View {
             .panel(tint: .orange, padding: 10)
             DoorGrid {
                 GridRow {
-                    DoorCard(title: "Start it on a Mac", detail: "The Mac task. No goggles needed to begin.",
-                             link: .analogOnMac)
                     DoorCard(title: "I want to help", detail: "Say hello and pick something", link: .analogJoin)
+                    DoorCard(title: "The project", detail: "What works and what does not", link: .analogProject)
                 }
                 GridRow {
-                    DoorCard(title: "The project", detail: "What works and what does not", link: .analogProject)
                     DoorCard(title: "Tasks", detail: "Everything that is open", link: .analogTasks)
                 }
             }

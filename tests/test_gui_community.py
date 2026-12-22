@@ -416,7 +416,9 @@ def test_build_feed_is_deterministic_on_the_real_contributors_and_the_snapshot_i
 def test_the_screen_order_texts_and_photo():
     root = parse(PAGE)
     heads = [' '.join(n.text().split()) for n in root.iter() if n.tag in ('h3',)]
-    assert heads == ['Honor board of the week', 'Everyone who helped', 'Join us — no programming needed']
+    assert heads == ['Our projects for DJI goggles', 'Honor board of the week', 'Everyone who helped',
+                     'Join us — no programming needed',
+                     'Support the project financially']          # 1.8.0 T17-13: last, after the ways to help
     assert 'Nobody yet this week: be the first.' in root.text()
     cards = [n for n in root.children if 'card' in n.cls()]
     assert 'author' in cards[0].cls()
@@ -463,7 +465,7 @@ def test_the_screen_icons_labels_and_no_remote_content():
 def test_spec_bundles_the_lane_d_modules():
     spec = (ROOT / 'packaging' / 'ShramkoGogglesLink-Setup.spec').read_text(encoding='utf-8')
     block = spec[spec.index('# --- lane D: gui modules/datas ---'):spec.index('# --- end lane D ---')]
-    assert "hiddenimports += ['gui.sim', 'gui.community']" in block
+    assert "hiddenimports += ['gui.sim', 'gui.community', 'gui.ecosystem']" in block
     assert "(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui')" in spec           # snapshot + photo ride with gui/ui
 
 

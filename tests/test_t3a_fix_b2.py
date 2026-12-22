@@ -131,6 +131,21 @@ def _with_vbv(args):
     return args
 
 
+def _with_time_keyframes(args):
+    """The one change lane 182-b006 makes to a 1.4.0 command: `-force_key_frames expr:not(mod(n,N))` becomes the
+    same period by picture time (`keyframe_force_expr`, fps from the grabber's rate), with the start keys of lane
+    182-startstall on every encoder; -g N is left as it is."""
+    args = list(args)
+    if '-force_key_frames' not in args:
+        return args
+    i = args.index('-force_key_frames') + 1
+    m = re.fullmatch(r'expr:not\(mod\(n,(\d+)\)\)', args[i])
+    fps = re.search(r'(?:framerate[= ]|rate=)(\d+)', ' '.join(args))
+    if m and fps:
+        args[i] = ep_pc.keyframe_force_expr(int(fps.group(1)), int(m.group(1)))
+    return args
+
+
 def _with_bt709(args):
     """The one change issue #199 makes to a 1.4.0 command: a Windows copy chain (ddagrab with hwdownload, or
     gdigrab) tells swscale to convert with BT.709, limited range, and the stream is tagged with it right after
@@ -192,7 +207,7 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
     # default (`_with_vbv`). Issue #199: the Windows copy chains convert with BT.709 and tag the stream
     # (nothing changes on Linux and macOS, or on an NVIDIA or AMD zero-copy chain); the Intel vpp_qsv chains
     # convert to BT.709 limited (`_with_qsv_bt709`, PR #390)
-    base = [_with_vbv(c) for c in old[3]]
+    base = [_with_time_keyframes(_with_vbv(c)) for c in old[3]]      # lane 182-b006: keyframes by time
     want = [_with_vdenc(c) for c in base] if vdenc else base
     assert sys.platform != 'win32' or want == base
     want = [_with_qsv_bt709(_with_bt709(c)) for c in want]
@@ -206,7 +221,7 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
     for c in old[2]:
         if 'scale_d3d11=w=' in c:
             continue
-        c = ' '.join(_with_vbv(c.split(' ')))
+        c = ' '.join(_with_time_keyframes(_with_vbv(c.split(' '))))
         lp = ' '.join(_with_vdenc(c.split(' ')))
         probes += [lp] if lp == c or vdenc else [lp, c]
     assert now[2] == [' '.join(_with_qsv_bt709(_with_bt709(c.split(' ')))) for c in probes]

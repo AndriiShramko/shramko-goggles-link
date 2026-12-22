@@ -33,8 +33,9 @@ def test_nvenc_quality_preset_and_vbv_of_two_frames_at_50():
     cmd = e.encoder_command('ffmpeg', 'desktop', 50, 50, 0, 1, encoder='h264_nvenc',
                             encoder_preset=autotune.ENCODER_PRESET['quality']['h264_nvenc'], vbv_frames=2)
     assert _opt(cmd, '-preset') == 'p4' and _opt(cmd, '-tune') == 'ull'
-    assert _opt(cmd, '-bufsize') == str(2 * 50_000_000 // 50)
-    assert _opt(cmd, '-b:v') == '50000000'
+    # lane 182-b006: NVENC gets at most 0.8 Mbit/s per picture a second, 40 Mbit/s at 50 fps (2 pictures of it)
+    assert _opt(cmd, '-bufsize') == str(2 * 40_000_000 // 50)
+    assert _opt(cmd, '-b:v') == '40000000'
 
 
 def test_qsv_latency_keeps_low_delay_brc_and_defaults_stay():

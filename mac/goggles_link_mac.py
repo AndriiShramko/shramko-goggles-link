@@ -33,6 +33,7 @@ for p in (ROOT / 'orchestrator', ROOT / 'eyepiece-pc'):
 import goggles_usb  # noqa: E402
 import deploy_goggles3 as deploy  # noqa: E402
 import instance_guard  # noqa: E402
+import notices  # noqa: E402
 import service_mode  # noqa: E402
 from _paths import resource_path  # noqa: E402
 import tinkerglass_guard  # noqa: E402,F401 - tests reach it through this module
@@ -41,6 +42,30 @@ from service_mode import BUSY_MAX_ROUNDS, SILENT_MAX_S  # noqa: E402,F401 - the 
 
 def say(msg):
     print(msg, flush=True)
+
+
+STOP_WAIT_S = 10        # --stop-receiver: how long it waits for a copy that is ending
+
+
+def take_one_copy_guard(args):
+    """#69: one running copy per Mac, as the Windows and Linux launchers and the Mac app (mac-app/). Every run takes
+    it right after the options, before the first USB, adb or goggles contact: two copies would install, stop and
+    restore the same goggles at once, and --detect claims the USB interface and does the handshake. -> the Guard, or
+    None when --stop-receiver goes on without it."""
+    if args.stop_receiver:
+        # the rescue waits a little for a copy that is ending (the menu-bar app's Stop right before it), and is
+        # never refused
+        guard = instance_guard.wait_free(
+            STOP_WAIT_S, lambda: say('Another copy is still running; waiting for it to end (at most %d s)...'
+                                     % STOP_WAIT_S), log=say, sleep=time.sleep)
+        if guard is None:
+            say('The other copy is still running; stopping the receiver anyway.')
+        return guard
+    guard = instance_guard.acquire(log=say)
+    if guard is None:
+        say(notices.BUSY_OTHER_MODE.replace('{mode}', '--detect').rstrip() if args.detect else SECOND_COPY_TEXT)
+        raise SystemExit(SECOND_COPY_RC)
+    return guard
 
 
 class NoGoggles(SystemExit):
@@ -125,6 +150,15 @@ def main():
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
     args, rest = p.parse_known_args()
 
+    guard = take_one_copy_guard(args)
+    try:
+        return run(args, rest)
+    finally:
+        if guard is not None:
+            guard.release()          # after the stop that gives the goggles back
+
+
+def run(args, rest):
     if args.detect:
         g = wait_for_goggles()
         say('Interfaces: %s' % '; '.join(g.iface_summary))
@@ -138,13 +172,6 @@ def main():
         if result != 'finished':
             raise SystemExit('receiver cleanup is incomplete (%s)' % result)
         return
-
-    # One copy per Mac (contract 1), as the Windows launcher and the Mac app (mac-app/): two of them would install,
-    # stop and restore the same goggles at once. --stop-receiver and --detect above never ask.
-    guard = instance_guard.acquire(log=say)
-    if guard is None:
-        say(SECOND_COPY_TEXT)
-        raise SystemExit(SECOND_COPY_RC)
 
     # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier
     # run (already_deployed) has its watchdog too, so this run keeps it alive and stops it on SIGHUP as well.
@@ -165,10 +192,14 @@ def main():
         say('Streaming to the goggles (Ctrl+C to stop)...')
         import eyepiece_pc
 
-        # SIGTERM (the app's Stop) should unwind cleanly like Ctrl+C does
-        def _on_sigterm(*_):
-            raise KeyboardInterrupt
-        signal.signal(signal.SIGTERM, _on_sigterm)
+        # #69: SIGTERM and SIGHUP stay with deadman.install(): Deadman.on_signal sends the stop request to the
+        # goggles at once and ends the process. Not with --no-restore: the receiver must stay (the menu-bar app's
+        # zoom and restart end the launcher with SIGTERM and start it again), so SIGTERM unwinds like Ctrl+C and
+        # sends nothing.
+        if args.no_restore:
+            def _on_sigterm(*_):
+                raise KeyboardInterrupt
+            signal.signal(signal.SIGTERM, _on_sigterm)
         try:
             deadman.run_stream(eyepiece_pc, ['--source', args.source, '--headtrack', *rest])
         except KeyboardInterrupt:
@@ -186,7 +217,6 @@ def main():
         if ours and not args.no_restore and not args.no_stream:
             service_mode.tie_before_stop(adb)
             stopped = deploy.stop_receiver(adb, log=say, warn=say)
-        guard.release()
     return streamed and stopped == 'finished'
 
 

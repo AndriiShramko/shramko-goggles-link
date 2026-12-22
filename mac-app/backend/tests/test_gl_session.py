@@ -426,6 +426,49 @@ class Callbacks(unittest.TestCase):
         args.on_stats('the picture moves')
         self.assertIn('progress', calls)
 
+    def test_counters_lines_do_not_keep_a_frozen_picture_alive(self):
+        # lane 182-b006 (adversary review): the sender's 3 s `picture flow 3 s:` line after each stats line made
+        # the real deadman.stats_progress say "progress" while `shown` stood still, so the keep-alive never lapsed
+        import deadman
+        deps, calls, slept = make_deps()
+        deps.deadman.stats_progress = deadman.stats_progress
+        rec = Recorder()
+        args = deps.eyepiece_pc.parse_args([])
+        gl_session._wire_callbacks(deps, FakeAdb(), args, rec.emitter, lambda: None)
+        stats = ('1 | shown 500 dropped 0 | send 70.0 fps | lat p50 9.0 p95 12.0 ms | shown 0.0 fps '
+                 '| paused False')
+        flow = ('picture flow 3 s: frame bytes avg 61000 max 707000 key 707000 budget 62500 | captured 0.0/100 fps '
+                'sent 0.0 | dropped late 0 chain 0 over-cap 0 first-key 0 goggles 0 | encoder skips not counted')
+        deadman.reset_stats_progress()
+        try:
+            args.on_stats(stats)
+            self.assertEqual(calls.count('progress'), 1)       # the first count is a picture
+            for _ in range(25):                                # `shown` stays at 500 for 75 s
+                args.on_stats(stats)
+                args.on_stats(flow)
+                slept.append(3.0)
+            self.assertEqual(calls.count('progress'), 1)
+            args.on_stats(stats.replace('shown 500', 'shown 700'))
+            self.assertEqual(calls.count('progress'), 2)
+        finally:
+            deadman.reset_stats_progress()
+        logged = [e['text'] for e in rec.of('log')]
+        self.assertEqual(sum(t.startswith('picture flow 3 s:') for t in logged), 2)     # t = 0 and 60 s of 75 s
+        self.assertEqual(len(rec.of('stats')), 27)
+        self.assertEqual(sum(t.startswith('1 | shown') for t in logged), 3)             # one stats line in 10
+        self.assertEqual((gl_session.FLOW_PREFIX, gl_session.LOW_RATE_PREFIX), deadman.FLOW_LINES)
+
+    def test_the_cause_line_is_logged_and_is_no_progress(self):
+        deps, calls, _ = make_deps()
+        args, rec = deps.eyepiece_pc.parse_args([]), Recorder()
+        gl_session._wire_callbacks(deps, FakeAdb(), args, rec.emitter, lambda: None)
+        low = 'Low picture rate: 61 of 100 pictures a second reach the goggles; measured cause: link (40 pictures lost).'
+        args.on_stats(low)
+        args.on_stats(low)
+        self.assertNotIn('progress', calls)
+        self.assertEqual([e['text'] for e in rec.of('log')], [low, low])
+        self.assertEqual(rec.of('stats'), [])
+
     def test_other_sender_lines_reach_the_log(self):
         args, rec = self.wired()
 

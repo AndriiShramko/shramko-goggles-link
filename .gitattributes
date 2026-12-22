@@ -16,3 +16,4 @@
 
 # The on-goggles receiver is an aarch64 Android ELF with no file extension.
 goggles-mods/dist/eyepiece_bridge binary
+goggles-mods/dist-n3-video0/n3_video0_rx binary

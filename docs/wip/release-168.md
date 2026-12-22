@@ -19,7 +19,7 @@ the device code is unchanged since v1.6.7. The lead does gates, build, live chec
   check; PR #272 still OPEN at the end (not mentioned); PR #275 OPEN on GitHub while its content ships here.
 
 Facts gathered (11.12): PR #272 OPEN (not merged: not mentioned). PR #275 OPEN on GitHub, its content is in this
-branch through wip/168-gui. Merges since v1.6.7: #270, #271 (kutsaltotem). CONTRIBUTORS since v1.6.7: EklavyaSehrawat.
+branch through wip/168-gui. Merges since v1.6.7: #270, #271 (kutsaltotem). CONTRIBUTORS since v1.6.7: EklavyaSehraway.
 Open bugs filed after v1.6.7: #279 (Mac, program 1.2.0), #268 (version unknown). No open issue names a problem
 with 1.6.7 itself.
 

@@ -75,7 +75,7 @@ def test_the_list_is_in_build_it_with_us_only_and_labels_every_item_honestly():
     text = ' '.join(lst.text().split())
     for must in ('Being built now', 'there are no dates',
                  'Vista / Air Unit picture on Goggles 3 — through DJI FPV Goggles V1 and a Mac (experimental)',
-                 'A community project by EklavyaSehrawat', 'not radio straight into Goggles 3',
+                 'A community project by EklavyaSehraway', 'not radio straight into Goggles 3',
                  'not for Goggles 2 or Integra', 'Testers and contributors wanted.',
                  'Not live-verified: we have not run it on our own goggles.',
                  'Stream from the goggles to a PC or phone — in development', 'Contributors wanted.',
@@ -130,7 +130,7 @@ def test_the_links_are_exact_and_open_through_community_open(tmp_path):
     assert urllib.parse.urlsplit(phone).netloc == 'drony-bydgoszcz.flyreelstudio.eu'
     assert opened == PLAIN + [phone]
     tagged = utm.tag(MEDIA['analog_page'], community.CAMPAIGN, 'analog_page')
-    foreign = ('https://github.com/EklavyaSehrawat/vista-goggles-relay', BUILDING['vista_repo'] + '/issues',
+    foreign = ('https://github.com/EklavyaSehraway/other-repo', BUILDING['vista_repo'] + '/issues',
                REPO + '/issues/230', REPO + '/blob/main/docs/n3.md', 'https://youtube.com/shorts/other',
                'https://www.youtube.com/shorts/_gJpaeRv9Hs', 'http://youtube.com/shorts/_gJpaeRv9Hs',
                MEDIA['analog_video'], MEDIA['analog_page'], MEDIA['analog_page'].split('#')[0], tagged, '', None)
@@ -177,7 +177,7 @@ def test_every_language_has_the_new_keys_with_the_honest_labels_and_not_the_old_
         assert not missing, (path.name, missing)
         assert [k for k in GONE if k in t] == [], path.name
         vista, title = t['shell.building_vista'], t['shell.building_vista_t']
-        for must in ('EklavyaSehrawat', 'vista-goggles-relay', 'AGPL-3.0', 'Goggles 3', 'Goggles 2', 'Integr'):  # Integrához
+        for must in ('EklavyaSehraway', 'vista-goggles-relay', 'AGPL-3.0', 'Goggles 3', 'Goggles 2', 'Integr'):  # Integrához
             assert must in vista, (path.name, must)
         for must in ('Vista', 'Air Unit', 'Goggles 3', 'V1', 'Mac'):
             assert must in title, (path.name, must)

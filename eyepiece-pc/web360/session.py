@@ -379,8 +379,9 @@ class Web360Session:
     def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
                  profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S,
                  pose_event=None, pose_meta=None, lat_meta=None, run_dir=None, predict_ms=None, stream_stats=None,
-                 refresh_hz=None, heavy_film=None):
+                 refresh_hz=None, heavy_film=None, drag=None):
         self.url = start_url(target)
+        self.drag = drag
         self.pose_source = pose
         # u166-8k: `heavy_film(fps, dropped)` -> True when the screen's refresh was lowered for a heavy film (the
         # sender's DisplayHold); None = the mode is off. Asked at most once per session.
@@ -575,6 +576,11 @@ class Web360Session:
         c.listeners.append(self._on_event)
         c.send('Page.enable', timeout=5.0)
         c.send('Runtime.enable', timeout=5.0)
+        if self.drag is not None:
+            # The generic player keeps its own shortcuts, media and cursor. No site hooks.
+            from .drag import install
+            install(c, self.drag)
+            return
         c.send('Runtime.addBinding', {'name': '__gglKey'}, timeout=5.0)
         js = PAGE_JS % ((IDLE_S * 1000,) + key_js_args())
         c.send('Page.addScriptToEvaluateOnNewDocument', {'source': js}, timeout=5.0)
@@ -614,6 +620,9 @@ class Web360Session:
 
     def _loop(self):
         """Control thread; the pose pump runs beside it for as long as this loop runs."""
+        if self.drag is not None:
+            from .drag import run
+            return run(self, read_pose)
         self._pump_stop.clear()
         self._pump_thread = threading.Thread(target=self._pump, name='web360-pose', daemon=True)
         self._pump_thread.start()

@@ -32,6 +32,8 @@ final class AppModel {
     private(set) var community: Community?
     /// The sheet that is open over the window.
     var sheet: WindowSheet?
+    /// The "Goggles to Mac" tab: never runs at the same time as a sending (or uninstall) helper.
+    let receiver: ReceiveModel
 
     private let defaults: UserDefaults
     private let locator: ToolLocator
@@ -50,6 +52,7 @@ final class AppModel {
         self.showsConnectGuide = !defaults.bool(forKey: Self.guideKey)
         self.settings = Self.loadSettings(from: defaults)
         self.community = community ?? Self.bundledCommunity()
+        self.receiver = ReceiveModel()
         refreshEnvironment()
         poller = Task { [weak self] in
             while !Task.isCancelled {
@@ -66,7 +69,7 @@ final class AppModel {
     private var isIdle: Bool { !snapshot.isRunning && backend == nil }
 
     var canStart: Bool {
-        hasAcceptedTerms && toolchain.isComplete && isIdle
+        hasAcceptedTerms && toolchain.isComplete && isIdle && !receiver.isRunning
             && (settings.source == .test || screenRecordingAllowed)
             && (settings.source != .window || chosenWindow != nil)
     }
@@ -140,12 +143,44 @@ final class AppModel {
     }
 
     func uninstallReceiver() {
-        guard hasAcceptedTerms, toolchain.isComplete, isIdle else { return }
+        guard hasAcceptedTerms, toolchain.isComplete, isIdle, !receiver.isRunning else { return }
         launch(kind: .uninstall, arguments: ["uninstall"])
     }
 
     func stop() {
         backend?.requestStop()
+        receiver.stop()
+    }
+
+    /// A sending (or uninstall) helper runs: the "Goggles to Mac" tab cannot start.
+    var isSending: Bool { !isIdle }
+
+    var canStartReceiving: Bool {
+        hasAcceptedTerms && toolchain.isComplete && isIdle && !receiver.isRunning
+    }
+
+    /// The user confirmed, in this app session, what Start does to the goggles (ReceiveTab's dialog).
+    private(set) var receiveConsent = ReceiveConsent()
+
+    /// Start opens the confirmation first: the first Start of each app session.
+    var needsReceiveConsent: Bool {
+        !receiveConsent.isGiven
+    }
+
+    /// The dialog's Start: the consent holds for this app session, then the receiver starts.
+    func confirmReceiving() {
+        receiveConsent.give()
+        startReceiving()
+    }
+
+    /// Without the consent there are no arguments, so nothing starts (and gl_receive.py would refuse anyway).
+    func startReceiving() {
+        guard canStartReceiving,
+              let arguments = receiveConsent.arguments(folder: ReceiveModel.folder),
+              let command = toolchain.receiveCommand(arguments: arguments,
+                                                     baseEnvironment: ProcessInfo.processInfo.environment)
+        else { return }
+        receiver.start(command: command)
     }
 
     func requestScreenRecording() {
@@ -194,6 +229,11 @@ final class AppModel {
     }
 
     // MARK: - Backend
+
+    /// The helper's Analog FPV panel (`gl_backend.py analog`); nil while the toolchain is incomplete.
+    var analogCommand: BackendCommand? {
+        toolchain.command(backendArguments: ["analog"], baseEnvironment: ProcessInfo.processInfo.environment)
+    }
 
     private func launch(kind: SessionKind, arguments: [String]) {
         guard let command = toolchain.command(backendArguments: ["--watch-parent"] + arguments,

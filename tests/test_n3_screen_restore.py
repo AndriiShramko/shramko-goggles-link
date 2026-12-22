@@ -1,34 +1,24 @@
-"""The DJI stock screen must come back after an N3 stream stops, on all three stop paths. The correct
-sequence is: busybox pkill -9 eyepiece_bridge WITHOUT -f (with -f the pattern matches the stop shell's
-own command line and it kills itself before the next step), then `start dji_glasses`, then a
-`getprop init.svc.dji_glasses` check that warns the user to power-cycle when the screen did not return.
+"""The DJI screen must come back after an N3 stream stops, on all stop paths. The N3 picture path is
+now OpenN3Display's (orchestrator/n3_video0.py): the receiver is `n3_video0_rx`, and the DJI screen is
+restored OpenN3Display's way (`setprop dji.glasses_service 1`), not the old eyepiece_bridge / start.
 
-  (a) Ctrl+C and (c) closing the window both run shramko_goggles_link.n3_restore_stock: the finally of
-      n3_video and the deadman request_stop callback both call it, so its one command covers both paths.
-  (b) --stop runs the detached device script n3_adb.STOP_REVERT_SH.
+  (a) Ctrl+C and (c) closing the window both end n3_video0.run, whose finally calls
+      n3_video0.restore_stock_ui over the stock-RNDIS root command channel: SIGKILL the receiver,
+      setprop dji.glasses_service 1, remove the receiver + its log. The receiver also restores the DJI
+      screen by itself if the PC link drops (OpenN3Display --no-restore-ui is off by default).
+  (b) --stop runs the detached device script n3_adb.STOP_REVERT_SH, which must do the same.
 
-No goggles, no adb, no network here: only the generated shell text and the warn behaviour are checked.
+No goggles, no adb, no network here: only the generated commands and the warn behaviour are checked.
 Goggles-path behaviour itself is NOT live-verified (needs an N3 tester).
 """
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "orchestrator"))
 
 import n3_adb                      # noqa: E402
-import shramko_goggles_link as sl  # noqa: E402
-
-
-class FakeAdb:
-    """Records the shell command n3_restore_stock sends; answers getprop with a canned state."""
-
-    def __init__(self, dji_state='running'):
-        self.commands = []
-        self._state = dji_state
-
-    def shell(self, cmd, timeout=None):
-        self.commands.append(cmd)
-        return 'init.svc.dji_glasses]: [%s]' % self._state if 'getprop' in cmd else ''
+import n3_video0                   # noqa: E402
 
 
 def _assert_in_order(text, *parts):
@@ -39,30 +29,38 @@ def _assert_in_order(text, *parts):
         last = idx
 
 
-def test_ctrlc_and_close_paths_send_pkill_then_start_then_getprop():
-    """(a) Ctrl+C / (c) window close: both go through n3_restore_stock, which must emit the sequence."""
-    adb = FakeAdb(dji_state='running')
-    assert sl.n3_restore_stock(adb, log=lambda _m: None) is True
-    assert len(adb.commands) == 1
-    cmd = adb.commands[0]
-    _assert_in_order(cmd, 'busybox pkill -9 eyepiece_bridge', 'start dji_glasses',
-                     'getprop init.svc.dji_glasses')
-    before_start = cmd.split('start dji_glasses')[0]
-    assert '-f' not in before_start    # the bridge kill must NOT use -f
+def test_restore_stock_ui_kills_the_receiver_and_restores_the_screen():
+    """(a) Ctrl+C / (c) window close: restore_stock_ui issues the OpenN3Display restore over the channel."""
+    sent = []
+
+    def shot(cmd):
+        sent.append(cmd)
+        return 'running' if 'getprop' in cmd else ''
+
+    assert n3_video0.restore_stock_ui(shot, log=lambda _m: None) is True
+    joined = '\n'.join(sent)
+    # Lead decision 4 (review 39): the receiver is killed by its FULL PATH, never a bare process name.
+    assert ('pkill -9 -f %s' % n3_video0.DEVICE_RX) in joined
+    assert 'pkill -9 -x n3_video0_rx' not in joined
+    assert 'setprop dji.glasses_service 1' in joined
+    assert ('rm -rf %s' % n3_video0.DEVICE_SCRATCH) in joined    # only our own folder, nothing left behind
+    assert 'eyepiece_bridge' not in joined and 'odji' not in joined
 
 
-def test_restore_warns_to_power_cycle_when_screen_did_not_return():
-    adb = FakeAdb(dji_state='stopped')
+def test_restore_warns_to_power_cycle_when_the_screen_did_not_return():
     messages = []
-    assert sl.n3_restore_stock(adb, log=messages.append) is False
+
+    def shot(cmd):
+        return 'stopped' if 'getprop' in cmd else ''
+
+    assert n3_video0.restore_stock_ui(shot, log=messages.append) is False
     assert any('off and on' in m for m in messages)
 
 
-def test_stop_path_device_script_restores_in_order():
-    """(b) --stop: the detached STOP_REVERT_SH must restore the screen in the same order."""
+def test_stop_path_device_script_restores_the_openn3display_way():
+    """(b) --stop: the detached STOP_REVERT_SH must stop the receiver and restore the screen in order."""
     script = n3_adb.STOP_REVERT_SH
-    _assert_in_order(script, 'busybox pkill -9 eyepiece_bridge', 'start dji_glasses',
+    _assert_in_order(script, 'pkill -9 -f $D/shramko-n3/n3_video0_rx', 'setprop dji.glasses_service 1',
                      'getprop init.svc.dji_glasses')
-    # The bridge kill (unlike the intentional 'nc -l' listener kill earlier) must not use -f.
-    assert 'pkill -9 -f eyepiece_bridge' not in script
-    assert "pkill -9 -f 'eyepiece_bridge'" not in script
+    assert 'eyepiece_bridge' not in script
+    assert 'start dji_glasses' not in script

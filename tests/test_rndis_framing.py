@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-import rndis
-import rndis_framing
+from gui.recv import rndis
+from gui.recv import rndis_framing
 
 INITIALIZE = bytes.fromhex('02000000 18000000 78563412 01000000 00000000 00100000')
 PACKET_FRAME = bytes.fromhex('020304050607 08090a0b0c0d 0800 11223344')

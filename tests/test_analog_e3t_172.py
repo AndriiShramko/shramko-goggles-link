@@ -142,7 +142,10 @@ def test_a_candidate_in_service_mode_is_read_by_adb_without_any_usb_packet(tmp_p
 def test_a_candidate_in_service_mode_that_is_not_a_goggles3_is_refused_by_its_getprop(tmp_path):
     w = world(tmp_path, E3T_G3_ADB, adb=trd.FakeAdb(device='e3t_zv901\r\n'))
     r = w.api.check()
-    assert w.api._read['why'] == 'wrong_model' and r['row']['row'] == 'adb_other'
+    # T17-7: the getprop answer names the Integra: its status, read-only getprops, nothing else
+    assert w.api._read['why'] == 'not_goggles3' and r['row']['row'] == 'other_goggles'
+    assert r['row']['params']['status'] == 'integra'
+    assert all(c[2].split()[0] == 'getprop' for c in w.adb.shells)
     assert w.ask.calls == [] and w.reached == [] and w.fp.verbs == []
 
 

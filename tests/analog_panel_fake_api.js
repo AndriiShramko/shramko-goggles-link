@@ -44,7 +44,15 @@
                       row: document.getElementById('ana-row').textContent,
                       cards: shown(document.getElementById('ana-start')),
                       limits: Array.from(document.querySelectorAll('#ana-limits li')).filter(shown).length,
-                      chip: document.getElementById('ana-chip').textContent});
+                      chip: document.getElementById('ana-chip').textContent,
+                      // T17-4: the shown cards top to bottom, and the action buttons whole in the viewport unscrolled
+                      order: Array.from(root.querySelectorAll('.anacard')).filter(shown)
+                        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(e => e.id),
+                      inview: vis.filter(b => b.dataset.act).filter(b => {
+                        const r = b.getBoundingClientRect();
+                        return r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight;
+                      }).map(b => b.dataset.act),
+                      scrolled: panel.scrollTop, vh: window.innerHeight});
     }
     document.getElementById('ana-more').click(); await wait(200);
     out.opened = opened.slice();

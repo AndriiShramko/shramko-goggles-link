@@ -31,7 +31,9 @@ def _bufsize(encoder, fps, mbit, **kw):
 @pytest.mark.parametrize('encoder', MEASURED)
 @pytest.mark.parametrize('fps', (50, 100))
 def test_default_is_250_ms_of_the_bitrate_at_30_mbit(encoder, fps):
-    assert _bufsize(encoder, fps, 30) == 7_500_000           # 250 ms of 30 Mbit/s, whatever the frame rate
+    # 250 ms of 30 Mbit/s at 100 fps; lane 182-b006: at 50 fps the buffer also leaves 1.5 pictures (112,500 B) under
+    # 1 MiB, so it is 936,076 B = 249.6 ms
+    assert _bufsize(encoder, fps, 30) == {100: 7_500_000, 50: 936_076 * 8}[fps]
 
 
 @pytest.mark.parametrize('encoder', WINDOWS)
@@ -136,3 +138,52 @@ def test_autotune_step_sizes_the_buffer_again(monkeypatch):
     said = [x for x in lines if x.startswith('encoder buffer')]
     assert said[:2] == ['encoder buffer 250 ms = 937500 bytes (7500000 bits) at 30 Mbit/s (default)',
                         'encoder buffer 250 ms = 625000 bytes (5000000 bits) at 20 Mbit/s (default)'], lines
+
+
+# ---- (e) lane 182-b006: the run log says the bitrate the encoder gets, not only the set one ----------------------
+
+def test_bitrate_line_when_the_nvenc_cap_lowers_it():
+    assert e.encoder_bitrate_line(50, 50, 'h264_nvenc') == 'encoder bitrate 40 Mbit/s (set 50, capped for 50 fps)'
+    assert e.encoder_bitrate_line(60, 60, 'h264_nvenc') == 'encoder bitrate 48 Mbit/s (set 60, capped for 60 fps)'
+    for mbit, fps, encoder in ((40, 50, 'h264_nvenc'), (50, 100, 'h264_nvenc'), (50, 50, 'libx264'),
+                               (50, 50, 'h264_qsv'), (50, 50, 'h264_amf')):
+        assert e.encoder_bitrate_line(mbit, fps, encoder) is None, (mbit, fps, encoder)
+    # the buffer line counts its ms at the bitrate the encoder gets (250 ms of 40 Mbit/s, cut to 1 MiB less 1.5 pictures)
+    assert e.encoder_buffer_line(50, 50, 'h264_nvenc').startswith(
+        'encoder buffer 180 ms = 898576 bytes (7188608 bits) at 40 Mbit/s (default, cut')
+
+
+class _StepTo50(FakePlan):
+    def step_down(self, stats):
+        return super().step_down(stats) and FakePlan(50, 50, None, self.calls)
+
+
+def test_the_run_log_says_the_capped_bitrate_at_the_encoder_start(monkeypatch):
+    real = e.encoder_command
+    sent = []
+
+    def command(*a, **k):
+        cmd = real(*a, **k)
+        sent.append((a[2], a[3], int(_opt(cmd, '-b:v'))))
+        return [sys.executable, '-c', FAKE, str(a[2]), '1.5' if a[2] == 50 else '12']
+
+    plan = _StepTo50(100, 50, after_s=1.0)          # 100 fps 50 Mbit/s, then 50 fps 50 Mbit/s after 1 s
+    monkeypatch.setitem(sys.modules, 'autotune', fake_autotune(plan))
+    monkeypatch.setattr(e, 'find_ffmpeg', lambda *a: 'ffmpeg')
+    monkeypatch.setattr(e, 'working_pipelines', lambda *a, **k: iter([('ddagrab', 'h264_nvenc')]))
+    monkeypatch.setattr(e, 'encoder_command', command)
+    rx = Receiver()
+    lines = []
+    args = SimpleNamespace(source='test', mbit=40, display=0, keyframe_seconds=1, frames=1, fps=0,
+                           encoder=None, capture=None, ffmpeg=None, framing='annexb',
+                           host='127.0.0.1', port=rx.port, headtrack=False, opentrack_port=0,
+                           blind_seconds=1e9, on_stats=lines.append, on_goggles_log=lambda s: None,
+                           on_picture=lambda *a: None, quiet=True, on_stop=lambda: None)
+    e.run(args, log=lambda s: None)
+    time.sleep(0.3)
+    rx.stop.set()
+    assert sent[:2] == [(100, 50, 50_000_000), (50, 50, 40_000_000)], sent
+    rate = [i for i, x in enumerate(lines) if x.startswith('encoder bitrate')]
+    assert [lines[i] for i in rate] == ['encoder bitrate 40 Mbit/s (set 50, capped for 50 fps)'], lines
+    buf = [x for x in lines[rate[0]:] if x.startswith('encoder buffer')]
+    assert buf and ' at 40 Mbit/s ' in buf[0], lines

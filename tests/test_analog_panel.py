@@ -187,15 +187,12 @@ def _serve(tmp_path, preamble):
     return srv, 'http://127.0.0.1:%d/shell.html' % srv.server_address[1]
 
 
-def test_in_the_window_each_a2_row_shows_its_text_and_at_most_its_one_primary_button(tmp_path):
-    if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
-    news = _bare_api(_builtin_view(tmp_path / 'ch'), [])._news()
-    cases = [{'name': c['name'], 'snap': _snap(c, news)} for c in A2]
+def _edge(tmp_path, cases, size='1280,900'):
+    """Show `cases` ([{name, snap}]) in the real shell.html in headless Edge at window `size`; the harness output."""
     srv, url = _serve(tmp_path, 'window.CASES = %s;' % json.dumps(cases).replace('</', '<\\/'))
     try:
         r = subprocess.run([EDGE, '--headless=new', '--disable-gpu', '--user-data-dir=' + str(tmp_path / 'edge'),
-                            '--window-size=1280,900', '--virtual-time-budget=15000', '--dump-dom', url],
+                            '--window-size=' + size, '--virtual-time-budget=15000', '--dump-dom', url],
                            capture_output=True, timeout=120, text=True, encoding='utf-8', errors='replace')
     finally:
         srv.shutdown()
@@ -203,11 +200,49 @@ def test_in_the_window_each_a2_row_shows_its_text_and_at_most_its_one_primary_bu
     assert m, 'no harness output: ' + r.stdout[-400:] + r.stderr[-400:]
     out = json.loads(m.group(1).replace('&quot;', '"').replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>'))
     assert 'error' not in out and out['open'], out
+    return out
+
+
+def test_the_keep_card_comes_first_and_try_follows_as_the_plain_second_choice():
+    # T17-4 (owner 17.12): the permanent install (Keep) is the default offer; Try without installing follows it
+    keep, try_ = PANEL.index('id="ana-keep"'), PANEL.index('id="ana-try"')
+    assert keep < PANEL.index('data-act="install"') < try_ < PANEL.index('data-act="start"')
+    assert 'class="anacard alt" id="ana-try"' in PANEL
+    both = next(c for c in A2 if c['row'] == 'ready' and 'install' in c.get('actions', []))
+    assert an.choose_row(both['facts'])['primary'] == 'install' and both['primary'] == 'install'
+    only_try = next(c for c in A2 if c['row'] == 'ready' and 'install' not in c.get('actions', []))
+    assert an.choose_row(only_try['facts'])['primary'] == 'start'      # Keep not allowed (offline): Try is the offer
+    # the Keep gate stays: Install sends its own consent box, Try its own; nothing else is pressed for the person
+    assert "install: () => anaCall('install', [$('ana-keep-consent').checked])" in SCRIPT
+    assert "start: () => anaCall('start', [null, $('ana-try-consent').checked])" in SCRIPT
+    assert 'Remove' in EN['analog.keep_t'] and 'without installing' in EN['analog.try_t']
+
+
+def test_in_a_680px_window_keep_is_first_and_install_is_in_view_without_scrolling(tmp_path):
+    # T17-4: at most the consent box and one button to the permanent install, both in view in a 680 px window
+    if not os.path.exists(EDGE):
+        pytest.skip('Edge not on this PC')
+    news = _bare_api(_builtin_view(tmp_path / 'ch'), [])._news()
+    ready = next(c for c in A2 if c['name'] == 'main fw, nothing installed')
+    got = _edge(tmp_path, [{'name': ready['name'], 'snap': _snap(ready, news)}], '1100,680')['cases'][0]
+    assert got['vh'] <= 680 and got['scrolled'] == 0, got
+    assert got['order'] == ['ana-keep', 'ana-try'], got
+    assert got['primary'] == ['install'] and 'install' in got['inview'], got
+    assert 'start' in got['acts'] and got['primary'] != ['start'], got     # Try stays offered, as the plain choice
+
+
+def test_in_the_window_each_a2_row_shows_its_text_and_at_most_its_one_primary_button(tmp_path):
+    if not os.path.exists(EDGE):
+        pytest.skip('Edge not on this PC')
+    news = _bare_api(_builtin_view(tmp_path / 'ch'), [])._news()
+    out = _edge(tmp_path, [{'name': c['name'], 'snap': _snap(c, news)} for c in A2])
     assert len(out['cases']) == len(A2) == 37        # 171-multi-panel: + 4 rows of the goggles choice
     for c, got in zip(A2, out['cases']):
         want = c['primary']
         assert got['primary'] == ([want] if want else []), (c['name'], got)
         assert want is None or want in got['acts'], (c['name'], got)
+        if 'install' in got['acts'] and 'start' in got['acts']:
+            assert got['order'] == ['ana-keep', 'ana-try'], (c['name'], got)   # T17-4: Keep first
         assert got['ext'] == 1, (c['name'], got)                       # More on GitHub, the one link out
         assert got['row'] and '{' not in got['row'], (c['name'], got)
         if not an.choose_row(c['facts'])['params'] and c['row'] not in ('goggles3', 'internet_once', 'unfinished'):

@@ -1,19 +1,22 @@
-"""Lane n3-b: wake the N3 up over USB and switch it to the USB composition
-that answers adb, so the PC can push video to the goggles.
+"""Lane n3-b / 181-n3: wake the N3 up over USB and open a root command channel
+over the STOCK RNDIS composition, without ever changing the USB composition.
 
 The N3 answers the DUML port but refuses the bridge (`device_profiles.py`
 keeps it `refused` until this lane has been measured on real hardware). It
 does expose a command channel: the log-export service runs a shell command
 that arrives in a `0x19/0x31` packet, so this module
 
-  1. opens the DUML port through libusb (any driver),
-  2. starts a command listener on 192.168.60.2:4444,
-  3. pushes three readable .sh files and runs one of them detached,
-  4. checks that the goggles answer adb afterwards.
+  1. refuses before any USB activity unless the user's firmware is one where a
+     user got the picture (`n3_firmware.gate_refusal`, bug B-063),
+  2. opens the DUML port through libusb once (any driver),
+  3. starts a command listener on 192.168.60.2:4444 over the stock RNDIS link,
+  4. stops if the Windows RNDIS adapter is absent, disabled or Code 28.
 
-Everything it changes is temporary: `stock_usb.sh` puts the stock USB
-composition back, and a reboot does the same by itself (the boot script
-writes the composition at start). Nothing is written outside /data.
+It does NOT run `setprop sys.usb.config`: the gadget teardown/rebuild under the
+one DJI VID/PID was the Windows RNDIS surprise-removal bluescreen (bug B-063).
+Streaming the picture over this stock RNDIS link is the E420Z / plisek98 path;
+what still has to be built for it is in docs/wip/181-n3-gate.md. Nothing is
+written outside /data.
 """
 import base64
 import os
@@ -22,6 +25,7 @@ import sys
 import time
 
 import duml
+import n3_firmware
 
 
 SHELL_HOST = '192.168.60.2'
@@ -29,75 +33,12 @@ SHELL_PORT = 4444
 DUML_EPS = (0x04, 0x85)          # the log-export port of the N3
 TMP = '/data/local/tmp'
 
-# The stock N3 boot script sets this composition; stock_usb.sh restores it.
+# The stock N3 boot script sets this composition. We never change it (bug B-063): the
+# gadget teardown/rebuild under the same VID/PID was the Windows RNDIS bluescreen.
 USB_NO_ADB = 'rndis,mass_storage,bulk,acm'
-USB_ADB = USB_NO_ADB + ',adb'
 
 REACH_S = 20.0        # wait for the command port to answer
-ADB_S = 45.0          # wait for the gadget to come back with adb
 CHUNK = 700           # base64 bytes per command; the listener line-buffers
-
-USB_ADB_SH = """#!/system/bin/sh
-# Switch the USB gadget to the composition that carries adb, check that the
-# adb daemon came up, and go back to the stock composition if it did not.
-# Started detached:  setsid sh %(here)s/usb_adb.sh >%(here)s/usb_adb.out 2>&1 &
-# A reboot reverts too: the boot script writes the stock composition.
-LOG=%(here)s/usb_adb.log
-USBADB=%(adb)s
-USBNOADB=%(noadb)s
-
-echo "=== $(date) usb_adb start ===" >> "$LOG"
-
-# root adbd (this is what gives us the su domain); the reference sets both before
-# switching the composition, otherwise adbd comes up as a non-root shell.
-setprop service.adb.root 1
-setprop service.adb.tcp.port 5555
-
-# The daemon must not be started while an adb client server holds 5037.
-/system/bin/adb kill-server 2>/dev/null
-for p in $(ps -A | grep -E ' adb$' | tr -s ' ' | cut -d' ' -f2); do
-    kill -9 "$p" 2>/dev/null
-done
-sleep 1
-
-# Unbind the gadget, then bind it again with adb in the composition.
-setprop sys.usb.config none
-sleep 2
-setprop sys.usb.config "$USBADB"
-
-i=0
-ok=0
-while [ "$i" -lt 25 ]; do
-    sleep 1
-    st=$(getprop init.svc.adbd)
-    us=$(getprop sys.usb.state)
-    if [ "$st" = "running" ] && [ "$us" = "$USBADB" ] && [ -e /dev/usb-ffs/adb/ep2 ]; then
-        ok=1
-        break
-    fi
-    i=$((i + 1))
-done
-
-echo "adbd=$st usb_state=$us ok=$ok waited=${i}s" >> "$LOG"
-
-if [ "$ok" != "1" ]; then
-    echo "adb composition failed; reverting to $USBNOADB" >> "$LOG"
-    setprop sys.usb.config none
-    sleep 2
-    setprop sys.usb.config "$USBNOADB"
-    sleep 2
-    echo "revert state=$(getprop sys.usb.state) adbd=$(getprop init.svc.adbd)" >> "$LOG"
-fi
-
-echo "=== $(date) usb_adb end ===" >> "$LOG"
-""" % {'here': TMP, 'adb': USB_ADB, 'noadb': USB_NO_ADB}
-
-STOCK_USB_SH = """#!/system/bin/sh
-# Put the stock USB composition back: the DUML ports return, adb stops.
-setprop sys.usb.config none
-sleep 2
-setprop sys.usb.config %s
-""" % USB_NO_ADB
 
 STOP_ROOT_SH = """#!/system/bin/sh
 # Close the command listener: kill the "nc -l" listener AND its respawn wrapper, so the
@@ -115,12 +56,12 @@ rm -f %s/stop_root.sh
 
 STOP_REVERT_SH = """#!/system/bin/sh
 D=%s
-# --stop: kill the command listener (nc + its respawn wrapper) and restore the stock
-# USB composition. Detached: the composition change drops RNDIS mid-run, and the
-# leading sleep lets the "started" reply reach the PC before the link drops.
-# The listener and its wrapper run in the dji_services PID namespace, where their PID
-# is not visible (the column is '-'), so they are killed by command line, exactly like
-# the DUML stop command does; the loop covers re-arming nc mid-kill.
+# --stop: kill the command listener (nc + its respawn wrapper) and bring the stock screen
+# back. It does NOT touch sys.usb.config: we never changed the USB composition (bug B-063),
+# so there is nothing to put back there. The leading sleep lets the "started" reply reach
+# the PC first. The listener and its wrapper run in the dji_services PID namespace, where
+# their PID is not visible (the column is '-'), so they are killed by command line, exactly
+# like the DUML stop command does; the loop covers re-arming nc mid-kill.
 sleep 2
 i=0
 while [ "$i" -lt 3 ]; do
@@ -128,30 +69,25 @@ while [ "$i" -lt 3 ]; do
     sleep 1
     i=$((i + 1))
 done
-# The video path (--experimental-n3-stream) leaves the bridge holding the screen: kill it
-# (busybox pkill without -f, review of #235), remove its binary, and bring the stock screen
-# back -- --stop never started dji_glasses before, so it could not recover a stopped video.
-busybox pkill -9 eyepiece_bridge 2>/dev/null
-rm -f $D/eyepiece_bridge
-start dji_glasses
-# Confirm the stock screen came back (review of #235; larynai: --stop must not leave a black eye).
-# pkill ran WITHOUT -f above, so this shell is still alive to run the check. If dji_glasses is not
+# The video path (--experimental-n3-stream) leaves our receiver holding the screen: SIGKILL it BY ITS
+# FULL PATH (lead decision 4, review 39: never a bare process name, never a guessed PID, so a user's
+# separately installed OpenN3Display in its own folder is never touched), bring the DJI screen
+# back the way OpenN3Display does (set the dji.glasses_service property back to 1, not the old service
+# start), and remove our own folder so nothing of ours is left behind. --stop never stopped the DJI
+# service before, so it could not recover a stopped video.
+pkill -9 -f $D/shramko-n3/n3_video0_rx 2>/dev/null
+setprop dji.glasses_service 1
+rm -rf $D/shramko-n3
+# Confirm the DJI screen came back (larynai: --stop must not leave a black eye). If dji_glasses is not
 # "running", leave a one-line verdict an N3 tester can read that tells the user to power-cycle.
 sleep 1
 if [ "$(getprop init.svc.dji_glasses)" != "running" ]; then
-    echo "the stock screen did not come back; switch the goggles off and on" >> $D/stop_revert.log
+    echo "the DJI screen did not come back; switch the goggles off and on" >> $D/stop_revert.log
 fi
-setprop service.adb.root 0
-setprop sys.usb.config none
-sleep 2
-setprop sys.usb.config %s
 # leave no helper files behind (larynai's test-2 report): everything the activation pushed
-rm -f $D/usb_adb.sh $D/usb_adb.sh.b64 $D/stock_usb.sh $D/stock_usb.sh.b64 $D/stop_root.sh $D/stop_root.sh.b64 $D/stop_revert.sh.b64 $D/usb_adb.log $D/usb_adb.out $D/stock_usb.out $D/stop_revert.out
+rm -f $D/stop_root.sh $D/stop_root.sh.b64 $D/stop_revert.sh.b64 $D/stop_revert.out
 rm -f $D/stop_revert.sh
-""" % (TMP, USB_NO_ADB)
-
-SCRIPTS = (('usb_adb.sh', USB_ADB_SH), ('stock_usb.sh', STOCK_USB_SH),
-           ('stop_root.sh', STOP_ROOT_SH))
+""" % TMP
 
 
 N3 = 'zv300'
@@ -278,27 +214,6 @@ def run_detached(path, log=say, one_shot=None):
     return 'started' in out
 
 
-def verify_adb(timeout=ADB_S, log=say, one_shot=None, sleeper=time.sleep, deadline=None):
-    """After the gadget came back, check that the goggles answer adb."""
-    shot = one_shot or globals()['one_shot']
-    when = deadline if deadline is not None else time.monotonic() + timeout
-    last = ''
-    while time.monotonic() < when:
-        try:
-            last = shot('getprop init.svc.adbd; getprop sys.usb.state; '
-                        'ls /dev/usb-ffs/adb/ep2 2>/dev/null')
-        except OSError:
-            last = ''
-        rows = [line.strip() for line in last.splitlines() if line.strip()]
-        if 'running' in rows and USB_ADB in rows:
-            log('[n3] adbd=running, usb_state=%s' % USB_ADB)
-            return True
-        log('[n3] waiting for adb: %s' % (' '.join(rows) or 'the port is closed yet'))
-        sleeper(2.0)
-    log('[n3] adb did not come up: %s' % (last or 'no answer'))
-    return False
-
-
 # fw 06 does not DHCP the host, so the goggles' RNDIS link stays at APIPA (169.254.x.x) and
 # 192.168.60.2 is unreachable; fw 09 hands the PC a 192.168.60.x address by itself. Give the DJI
 # adapter 192.168.60.1/24 when the PC has no address on that subnet, so activation works on both
@@ -364,6 +279,8 @@ def ensure_host_ip(log=say):
             log('[n3] no DJI network adapter was found: the RNDIS interface of the goggles has no network driver. Device Manager must list a "Remote NDIS based Internet Sharing Device" for the goggles (Windows installs that driver by itself); fix it, then run again')
         elif result == 'ERROR':
             log('[n3] the host address was not set: giving the DJI adapter 192.168.60.1/24 needs Administrator. Run again as Administrator, or set that address on the DJI adapter by hand')
+        elif result == 'INACTIVE':
+            log('[n3] the DJI network adapter is disabled or in error (Device Manager Code 28): Windows could not start its "Remote NDIS based Internet Sharing Device" driver for the goggles. Stopping so the goggles are not driven further (this is what crashed Windows for a user, bug B-063). Fix the adapter in Device Manager, or power-cycle the goggles, then run again')
         elif result not in ('HASIP', ''):
             log('[n3] the host address was not set automatically (%s); if the port below does not answer, run as Administrator or set 192.168.60.1/24 on the DJI adapter by hand' % result)
         return result
@@ -373,15 +290,49 @@ def ensure_host_ip(log=say):
 
 
 def activate(link, log=say, connector=None, one_shot=None, sleeper=time.sleep):
-    """Full sequence on a link the caller opened: listener -> scripts -> adb."""
+    """Open a root command channel on the N3 over the STOCK RNDIS composition, changing nothing
+    about the USB composition (bug B-063: the `setprop sys.usb.config` teardown/rebuild under the
+    one DJI VID/PID was the Windows RNDIS surprise-removal bluescreen). Returns 0 once the root
+    channel answers, else 1. The PC picture over this stock RNDIS link is built on top of this
+    channel by n3_video0 (the OpenN3Display path); see docs/wip/181-n3-gate.md.
+
+    181-n3-onebutton (review F2): spawn_shell has started the `nc -l` listener on the goggles, so a failure after it
+    (no RNDIS adapter / Code 28, no answer on the port, no reply) is not "nothing to undo": the same DUML stop
+    command spawn_shell sends first (`foo;pkill -f 'nc -l'`) goes once over the still-open log-export port before
+    it is closed, so no root listener is left behind. The RNDIS adapter is not probed again for it (B-063)."""
     spawn_shell(link, log=log, sleeper=sleeper)
+    code = 1
     try:
-        link.close()
-    except Exception:
-        pass
-    # NOTFOUND / ERROR are dead ends (no adapter / no route): the 20 s wait below could only time
-    # out, so stop here and let the specific hint ensure_host_ip just logged be the whole answer.
-    if ensure_host_ip(log=log) in ('NOTFOUND', 'ERROR'):
+        code = _after_spawn(log, connector, one_shot, sleeper)
+        return code
+    finally:
+        if code:
+            close_spawned_listener(link, log=log)
+        try:
+            link.close()
+        except Exception:
+            pass
+
+
+def close_spawned_listener(link, log=say):
+    """Review F2: one DUML stop command over the log-export port (the one spawn_shell sends before its start), so a
+    listener this activation started is closed when the channel did not come up. Best effort, one write."""
+    try:
+        link.write(duml.n3_cmd_pkt(duml.N3_STOP_CMD), timeout_ms=1500)
+        log('[n3] the command listener this start opened was closed again over the log-export port.')
+    except Exception as exc:  # noqa: BLE001 - the port may be gone already; a power-cycle closes it too
+        log('[n3] could not close the command listener (%s); switch the goggles off and on.' % type(exc).__name__)
+
+
+def _after_spawn(log, connector, one_shot, sleeper):
+    """activate's steps after the listener start: host address, the port, the uid. 0 = the root channel answers."""
+    # NOTFOUND = no DJI network adapter; ERROR = the host IP could not be set; INACTIVE = the DJI
+    # RNDIS adapter is absent, disabled or Device Manager Code 28, i.e. Windows could not start its
+    # Remote NDIS driver for the goggles (bug B-063). All three are dead ends: stop here, do not
+    # drive the device further, and let the specific hint ensure_host_ip just logged be the answer.
+    # (train-181 stopped only on NOTFOUND/ERROR and kept probing a Code-28 adapter, which is what
+    # the B-063 tester hit; INACTIVE is now a stop too.)
+    if ensure_host_ip(log=log) in ('NOTFOUND', 'ERROR', 'INACTIVE'):
         return 1
     if not wait_for_shell(connector=connector, log=log):
         log('[n3] the command port never answered. Is the PC on 192.168.60.1?')
@@ -399,19 +350,11 @@ def activate(link, log=say, connector=None, one_shot=None, sleeper=time.sleep):
             break
         sleeper(0.5)
     log('[n3] command channel: %s' % (who.splitlines()[0] if who else 'no reply'))
-    for name, text in SCRIPTS:
-        if push_script(name, text, log=log, one_shot=shot) is None:
-            return 1
-    run_detached('%s/usb_adb.sh' % TMP, log=log, one_shot=shot)
-    # The gadget unbinds while switching, so the command port drops with it.
-    return 0 if verify_adb(log=log, one_shot=shot, sleeper=sleeper) else 1
-
-
-def revert(log=say, connector=None, one_shot=None):
-    """Put the stock USB composition back over the command channel."""
-    shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
-    push_script('stock_usb.sh', STOCK_USB_SH, log=log, one_shot=shot)
-    run_detached('%s/stock_usb.sh' % TMP, log=log, one_shot=shot)
+    if not who:
+        return 1
+    log('[n3] root command channel is up over the stock RNDIS composition; the USB composition was '
+        'not changed (bug B-063). It stays open for this session; --stop (or a power-cycle) closes it '
+        'again. See docs/n3-firmware.md.')
     return 0
 
 
@@ -536,13 +479,20 @@ def refuse_usb(usb=None):
     return None if usb[0][1] == N3 else NOT_ALONE_N3 % ('Found: %s.' % names[0])
 
 
-def run(log=say, stop=False, usb=None):
-    """Entry point for --experimental-n3-adb. `usb`: [(bus name, model code)] instead of the Windows list (tests)."""
+def run(log=say, stop=False, usb=None, firmware=None):
+    """Entry point for --experimental-n3-adb. `usb`: [(bus name, model code)] instead of the Windows
+    list (tests). `firmware`: the N3 firmware the user gave (console --n3-firmware= / the window's
+    pick); the gate refuses before any USB activity on every firmware but the confirmed-safe ones."""
     log('[n3] wake-up: 0x%04x -> 0x%04x' % (duml.VID, duml.PID))
     if stop:
-        # --stop goes over the command listener (TCP), not the DUML port: the goggles
-        # are usually already in the adb composition here, and open_link() refuses it.
+        # --stop goes over the command listener (TCP), not the DUML port, and is always allowed:
+        # undoing must work whatever the firmware is.
         return stop_and_revert(log=log)
+    # The firmware gate runs before ANY USB activity (no libusb open, no RNDIS traffic): bug B-063.
+    refusal = n3_firmware.gate_refusal(firmware)
+    if refusal:
+        log('[n3] %s' % refusal)
+        return 1
     why = refuse_usb(usb)
     if why:
         log('[n3] %s' % why)
@@ -646,10 +596,16 @@ def sweep_payloads(link, log=say, sleeper=time.sleep, wait_s=1.2, gap_s=0.6):
     return rejected, accepted
 
 
-def run_sweep(log=say, usb=None):
-    """Entry point for --experimental-n3-sweep: the fw 11/13 d6 wall probe. Opens the
-    N3 log-export port and sends the payload sweep over it; nothing is written."""
+def run_sweep(log=say, usb=None, firmware=None):
+    """Entry point for --experimental-n3-sweep: the fw 11/13 d6 wall probe. Opens the N3 log-export
+    port and sends the payload sweep over it; nothing is written. The firmware gate still applies
+    (bug B-063): the probe opens libusb on the N3, so it runs only on the confirmed-safe firmware,
+    never on 1100/1300 -- which means the d6 wall can no longer be probed on hardware from here."""
     log('[n3] wake-up: 0x%04x -> 0x%04x' % (duml.VID, duml.PID))
+    refusal = n3_firmware.gate_refusal(firmware)
+    if refusal:
+        log('[n3] %s' % refusal)
+        return 1
     why = refuse_usb(usb)
     if why:
         log('[n3] %s' % why)

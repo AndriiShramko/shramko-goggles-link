@@ -24,6 +24,9 @@ WANT = {'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
         'recv_prompt': REPO + '/blob/main/docs/goggles-to-device/AGENT_PROMPT.md',
         'recv_issue': REPO + '/issues/229'}
 RECV_KEYS = [k for k in EN if k.startswith('shell.recv_')]
+RX_KEYS = [k for k in EN if k.startswith('shell.rx_')]          # 181-recv: the working tab's own keys
+# 181-recv: 'Goggles → PC' (brand word, arrow, PC) and 'beta' may be the same words as in English in some languages
+SAME_AS_EN_OK = {'shell.recv_tab_recv', 'shell.recv_badge'}
 # wording that would say the direction works or is supported, or promise a time
 CLAIMS = re.compile(r'(?i)\b(?:works?|working|supports?|supported|soon|coming|shortly|upcoming|ready|released?|launch(?:es|ed)?'
                     r'|available)\b|\b(?:19|20)\d\d\b|\bnext (?:week|month|year|version)\b')
@@ -49,7 +52,7 @@ def test_the_tabs_are_a_real_tablist_and_the_pc_tab_holds_every_screen():
     assert 'hidden' in recv.attrs and 'hidden' not in pc.attrs
     assert {s.attrs['id'] for s in pc.iter() if s.tag == 'section'} >= {'scr-home', 'scr-goggles', 'scr-community'}
     assert not any(n.tag == 'section' for n in recv.iter())
-    assert [n.text() for n in tabs[1].children if n.tag == 'span'] == ['Goggles \u2192 PC / phone', 'research']
+    assert [n.text() for n in tabs[1].children if n.tag == 'span'] == ['Goggles \u2192 PC', 'beta']
     assert tabs[0].text() == 'PC \u2192 goggles'
 
 
@@ -61,21 +64,29 @@ def test_the_tab_is_dark_has_a_focus_ring_and_no_motion():
     assert re.search(r'#[0-9a-fA-F]{3,6}', block) is None                  # colours come from the theme variables
 
 
-def test_the_panel_is_the_honest_research_status_with_three_doors():
+def test_the_panel_is_the_honest_beta_tab_with_three_doors():
+    """181-recv: the research status became the working Goggles -> PC tab (beta); the wording still claims nothing more."""
     root = parse(SHELL)
     panel = _by_id(root, 'tp-recv')
     keys = [v for n in panel.iter() for k, v in n.attrs.items() if k == 'data-i18n' or k.startswith('data-i18n-')]
-    assert keys and all(k.startswith('shell.recv_') for k in keys), keys
-    assert set(keys) <= set(RECV_KEYS)
+    assert keys and all(k.startswith(('shell.recv_', 'shell.rx_')) for k in keys), keys
+    assert set(keys) <= set(RECV_KEYS) | set(RX_KEYS)
     assert [n.attrs['data-door'] for n in panel.iter() if 'data-door' in n.attrs] == list(community.RECV_DOORS)
-    text = ' '.join(EN[k] for k in RECV_KEYS)
+    text = ' '.join(EN[k] for k in RECV_KEYS + RX_KEYS)
     assert not CLAIMS.search(text), CLAIMS.search(text).group(0)
-    assert EN['shell.recv_status'] == 'Research'
-    assert 'receives video from the goggles yet' in EN['shell.recv_lead'] and 'promises nothing' in EN['shell.recv_lead']
-    assert 'Public projects report' in EN['shell.recv_clean']                    # reported by others, not tested by us
-    for fact in ('H.264', '1080p', 'about 30 fps', '1080p100', '60 Mbps', 'Android', 'iPhone', 'Wi-Fi relay',
-                 'Goggles 2 and Integra', 'DJI Fly', 'without re-encoding', 'OBS'):
-        assert fact in ' '.join(EN[k] for k in RECV_KEYS), fact
+    assert EN['shell.recv_badge'] == 'beta'
+    # the old research lines said nothing receives video: they are gone, not left to contradict the tab
+    assert not [k for k in EN if k.startswith('shell.recv_') and 'receives video' in EN[k]]
+    assert 'no re-encode' in EN['shell.rx_lead'] and 'no re-encode' in EN['shell.rx_quality']
+    assert 'the goggles decide it' in EN['shell.rx_osd'] and 'we are checking' in EN['shell.rx_osd']
+    # 18.12: analog and the goggles' menus checked in service mode (they come through); the row does not rule them
+    # out (tests/test_gui_181_recv_live1812.py)
+    analog = EN['shell.rx_analog']
+    assert 'Analog drones' in analog and 'checked' in analog and 'we are checking' not in analog, analog
+    assert not re.search(r"(?i)\bnot\b|\bonly\b|cannot|can't|\bO4\b", analog), analog
+    steps = EN['shell.rx_help_steps'].split('\n')
+    assert (len(steps) == 5 and '"OTG Wired Connection to Computer"' in steps[1]
+            and '"Share Liveview to Mobile Device via Wi-Fi"' in steps[2]), steps
 
 
 RECV_LANGS = ['ru', 'uk', 'pl', 'tr', 'hu', 'zh-Hans', 'fr', 'es', 'id', 'de', 'it', 'pt-BR', 'nl', 'cs']
@@ -89,7 +100,7 @@ def test_every_window_language_is_in_the_recv_list():
 @pytest.mark.parametrize('lang', [c for c in RECV_LANGS if (UI / 'i18n' / (c + '.json')).exists()])  # files present
 def test_every_other_language_has_every_recv_key_in_its_own_words(lang):
     t = json.loads((UI / 'i18n' / (lang + '.json')).read_text(encoding='utf-8'))
-    assert all(k in t and t[k] and t[k] != EN[k] for k in RECV_KEYS), lang
+    assert all(k in t and t[k] and (t[k] != EN[k] or k in SAME_AS_EN_OK) for k in RECV_KEYS), lang
 
 
 def test_the_doors_are_three_fixed_github_links_of_this_repository_and_foreign_links_stay_refused(tmp_path):
@@ -145,10 +156,11 @@ def _check_behaviour(out):
     assert out['tablist'] == 'tablist' and out['tabRoles'] == ['tab:tp-pc', 'tab:tp-recv'], out
     assert out['panelRoles'] == ['tabpanel:tab-pc', 'tabpanel:tab-recv'], out
     assert out['tabbarShown'] and out['defaultSel'] == [True, False] and out['defaultShown'] == [True, False], out
-    # opening the tab: the panel shows, and not one api call and not one fetch was made
+    # opening the tab: the panel shows; 181-recv: the only api call is the read-only receive.state() poll, no fetch
     assert out['afterClickSel'] == [False, True] and out['afterClickShown'] == [False, True], out
-    assert out['callsOnOpen'] == [] and out['fetchesOnOpen'] == 0, out['callsOnOpen']
-    assert out['statusText'] == 'Research'
+    assert 'receive.state' in out['callsOnOpen'] and set(out['callsOnOpen']) == {'receive.state'}, out['callsOnOpen']
+    assert out['fetchesOnOpen'] == 0, out
+    assert out['statusText'] == 'beta'
     assert not CLAIMS.search(out['panelText']), CLAIMS.search(out['panelText']).group(0)
     assert out['panelDoors'] == list(community.RECV_DOORS)
     assert out['stateKept'] and out['runKept'], out
@@ -178,7 +190,8 @@ def test_in_the_window_the_tabs_switch_by_click_and_keys_and_call_no_device_api(
 def test_a_tab_that_called_a_device_api_would_be_caught(tmp_path):
     # the negative control built in: the harness calls goggles.devices() when the tab opens; the check must see it
     out = edge(tmp_path, brk='goggles')
-    assert out['callsOnOpen'] == ['goggles.devices']
+    assert [c for c in out['callsOnOpen'] if c != 'receive.state'] == ['goggles.devices']
+    assert set(out['callsOnOpen']) != {'receive.state'}           # so the check in _check_behaviour fails on it
 
 
 def test_the_smallest_window_and_reduced_motion_still_fit(tmp_path):

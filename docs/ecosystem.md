@@ -18,13 +18,13 @@ development*, *research*, *prototype*, *not supported yet*. Nothing is called "w
 | [Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link) | Analog 5.8 GHz FPV in DJI Goggles 3, software first | Goggles 3 | Alpha: on the bench, not for flying | [Start here: pick a task](https://github.com/AndriiShramko/shramko-analog-fpv-link/issues/28) |
 | [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) ([play](https://gsfpv.flyreelstudio.eu/en/)) | Our free FPV drone simulator in the browser; fly it in your goggles with Shramko Goggles Link | Web | Released | [On GitHub](https://github.com/AndriiShramko/ShramkoGSFPV) |
 | [Goggles to a PC or phone](goggles-to-device/PLAN.md) | The goggles' picture on a PC or a phone; a first recorder script for Windows, not tried on goggles yet | Windows; Android and iPhone planned | Research | [#229](https://github.com/AndriiShramko/shramko-goggles-link/issues/229), [#280](https://github.com/AndriiShramko/shramko-goggles-link/issues/280) |
-| [vista-goggles-relay](https://github.com/EklavyaSehraway/vista-goggles-relay) (community project by EklavyaSehrawat) | Vista / Air Unit picture on Goggles 3 through DJI FPV Goggles V1 and a Mac, using this program's receiver | Mac | Experimental; not live-verified (we have not run it on our own goggles) | Its repository; coordination in [#285](https://github.com/AndriiShramko/shramko-goggles-link/issues/285) |
+| [vista-goggles-relay](https://github.com/EklavyaSehraway/vista-goggles-relay) (community project by EklavyaSehraway) | Vista / Air Unit picture on Goggles 3 through DJI FPV Goggles V1 and a Mac, using this program's receiver | Mac | Experimental; not live-verified (we have not run it on our own goggles) | Its repository; coordination in [#285](https://github.com/AndriiShramko/shramko-goggles-link/issues/285) |
 | [Discord: Shramko Team FPV Toolbox](https://discord.gg/rRDyyAXRv5) | One server for all these projects: ask, show your flight, meet pilots and builders | any | Open | Join the server |
 
 ### Vista / Air Unit relay (#285): the exact path, its limits, safety, licensing
 
 [vista-goggles-relay](https://github.com/EklavyaSehraway/vista-goggles-relay) is an experimental community project by
-EklavyaSehrawat (the repository sits under the account EklavyaSehraway), licensed AGPL-3.0. It reuses this program's
+EklavyaSehraway, licensed AGPL-3.0. It reuses this program's
 receiver for the Goggles 3 side; all credit for the relay goes to its author. **Not live-verified:** we have not run
 it on our own goggles, so nothing here claims how well it works.
 

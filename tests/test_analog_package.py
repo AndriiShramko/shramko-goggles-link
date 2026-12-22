@@ -167,9 +167,15 @@ def test_review_7m_every_name_goggles_link_writes_in_data_local_tmp_is_refused()
     found = set()
     for f in files:
         found |= set(pat.findall(f.read_bytes().decode('latin-1')))
-    found -= {'%s.b64'}
-    seen = {'natartos_tg_paused', 'eyepiece_bridge', 'natartos_inject.pid', '.ggl_probe_', 'stock_usb.sh',
-            'stop_root.sh', 'stop_revert.sh', 'usb_adb.sh', 'natartos_watchdog.state'}
+    # 'trip_point_': tinkerglass_mode.Health reads '%s/trip_point_%d_temp' % (thermal zone, j) under /sys/class/thermal
+    # (a read, never /data/local/tmp); the '%s/' alternative of the sweep catches it since the #397 merge (train 1.8.0)
+    found -= {'%s.b64', 'trip_point_'}
+    # 181-n3 (bug B-063): usb_adb.sh / stock_usb.sh are gone with the composition switch, so the sweep
+    # no longer sees them; the two stop scripts remain. Review 39 round 2: the eyepiece_bridge push went
+    # with the OpenN3Display transport, so that name is no longer in the sources; the N3 picture now uses
+    # its own folder shramko-n3 (n3_video0.DEVICE_SCRATCH), which the sweep sees and must pin as ours.
+    seen = {'natartos_tg_paused', 'natartos_inject.pid', '.ggl_probe_',
+            'stop_root.sh', 'stop_revert.sh', 'natartos_watchdog.state', 'shramko-n3'}
     assert seen <= found, seen - found                  # the sweep sees the names the review named, and the N3 scripts
     for n in sorted(found | set(dg.OUR_TMP_FILES)):
         for p in ('/data/local/tmp/' + n, '/data/local/tmp/' + n + '/', '/data/local/tmp/' + n + '.tmp',
@@ -178,16 +184,34 @@ def test_review_7m_every_name_goggles_link_writes_in_data_local_tmp_is_refused()
             assert ch.writes_ok(['/vendor/tinkerglass/', p]) is (p in ch.GGL_TMP_ANALOG), p
     # each name pinned against its source constant
     assert tg_coexist.MARKER == ch.GGL_TMP + '/natartos_tg_paused' and dg.INJECT_PID == ch.GGL_TMP + '/natartos_inject.pid'
-    launcher = (root / 'shramko_goggles_link.py').read_text(encoding='utf-8')
-    assert "adb.push(bridge, '/data/local/tmp/eyepiece_bridge')" in launcher
+    # review 39 round 2: the N3 picture path no longer pushes eyepiece_bridge over adb-reverse; it pushes
+    # its own receiver into shramko-n3 over the stock-RNDIS command channel. Pin that our folder is refused
+    # as a write target for the analog package (D11 name + decision 5 deny dir cover the folder and its files).
+    assert ch.write_allowed('/data/local/tmp/shramko-n3') is False
+    assert ch.write_allowed('/data/local/tmp/shramko-n3/n3_video0_rx') is False
     assert f'{dg.TMP}/.ggl_probe_$$' in dg.TMP_PROBE and n3_adb.TMP == ch.GGL_TMP
-    assert {n for n, _ in n3_adb.SCRIPTS} | {'stock_usb.sh', 'stop_root.sh', 'stop_revert.sh'} <= ch.GGL_TMP_MORE
+    # 181-n3 (bug B-063): n3_adb dropped the composition-switch scripts (usb_adb.sh / stock_usb.sh);
+    # it now pushes only the two stop scripts, both inside the temp allowlist.
+    assert {'stop_root.sh', 'stop_revert.sh'} <= ch.GGL_TMP_MORE
     for bad in ('/data/local/tmp/.ggl_probe_123', '/data/local/tmp/.ggl_probe_123.m',
                 '/data/local/tmp/natartos_watchdog.sh.tmp', '/data/local/tmp/stop_root.sh.b64'):
         assert ch.write_allowed(bad) is False, bad
     for good in ('/data/local/tmp/', '/data/local/tmp/tg.tmp', '/data/local/tmp/eyepiece_bridge2',
                  '/data/local/tmp/x.ggl_probe_', '/data/local/tmp/natartos_tg_paused.x', '/data/local/tmp/analog.b64'):
         assert ch.write_allowed(good) is True, good
+
+
+def test_write_allowed_refuses_the_n3_receiver_folder_and_everything_in_it():
+    # Lead decision 5 (review 39): the analog package must never write into or delete from the folder the
+    # N3 picture path owns. write_allowed refuses the folder itself and every path under it (the receiver,
+    # its log, any nested or suffixed name), using the real folder constant n3_video0 ships.
+    import n3_video0
+    scratch = n3_video0.DEVICE_SCRATCH                       # /data/local/tmp/shramko-n3
+    assert scratch == '/data/local/tmp/shramko-n3'
+    for p in (scratch, scratch + '/', scratch + '/n3_video0_rx', scratch + '/v0.log',
+              scratch + '/sub/anything', scratch + '.tmp', scratch + '.b64'):
+        assert ch.write_allowed(p) is False, p
+        assert ch.writes_ok(['/vendor/tinkerglass/', p]) is False, p
 
 
 def test_run_reporting_a_write_outside_writes_is_not_as_declared():

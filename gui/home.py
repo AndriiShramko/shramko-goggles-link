@@ -558,19 +558,97 @@ def _buffer_ms(plan, encoder, mbit=None):
     return _buffer(plan, encoder, mbit)[0]
 
 
-def _buffer(plan, encoder, mbit=None, cap_steps=0):
-    """(ms, cut) of the buffer the encoder really uses (eyepiece_pc.buffer_in_use, the sender's `vbv_size`)."""
+def _buffer(plan, encoder, mbit=None, cap_steps=0, fps=None):
+    """(ms, cut) of the buffer the encoder really uses (eyepiece_pc.buffer_in_use, the sender's `vbv_size`), at the
+    running `fps` when given (else the plan's)."""
     import eyepiece_pc
-    return eyepiece_pc.buffer_in_use(plan, encoder, mbit, cap_steps)
+    return eyepiece_pc.buffer_in_use(plan, encoder, mbit, cap_steps, fps)
 
 
-def plan_row(plan, hybrid_note=False):
+def _buffer_values(plan, encoder, mbit=None, cap_steps=0, fps=None):
+    """The buffer fields of a Quality row and of the `settings` event. Lane 182-b006 (1.8.2): the screens show
+    `vbv_bytes` ("largest picture: 878 KB"), the largest one picture may be; `vbv_ms` stays for tests and
+    developers only (shown as ms it read as a delay from game to goggles, which it is not)."""
+    import eyepiece_pc
+    ms, cut = eyepiece_pc.buffer_in_use(plan, encoder, mbit, cap_steps, fps)
+    return {'vbv_ms': ms, 'vbv_cut': cut,
+            'vbv_bytes': eyepiece_pc.buffer_bytes_in_use(plan, encoder, mbit, cap_steps, fps)[0]}
+
+
+def _encoder_mbit(fps, mbit, encoder):
+    """Lane 182-b006: the bitrate the encoder really gets when the NVENC per-fps cap lowers the set one (the run
+    log's `encoder bitrate` line, eyepiece_pc.encoder_mbit), else None. The window shows "40 Mbit/s (set 50)"."""
+    import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
+    import eyepiece_pc
+    return eyepiece_pc.encoder_mbit_shown(fps, mbit, encoder)
+
+
+def _row_fps(plan, screen_hz):
+    """The rate the stream will capture this plan at when its screen runs `screen_hz` (`stream_hz`), by the sender's
+    own rule (eyepiece_pc.capture_rate -> refresh_capture_fps, ddagrab only); the plan's fps when unknown."""
+    import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
+    import eyepiece_pc
+    capture = getattr(plan.pipelines[0], 'capture', None) if plan.pipelines else None
+    if not eyepiece_pc.CAPTURE_AT_REFRESH or capture != 'ddagrab' or not screen_hz:
+        return int(plan.fps)
+    return eyepiece_pc.refresh_capture_fps(int(plan.fps), screen_hz)
+
+
+def _match_choice(base):
+    """The 1920x1080 switch the next Start runs with (`Home.start`): a flag in the options, else the saved toggle,
+    else the launcher's default 'auto'."""
+    import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
+    import eyepiece_pc
+    if NO_MATCH_FLAG in base:
+        return False
+    if MATCH_FLAG in base:
+        return True
+    choice = match_display_choice()
+    return eyepiece_pc.MATCH_AUTO if choice is None else choice
+
+
+def _live_modes(name):
+    """(the monitor's own mode list, the backend's `keeps_signal`), read only (EnumDisplaySettingsW); ([], True)
+    when unreadable."""
+    import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
+    import eyepiece_pc
+    try:
+        backend = eyepiece_pc._display_backend() if name else None
+        if backend is None:
+            return [], True
+        return list(backend.modes(name)), getattr(backend, 'keeps_signal', False) is True
+    except Exception:  # noqa: BLE001 - unread: the screen's current refresh, as a run without a switch
+        return [], True
+
+
+def stream_hz(monitor, base=(), modes=None, keeps=True):
+    """A/B fixes 20.12: the refresh the stream will capture at on `monitor` (autotune topology's dict): the 1920x1080
+    switch's own choice (eyepiece_pc.planned_stream_hz -> web360.display.match_target, the function the switch
+    uses) with this Start's switch setting; `modes` None = read live (with the backend's `keeps_signal`)."""
+    import shramko_goggles_link  # noqa: F401,F811 - puts eyepiece-pc/ on sys.path
+    import eyepiece_pc
+    from web360.display import Mode
+    m = monitor or {}
+    if not (m.get('width') and m.get('height') and m.get('refresh_hz')):
+        return None
+    cur = Mode(int(m['width']), int(m['height']), int(m['refresh_hz']), 0)
+    if modes is None:
+        modes, keeps = _live_modes(m.get('name'))
+    return eyepiece_pc.planned_stream_hz(cur, modes, _match_choice(base), keeps) or None
+
+
+def plan_row(plan, hybrid_note=False, screen_hz=None):
     """One chip's row from an autotune Plan: the numbers the sender starts with (first encoder of its order).
-    `measured`: the plan comes from this PC's tuning cache (`--tune-full`), not the fixed table (m5)."""
+    `measured`: the plan comes from this PC's tuning cache (`--tune-full`), not the fixed table (m5). A/B fixes
+    20.12: the largest picture and the encoder's bitrate are counted at the rate the stream captures at on a screen
+    of `screen_hz` (as Home > Current settings counts them while streaming), not at the plan's 100 fps."""
     enc = plan.pipelines[0].encoder if plan.pipelines else None
-    ms, cut = _buffer(plan, enc)         # m: what the encoder really uses; the window shows it, not the pictures
+    run_fps = _row_fps(plan, screen_hz)
+    # m: what the encoder really uses; the window shows it, not the pictures. u164-hz F2: after the goggles' 1 MiB
+    # cut. 182-b006: shown as the size `vbv_bytes`, not `vbv_ms`
     return {'preset': plan.preset, 'fps': int(plan.fps), 'mbit': plan.mbit, 'vbv_frames': int(plan.vbv_frames),
-            'vbv_ms': ms, 'vbv_cut': cut,     # u164-hz F2: after the goggles' 1 MiB cut (50 Mbit/s: ~151 ms)
+            **_buffer_values(plan, enc, fps=run_fps),
+            'encoder_mbit': _encoder_mbit(run_fps, plan.mbit, enc),     # 182-b006: NVENC cap, None = the set one
             'encoder': enc,
             'encoder_preset': encoder_words(enc, (plan.encoder_preset or {}).get(enc, '')) if enc else '',
             'may_step': bool(hybrid_note), 'measured': getattr(plan, 'source', 'static') == 'cache'}
@@ -611,7 +689,7 @@ def bridge_plan(manual=None):
     return out
 
 
-def receiver_plan(base=(), analysis=None, autotune=None):
+def receiver_plan(base=(), analysis=None, autotune=None, modes=None):
     """Goggles 3: {'receiver': {'' | preset: row}, 'auto': {'preset', 'why'}, 'step': {'fps', 'hot_c'}, 'screen': {...}}.
     why: 'option' (the program was started with --preset), 'settings' (a preset in the settings file's options),
     'hybrid' (Intel draws the screen, a second GPU without one: autotune.default_preset), 'one_gpu' (one GPU draws the
@@ -621,6 +699,8 @@ def receiver_plan(base=(), analysis=None, autotune=None):
         import autotune
     if analysis is None:
         analysis = autotune.analyse()
+    elif modes is None:
+        modes = []          # A/B fixes 20.12: a given analysis (a fixture) never reads this PC's monitors
     kw = {}
     for key, flag in PLAN_FLAGS.items():
         v = option_value(base, flag)
@@ -634,12 +714,13 @@ def receiver_plan(base=(), analysis=None, autotune=None):
     ffmpeg = sender_ffmpeg()
     fkw = {'ffmpeg': ffmpeg} if ffmpeg else {}      # = eyepiece_pc.load_plan's call: the same cache key
     rows = {}
+    hz = stream_hz(t['monitor'], base, modes)        # A/B fixes 20.12: the rate the stream captures at
     for preset in ('',) + PRESETS:
         p = autotune.plan(analysis, autotune.Options(preset=preset or option_value(base, '--preset'), **kw), **fkw)
         enc = p.pipelines[0].encoder if p.pipelines else None
         # the plan's own note (autotune.plan, "Quality encodes on a GPU without a monitor"): may step to 50 fps
         rows[preset] = plan_row(p, p.preset == 'quality' and p.source == 'static' and t['hybrid'] and enc is not None
-                                and enc != owner_enc)
+                                and enc != owner_enc, screen_hz=hz)
     if option_value(base, '--preset'):
         why = 'option'
     elif autotune.options_from_settings(autotune.Options(**kw))[0].preset in PRESETS:
@@ -752,6 +833,9 @@ class HomeApi(js.HomeApi):
         return self._session.run_session('picture', options)
 
     def stop(self):
+        note = getattr(self._session, 'note', None)      # 182-stopreconnect: the stop trace for the next live run
+        if note is not None:
+            note('home API: Stop arrived')
         return self._session.clean_stop('button')
 
     def status(self):

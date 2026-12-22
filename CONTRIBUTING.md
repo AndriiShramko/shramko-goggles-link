@@ -70,7 +70,7 @@ A test report alone is a contribution too: open an issue with your goggles, firm
 
 ## License of contributions
 
-By sending a pull request you agree that your contribution is licensed under the project's license, GNU AGPL-3.0-or-later (inbound = outbound), and you certify the Developer Certificate of Origin 1.1 (<https://developercertificate.org/>): sign each commit with `git commit -s`. Do not submit code copied from DJI firmware, DJI SDKs, leaked keys, or any source whose license you do not know. Do not commit DJI firmware files, binaries extracted from goggles, or device serial numbers.
+By sending a pull request you agree that your contribution is licensed under the project's license, GNU AGPL-3.0-or-later (inbound = outbound), and you certify the Developer Certificate of Origin 1.1 (<https://developercertificate.org/>): sign each commit with `git commit -s`. The `dco` check of CI fails a pull request with a commit (merge commits aside) that has no `Signed-off-by:` line; sign commits already made with `git rebase --signoff <base>` and push again. Do not submit code copied from DJI firmware, DJI SDKs, leaked keys, or any source whose license you do not know. Do not commit DJI firmware files, binaries extracted from goggles, or device serial numbers.
 
 ## Adopted community work keeps its author
 

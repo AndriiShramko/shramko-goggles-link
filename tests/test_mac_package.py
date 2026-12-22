@@ -124,6 +124,28 @@ def test_workflow_permissions_triggers_and_no_secrets():
     assert re.search(r'^  push:\n    branches: \[m-a-build-ci\]', code, re.M)
 
 
+def _job(code, name):
+    m = re.search(rf'^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)', code, re.M | re.S)
+    assert m, f'no job {name}'
+    return m.group(1)
+
+
+def test_workflow_swift_job_builds_and_tests_mac_app_on_pull_requests():
+    """Train 1.8.0: swift build and swift test of every package under mac-app/ on each pull request that touches
+    it, read-only; the two jobs that build packages stay off pull requests."""
+    code = '\n'.join(ln.split('#', 1)[0] for ln in _workflow().splitlines())
+    assert re.search(r"^  pull_request:\n    paths:\n      - 'mac-app/\*\*'\n", code, re.M)
+    swift = _job(code, 'swift')
+    head = swift.split('steps:')[0]
+    assert 'if:' not in head
+    assert re.search(r'^    permissions:\n      contents: read\s*$', head, re.M)
+    assert 'find mac-app -name Package.swift' in swift
+    assert 'swift build && swift test' in swift
+    assert 'persist-credentials: false' in swift
+    for heavy in ('package', 'app'):
+        assert "if: github.event_name != 'pull_request'" in _job(code, heavy).split('steps:')[0], heavy
+
+
 def test_spec_bundles_the_entry_tools_and_receiver():
     with open(os.path.join(MACPKG, 'ShramkoGogglesLink-mac.spec'), encoding='utf-8') as f:
         spec = f.read()

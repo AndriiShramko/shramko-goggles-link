@@ -1,0 +1,62 @@
+12-18 15:11:21.138 I/DUSS4A  ( 2397): trace: "[player]Player page is created"
+12-18 15:11:21.190 I/DUSS4A  ( 2397): trace: "Device Post: set WorkMode_DeviceMediaService_Mode", 8
+12-18 15:11:21.190 I/DUSS4A  ( 2397): trace: "GalleryMenu: GlsGallery: BeinModal playerPage and to play file"
+12-18 15:11:21.223 I/DUSS85  (  979): Workmode stop app liveview succeed
+12-18 15:11:21.656 I/DUSS85  (  979): Workmode stop wifi share pipe succeed
+12-18 15:11:21.747 I/DUSS85  (  979): Workmode stop liveview lcdc succeed
+12-18 15:11:21.823 I/DUSS75  ( 2397): Set workmode to 8 succeed
+12-18 15:11:21.823 I/DUSS70  ( 2397): [app_utils] sendSetWorkMode() line 1212: media_service: To set workmode, workmode: 8, result: 0
+12-18 15:11:21.823 I/DUSS70  ( 2397): [app_utils] processSetWorkModeAck() line 1303: media_service: cmd media_service_process_set_work_mode, cmd = 0x01, session_id = 33902, ack = 0 
+12-18 15:11:21.826 I/DUSS4A  ( 2397): trace: "[player] WorkMode changed to ", 8
+12-18 15:11:21.838 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.OnSetPageState 25:", enum:0x00000005
+12-18 15:11:21.838 I/DUSS4A  ( 2397): trace: "[player]to play file", "/mnt/media_rw/sdcard0/DCIM/100MEDIA/DJI_0294.MOV"
+12-18 15:11:22.193 W/DjiPlayerClient(  979): [notify:692] notify:692 MEDIA_PREPARED,FPS :29  at (0x7f5d88b340),duration:29096 ms
+12-18 15:11:22.193 W/DjiPlayerClient( 2397): [notify:692] notify:692 MEDIA_PREPARED,FPS :29  at (0x7819a351c0),duration:29096 ms
+12-18 15:11:22.495 W/DjiPlayerServer(  975): [notify:246] notify:246 2 Listenter  Notify will send!
+12-18 15:11:22.495 W/DjiPlayerClient(  979): [notify:666] notify:666 *MediaEvent:MEDIA_NOTIFY_TIME, timePos Gap not expected,cur:25/pre:29095, deltaExpected:36,posGapActual:29070
+12-18 15:11:22.495 W/DjiPlayerClient(  979): [notify:674] notify:674 *MediaEvent:MEDIA_NOTIFY_TIME warning, timePos BounceBack:25/previous:29095
+12-18 15:11:22.495 W/DjiPlayerClient( 2397): [notify:666] notify:666 *MediaEvent:MEDIA_NOTIFY_TIME, timePos Gap not expected,cur:25/pre:29095, deltaExpected:36,posGapActual:29070
+12-18 15:11:22.496 W/DjiPlayerClient( 2397): [notify:674] notify:674 *MediaEvent:MEDIA_NOTIFY_TIME warning, timePos BounceBack:25/previous:29095
+12-18 15:11:22.496 I/DUSS70  ( 2397): [app_utils] player_listener() line 227: gs_player: msg:MEDIA_NOTIFY_TIME, cur time:25 ms, Fps: 60 fps
+12-18 15:11:22.498 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.OnSetState 5: old state ", 3, " new state ", 4
+12-18 15:11:22.498 I/DUSS70  ( 2397): [app_utils] player_listener() line 227: gs_player: msg:MEDIA_NOTIFY_TIME, cur time:36 ms, Fps: 60 fps
+12-18 15:11:22.499 I/DUSS4A  ( 2397): trace: "[player] onPlayerStartEvent"
+12-18 15:11:22.500 W/DjiPlayerServer(  975): [notify:246] notify:246 2 Listenter  Notify will send!
+12-18 15:11:22.500 I/DUSS70  ( 2397): [app_utils] player_listener() line 227: gs_player: msg:MEDIA_NOTIFY_TIME, cur time:47 ms, Fps: 60 fps
+12-18 15:11:22.500 W/DjiPlayerServer(  975): [notify:246] notify:246 2 Listenter  Notify will send!
+12-18 15:11:22.501 I/DUSS70  ( 2397): [app_utils] player_listener() line 227: gs_player: msg:MEDIA_NOTIFY_TIME, cur time:58 ms, Fps: 60 fps
+12-18 15:11:22.503 W/DjiPlayerServer(  975): [notify:246] notify:246 2 Listenter  Notify will send!
+12-18 15:11:22.504 I/DUSS70  ( 2397): [app_utils] player_listener() line 227: gs_player: msg:MEDIA_NOTIFY_TIME, cur time:69 ms, Fps: 60 fps
+12-18 15:11:22.505 W/DjiPlayerServer(  975): [notify:246] notify:246 2 Listenter  Notify will send!
+12-18 15:11:22.505 I/DUSS70  ( 2397): [app_utils] player_listener() line 227: gs_player: msg:MEDIA_NOTIFY_TIME, cur time:80 ms, Fps: 60 fps
+12-18 15:11:22.524 W/DjiPlayerServer(  975): [notify:246] notify:246 2 Listenter  Notify will send!
+12-18 15:11:51.321 D/OmxPlayerCore(  975): [operator():6217] operator():6217 Node 92:OMX.dji.video_splitter.yuv Rcvd Event OMX_EventBufferFlag, Data1 0, Data2 1
+12-18 15:11:51.321 D/OmxPlayerCore(  975): [operator():6223] operator():6223 92:OMX.dji.video_splitter.yuv OMX_BUFFERFLAG_EOS:0x72f16bb580,startedStatus:1/1
+12-18 15:11:51.323 D/OmxPlayerCore(  975): [operator():3997] operator():3997 No enabled Audio sinks
+12-18 15:11:51.325 D/OmxPlayerCore(  975): [operator():6217] operator():6217 Node 94:OMX.dji.camera_2d.yuv Rcvd Event OMX_EventBufferFlag, Data1 0, Data2 1
+12-18 15:11:51.325 D/OmxPlayerCore(  975): [operator():6223] operator():6223 94:OMX.dji.camera_2d.yuv OMX_BUFFERFLAG_EOS:0x72f16bba00,startedStatus:1/1
+12-18 15:11:51.325 D/OmxPlayerCore(  975): [operator():3997] operator():3997 No enabled Audio sinks
+12-18 15:11:51.326 D/OmxPlayerCore(  975): [operator():6217] operator():6217 Node 94:OMX.dji.camera_2d.yuv Rcvd Event OMX_EventBufferFlag, Data1 1, Data2 1
+12-18 15:11:51.326 D/OmxPlayerCore(  975): [operator():6223] operator():6223 94:OMX.dji.camera_2d.yuv OMX_BUFFERFLAG_EOS:0x72f16bba00,startedStatus:1/1
+12-18 15:11:51.327 D/OmxPlayerCore(  975): [operator():3997] operator():3997 No enabled Audio sinks
+12-18 15:11:51.327 D/OmxPlayerCore(  975): [operator():6217] operator():6217 Node 86:OMX.dji.iv_renderer.yuv.overlay Rcvd Event OMX_EventBufferFlag, Data1 0, Data2 1
+12-18 15:11:51.327 D/OmxPlayerCore(  975): [operator():6223] operator():6223 86:OMX.dji.iv_renderer.yuv.overlay OMX_BUFFERFLAG_EOS:0x72ef056a80,startedStatus:1/1
+12-18 15:11:51.327 W/OmxPlayerCore(  975): [checkEos:3938] checkEos:3938 Graph EOS!
+12-18 15:11:51.327 I/OmxPlayerCore(  975): [isVideoEnabled:8796] isVideoEnabled:8796  enabled  codec r:1 
+12-18 15:11:51.327 I/OmxPlayerCore(  975): [isVideoEnabled:8796] isVideoEnabled:8796  enabled  codec r:1 
+12-18 15:11:51.327 W/OmxPlayerDriver(  975): [notifyListener:1096] notifyListener:1096 ***MEDIA_PLAYBACK_COMPLETE(0x72ef423000), (2, 29095, 60, 0x0)
+12-18 15:11:51.327 E/OmxPlayerDriver(  975): [stopMediaTimer:1504] stopMediaTimer:1504 Notify Timer is now stopped!
+12-18 15:11:51.331 W/OmxPlayerDriver(  975): [operator():1053] operator():1053 ***markPlayCycleEnd(0x72ef423000), ( 29095733,  29095733)
+12-18 15:11:51.331 W/OmxPlayerDriver(  975): [notifyListener:1129] notifyListener:1129 ***Notify 100(0x72ef423000), (2, 29095, 60, 0x0),state:STAET_PLAYBACK_COMPLETE
+12-18 15:11:51.332 W/OmxPlayerDriver(  975): [operator():1061] operator():1061 ***rewindToResumePlay(STAET_PLAYBACK_COMPLETE), (pos 29095733, duration 29095733 us),Looping:0
+12-18 15:11:51.332 I/OmxPlayerDriver(  975): [notifyListener:1371] notifyListener:1371 Curstate(0x72ef423000), (STAET_PLAYBACK_COMPLETE, 29095, 60, 0x0)
+12-18 15:11:51.332 W/OmxPlayerCore(  975): [onEos:6000] onEos:6000 Player EOS  notify: /mnt/media_rw/sdcard0/DCIM/100MEDIA/DJI_0294.MOV,audio:1,video:1
+12-18 15:11:51.334 E/OmxPlayerCore(  975): [onEos:6042] onEos:6042 Paused onEos!
+12-18 15:11:51.334 W/DjiPlayerServer(  975): [notify:246] notify:246 2 Listenter  Notify will send!
+12-18 15:11:51.334 W/DjiPlayerServer(  975): [notify:246] notify:246 2 Listenter  Notify will send!
+12-18 15:11:51.334 W/DjiPlayerClient(  979): [notify:741] notify:741 *MediaEvent:MEDIA_PLAYBACK_COMPLETE Received :29095/60
+12-18 15:11:51.334 I/DUSS70  ( 2397): [app_utils] player_listener() line 227: gs_player: msg:MEDIA_NOTIFY_TIME, cur time:29095 ms, Fps: 60 fps
+12-18 15:11:51.335 W/DjiPlayerClient( 2397): [notify:741] notify:741 *MediaEvent:MEDIA_PLAYBACK_COMPLETE Received :29095/60
+12-18 15:11:51.335 I/DUSS70  ( 2397): [app_utils] player_listener() line 233: gs_player: msg:MEDIA_PLAYBACK_COMPLETE***********
+12-18 15:11:51.343 I/DUSS4A  ( 2397): trace: "[player] DuGalleryMenu::PlayerPage.OnSetState 5: old state ", 4, " new state ", 6
+12-18 15:11:51.350 I/DUSS4A  ( 2397): trace: "[player] play to the end of file, wait to replay or exit"

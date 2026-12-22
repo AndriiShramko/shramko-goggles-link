@@ -34,6 +34,7 @@ from gui import jsapi as js  # noqa: E402
 
 CONTRIB = ROOT / 'CONTRIBUTORS.md'
 EXTRAS = ROOT / 'docs' / 'community' / 'extras.json'
+ECOSYSTEM_SRC = ROOT / 'tools' / 'community' / 'ecosystem.json'   # issue #288: the kept copy of the mobile repo's ui/ecosystem.json
 SNAPSHOT = cm.SNAPSHOT
 REPO = cm.REPO
 
@@ -336,16 +337,37 @@ def build_repo(contrib=CONTRIB, extras_path=EXTRAS, root=ROOT, generated=None, d
     return cm.dump(data)
 
 
+def ecosystem_body(src=ECOSYSTEM_SRC):
+    """The bytes of ecosystem.json (issue #288): the kept copy of the mobile repo's ui/ecosystem.json, validated by
+    gui.ecosystem.validate and re-dumped in the canonical form. A copy that does not survive validation is an error,
+    never silently published."""
+    from gui import ecosystem as eco
+    data = eco.parse(Path(src).read_bytes())
+    if data is None:
+        raise SystemExit('build_feed: %s does not survive gui.ecosystem.validate; fix the copy and run again' % src)
+    return eco.dump(data)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--out', default=None, help='write only this file (default: the snapshot and the ladder '
                     'section of CONTRIBUTORS.md)')
+    ap.add_argument('--ecosystem-out', default=None,
+                    help='write only ecosystem.json (issue #288: the validated tools/community/ecosystem.json copy) '
+                         'to this file and exit')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--date', default=None, help='YYYY-MM-DD the feed is built (weekly rebuild: today UTC; '
                     'release: its date); without it the newest contribution date')
     a = ap.parse_args(argv)
     if a.date is not None and cm.clean_date(a.date) != a.date:
         ap.error('--date must be YYYY-MM-DD')
+    if a.ecosystem_out is not None:
+        body = ecosystem_body()
+        out = Path(a.ecosystem_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(body)
+        print('wrote %s: %d projects, %d bytes' % (out, len(json.loads(body)['projects']), len(body)))
+        return 0
     data = {}
     body = build_repo(generated=a.date, data_out=data)
     out = Path(a.out or SNAPSHOT)

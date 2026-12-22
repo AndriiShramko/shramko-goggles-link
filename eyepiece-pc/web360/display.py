@@ -278,6 +278,22 @@ def choose_match(cur, modes):
     return max(ok, key=lambda m: m.hz), ''
 
 
+def aim(cur, pick, keeps):
+    """(kept, mode) `DisplayHold.apply` sets first for `pick`: on a backend that keeps the signal (`keeps_signal`), a
+    monitor at MIN_HZ or more keeps its own refresh and only the desktop goes to `pick`'s size (kept = True); else
+    `pick` itself."""
+    kept = keeps and hz60(cur.hz) >= MIN_HZ and (pick.width, pick.height) != (cur.width, cur.height)
+    return kept, (Mode(pick.width, pick.height, cur.hz, cur.bpp) if kept else pick)
+
+
+def match_target(cur, modes, keeps=True):
+    """Lane 182-b006 (A/B fixes 20.12): the mode `apply('match')` aims at first (`choose_match`, then `aim`), None =
+    the mode stays. The Quality rows count the stream's rate from it before any start, so they cannot drift from
+    the switch."""
+    pick, _why = choose_match(cur, modes)
+    return None if pick is None else aim(cur, pick, keeps)[1]
+
+
 # Lane u166-8k (owner 08.12: "8K plays fine on the laptop but reaches the goggles in jerks; 5K is fine"; never lower
 # the picture quality). Laptop L36-7, a 7680x3840 HEVC 60 fps film: at the 165 Hz screen the decoder dropped 36 % of
 # the film's frames (NVDEC 90-99 %, the GPU at its 780 MHz thermal floor), at 60 Hz 6 %; 30 fps films drop ~1 %.
@@ -678,11 +694,10 @@ class DisplayHold:
                          'stays.' % (self.name, text(cur), MIN_HZ))
             return False
         keeps = getattr(self.backend, 'keeps_signal', False) is True
-        kept = keeps and hz60(cur.hz) >= MIN_HZ and (pick.width, pick.height) != (cur.width, cur.height)
+        kept, kept_pick = aim(cur, pick, keeps)
         read = getattr(self.backend, 'signal', None) if keeps else None
         sig0 = _signal(read, self.name)
         if kept:            # 60 Hz or more: only the desktop changes, the monitor keeps its signal and refresh (top)
-            kept_pick = Mode(pick.width, pick.height, cur.hz, cur.bpp)
             # (None: the signal stays) the chosen mode, a new signal, is the fallback when the driver refuses the
             # new desktop on the kept signal
             tries = [(None, kept_pick), (pick, pick)]

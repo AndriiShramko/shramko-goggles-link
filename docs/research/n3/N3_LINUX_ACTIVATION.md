@@ -202,10 +202,11 @@ helper vs. two) are settled.
 
 - One tester, one machine, one firmware (`01.00.09.00`). No claim about any
   other N3 firmware, any other distro, or X11 instead of Wayland.
-- No root method, exploit, or third-party tool is used for any claim in §1 or
-  §2 — the diagnostic re-activation mentioned in §1 was used only to read
-  state after a successful `--stop`, and nothing from it is treated as
-  evidence about `n3_adb.py`'s own behaviour.
+- This repo's code (`n3_adb.py`, `--stop`) is the only activation method behind any claim in §1 or §2
+  about what that code does. One exception, stated in §1: after `--stop`, a second,
+  unrelated activation (not this project's code, not proposed for this repo) was
+  used only to regain a shell and read the aftermath. It is evidence of the
+  revert's result, not about `n3_adb.py`'s own behaviour.
 - Nothing here is a PR. `refuse_usb()`'s safety behaviour, the
   `--experimental-n3-*` flag gating, and `device_profiles`'s `refused` gate
   for the N3 video bridge are all unchanged and not discussed as open

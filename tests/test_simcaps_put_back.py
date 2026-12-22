@@ -212,6 +212,8 @@ def test_any_start_puts_back_what_a_killed_run_left(rig, monkeypatch, pc):  # no
     assert pc['v'] == 100
     assert rig.main() == 3                              # another copy runs: its cap is not a leftover
     assert pc['v'] == 100
+    assert rig.main('--selfcheck') == 0                 # runs without the guard (lead 18.12.2026): no put back
+    assert pc['v'] == 100
     rig.answers.append(FakeGuard())
-    assert rig.main('--selfcheck') == 0                 # a start without --sim-cap
+    assert rig.main('--restore-usb') == 0               # a start without --sim-cap that takes the guard
     assert pc['v'] == 0 and b'=240.000000' in pc['ini'].read_bytes()

@@ -85,6 +85,7 @@
   <div class="muted" id="home-pic-mode" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-mode-text"></span></div>
   <div class="muted" id="home-pic-oldcard" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-oldcard-text"></span></div>
   <div class="muted" id="home-pic-gameload" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-gameload-text"></span></div>
+  <div class="muted" id="home-pic-lowfps" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-lowfps-text"></span></div>
   <div class="muted" id="home-pic-cpu" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-cpu-text"></span></div>
   <div class="muted" id="home-pic-stall" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-stall-text"></span></div>
   <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="home.if_the_goggles_still_show_the">If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
@@ -202,6 +203,8 @@
                       bridge_slow: 'picture.change_bridge_slow'};
   let sets = null;
   const num = v => String(Math.round(Number(v) * 10) / 10);
+  // lane 182-b006 (1.8.2): the encoder buffer as the largest picture's size in KB (1024 bytes), not in ms
+  const kb = v => String(Math.round(Number(v) / 1024));
   const pair = r => [r && r.fps ? ggl.t('picture.part_fps', {n: r.fps}) : '',
                      r && r.mbit ? ggl.t('picture.part_mbit', {n: num(r.mbit)}) : ''].filter(Boolean).join(', ');
   function showSettings(){
@@ -213,9 +216,12 @@
     const lines = [];
     if (SET_NAME[s.preset]) lines.push(['home.set_quality', ggl.t(SET_NAME[s.preset])]);
     if (s.fps) lines.push(['home.set_fps', String(s.fps)]);
-    if (s.mbit) lines.push(['home.set_bitrate', ggl.t('picture.part_mbit', {n: num(s.mbit)})]);
-    if (s.vbv_ms) lines.push(['home.set_buffer', ggl.t(s.vbv_cut ? 'picture.part_ms_cut' : 'picture.part_ms', {n: num(s.vbv_ms)})]);
-    else if (s.vbv_frames) lines.push(['home.set_buffer', String(s.vbv_frames)]);
+    // lane 182-b006: the bitrate the encoder really gets when the NVENC per-fps cap lowers the set one
+    if (s.mbit) lines.push(['home.set_bitrate', s.encoder_mbit && s.encoder_mbit !== s.mbit
+      ? ggl.t('picture.part_mbit_capped', {n: num(s.encoder_mbit), set: num(s.mbit)})
+      : ggl.t('picture.part_mbit', {n: num(s.mbit)})]);
+    if (s.vbv_bytes) lines.push(['home.set_largest', ggl.t(s.vbv_cut ? 'picture.part_kb_cut' : 'picture.part_kb', {n: kb(s.vbv_bytes)})]);
+    else if (!s.vbv_ms && s.vbv_frames) lines.push(['home.set_buffer', String(s.vbv_frames)]);
     if (s.encoder) {
       const pre = s.encoder_preset == null ? '' : ' ' + (s.encoder_preset || '(' + ggl.t('picture.enc_standard') + ')');
       lines.push(['home.set_encoder', (SET_ENC[s.encoder] || s.encoder) + pre]);
@@ -253,7 +259,9 @@
   // 1.7.0 lane 3 (I3, I6, I14; gui/stream.py notice_line): an old NVIDIA card, a game that takes the graphics card,
   // the processor encodes (said only when no driver notice already says why), the encoder stalled twice
   const NOTES = {nvenc_old_card: ['home-pic-oldcard', 'home.nvenc_old_card'], game_load: ['home-pic-gameload', 'home.game_load'],
-                 processor: ['home-pic-cpu', 'home.processor'], encoder_stall: ['home-pic-stall', 'home.encoder_stall']};
+                 processor: ['home-pic-cpu', 'home.processor'], encoder_stall: ['home-pic-stall', 'home.encoder_stall'],
+                 low_fps: ['home-pic-lowfps', 'home.low_fps_link']};
+  // lane 182-b006: low_fps is said only for the measured cause, the link (gui/stream.py LOW_RATE_LINE)
   const notes = {};
   function showNotes(){
     for (const [id, [el, key]] of Object.entries(NOTES)) {

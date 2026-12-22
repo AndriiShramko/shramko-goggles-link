@@ -48,7 +48,7 @@ Facts for the next stages:
 - PNG files stay on U: (no repo rule seen that allows new PNG; `packaging/icon/` keeps one PNG made by a script).
 - The Discord server name "Shramko Team FPV Toolbox" comes from the stage prompt; the repo holds only the invite
   `https://discord.gg/rRDyyAXRv5` (gui/community.py `DISCORD`).
-- The Vista relay repo sits under the account `EklavyaSehraway`; its author is @EklavyaSehrawat (gui/community.py note).
+- The Vista relay repo sits under the account `EklavyaSehraway`; its author is @EklavyaSehraway (gui/community.py note).
 
 Stage skills (vault):
 - [x] 3. Vault note `01 - Projects/Shramko Goggles Link/Shramko Goggles Link — телефон в очки (план и запуск).md`
