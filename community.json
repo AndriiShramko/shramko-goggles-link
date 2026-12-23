@@ -107,6 +107,31 @@
     "bug_report": 0,
     "code": 0,
     "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-12",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/291",
+     "what": "Gave this window its French voice"
+    }
+   ],
+   "login": "aircaine",
+   "name": "aircaine",
+   "tier": "supporter",
+   "url": "https://github.com/aircaine",
+   "what": "Gave this window its French voice"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
     "help": 1,
     "idea": 0,
     "review": 0,
@@ -125,6 +150,31 @@
    "tier": "supporter",
    "url": "https://github.com/alkeridrorto-ops",
    "what": "Read the N3 firmware step by step, hunting for a hidden video input"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-14",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/306",
+     "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit as raw NV12 and encodes it with libx264 held to a hard VBV ceiling"
+    }
+   ],
+   "login": "alvarogarmu",
+   "name": "alvarogarmu",
+   "tier": "first-pr",
+   "url": "https://github.com/alvarogarmu",
+   "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit as raw NV12 and encodes it with libx264 held to a hard VBV ceiling"
   },
   {
    "area": "",
@@ -1119,12 +1169,30 @@
     "bug_report": 1,
     "code": 15,
     "goggles_test": 1,
-    "help": 0,
+    "help": 3,
     "idea": 0,
     "review": 0,
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-21",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/413",
+     "what": "One page now says what each DJI USB id stands for"
+    },
+    {
+     "date": "2026-12-21",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/412",
+     "what": "Pilots can look up the public Goggles 3 firmware versions and what people report about each"
+    },
+    {
+     "date": "2026-12-21",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/414",
+     "what": "You can measure the delay from the PC screen to the goggles at home with one camera"
+    },
     {
      "date": "2026-12-11",
      "kind": "code",
