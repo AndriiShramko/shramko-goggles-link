@@ -77,7 +77,7 @@ def load(path=None, log=None):
     p = Path(path) if path else settings_path()
     out = defaults()
     try:
-        with open(p, encoding='utf-8') as f:
+        with open(p, encoding='utf-8-sig') as f:   # a hand-edited file may start with a BOM
             data = json.load(f)
     except FileNotFoundError:
         out['tuning_cache'] = _old_cache(p)
