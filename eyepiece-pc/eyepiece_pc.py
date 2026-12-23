@@ -788,6 +788,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     # D3D11 device of the monitor's adapter (DdaOutput from resolve_monitor): it must come before the
     # ddagrab graph; with `-f lavfi -i ddagrab` ffmpeg ignores -filter_hw_device (request 2)
     dda_device = list(getattr(display, 'device_args', None) or ())
+    dda_mode = display_mode(display) if capture == 'ddagrab' and source != 'test' else None
+    dda_hz = refresh_hz(dda_mode[2] if dda_mode else 0)
+    dda_fps = dda_hz if dda_hz > fps else fps
+    dda_src = ('ddagrab=output_idx=%d:framerate=%d:draw_mouse=1' % (display, dda_fps)
+               + (',fps=%d' % fps if dda_fps > fps else ''))
     if capture == PIPE360 and pipe_input:
         # contract 15: the 360 player writes NV12 1920x1080 frames on stdin; no grabber, no fit, no stamp.
         # --world with FLV: stamp the wall clock on arrival, so the reader judges each picture's real age
@@ -827,15 +832,15 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     elif gpu_path and native and encoder in GPU_NATIVE and zoom <= 1.0:
         # stage L0b: the screen already has the stream's size (see GPU_NATIVE): no filter after the grabber
         # but the stamp; the D3D11 texture goes to the encoder as it is (no hwdownload, no scale)
-        cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%snull[v]'
-                             % (display, fps, stamp), '-map', '[v]']
+        cmd += dda_device + ['-filter_complex', '%s,%snull[v]'
+                             % (dda_src, stamp), '-map', '[v]']
     elif gpu_path and encoder in GPU_SCALE and (zoom <= 1.0 or encoder == 'h264_qsv'):
         # t2-a stage 3, zero-copy on the adapter that owns the screen: the grabbed D3D11 texture is
         # scaled to 1080p nv12 and encoded on the same GPU, nothing is downloaded. Only offered when
         # probe_gpu_path() opened it (owner of the screen = encoder's vendor) and the screen is 16:9
         # (the GPU filters of this ffmpeg have no pad, and a CPU pad would bring the download back).
-        cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s%s[v]'
-                             % (display, fps, stamp, gpu_scale_chain(encoder, zoom)), '-map', '[v]']
+        cmd += dda_device + ['-filter_complex', '%s,%s%s[v]'
+                             % (dda_src, stamp, gpu_scale_chain(encoder, zoom)), '-map', '[v]']
         if encoder == 'h264_qsv':
             # VDEnc (fixed-function encoder): G9 fake A p50/p95 43/56 ms against 54-57/67-157 ms without
             # it (test laptop). Only here: an old iGPU without VDEnc fails this probe and keeps the copy path.
@@ -843,8 +848,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     elif owner_scale in OWNER_SCALE and zoom <= 1.0:
         # t2-a stage 4: scale on the owner's GPU BEFORE hwdownload (the only copy is 1080p nv12). Same single
         # source-filter graph as the copy path. 16:9 screens only (no pad on the GPU): probe_owner_scale.
-        cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s%s[v]'
-                             % (display, fps, stamp, OWNER_SCALE[owner_scale] % (WIDTH, HEIGHT)), '-map', '[v]']
+        cmd += dda_device + ['-filter_complex', '%s,%s%s[v]'
+                             % (dda_src, stamp, OWNER_SCALE[owner_scale] % (WIDTH, HEIGHT)), '-map', '[v]']
     else:
         # ddagrab as the source filter of ONE -filter_complex graph, never `-f lavfi -i ddagrab`: the
         # lavfi input is a demuxer, and its demux->decode->filter queues filled up whenever hwdownload +
@@ -854,8 +859,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         # filter threads: `-filter_complex_threads 1` made the CPU scale single-threaded (57 instead
         # of 69 frames/s, A p95 91-105 ms).
         cmd += dda_device + ['-filter_complex',
-                             'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%shwdownload,format=bgra,%s[v]'
-                             % (display, fps, stamp, fit_bt709), '-map', '[v]']
+                             '%s,%shwdownload,format=bgra,%s[v]'
+                             % (dda_src, stamp, fit_bt709), '-map', '[v]']
         colour = BT709_TAGS
     # vfr, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
     # missed time and the encoder drained that backlog later (35 s lag in the recon). The grabber
