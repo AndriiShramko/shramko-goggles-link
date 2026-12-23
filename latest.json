@@ -1,5 +1,6 @@
-{"schema": 1, "serial": 26, "latest": "1.8.6", "date": "2026-12-23", "safety": false,
- "fixed": ["Goggles 3: fewer short freezes of the picture, at up to 75 pictures a second",
+{"schema": 1, "serial": 27, "latest": "1.8.6", "date": "2026-12-23", "safety": true,
+ "fixed": ["If you have 1.8.4 or older: Goggles 3 could stay in relaxed security mode after Stop, fixed in 1.8.5",
+           "Goggles 3: fewer short freezes of the picture, at up to 75 pictures a second",
            "Integra and Goggles 2: a picture also on PCs whose graphics card cannot encode it",
            "Integra and Goggles 2: a lost and refused USB connection is tried again for about a minute"],
  "rollout_percent": 100}
