@@ -167,14 +167,14 @@
      "date": "2026-12-14",
      "kind": "code",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/306",
-     "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit as raw NV12 and encodes it with libx264 held to a hard VBV ceiling"
+     "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit and encodes it with libx264"
     }
    ],
    "login": "alvarogarmu",
    "name": "alvarogarmu",
    "tier": "first-pr",
    "url": "https://github.com/alvarogarmu",
-   "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit as raw NV12 and encodes it with libx264 held to a hard VBV ceiling"
+   "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit and encodes it with libx264"
   },
   {
    "area": "",
