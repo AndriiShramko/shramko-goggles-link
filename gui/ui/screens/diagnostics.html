@@ -17,7 +17,7 @@
 <div class="card">
   <div class="acts">
     <button class="btn" id="dg-refresh" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span data-i18n="diagnostics.check_again">Check again</span></button>
-    <button class="btn" id="dg-copy" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span id="dg-copy-t" data-i18n="diagnostics.copy">Copy</span></button>
+    <button class="btn" id="dg-copy" type="button" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span id="dg-copy-t" data-i18n="diagnostics.copy">Copy</span></button>
     <button class="btn" id="dg-logs" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#logs"/></svg><span data-i18n="diagnostics.open_log_folder">Open log folder</span></button>
   </div>
   <div id="dg-progress" hidden></div>
@@ -29,25 +29,30 @@
   'use strict';
   const $ = id => document.getElementById(id);
   let loaded = false;
+  let copying = false;
   function note(t){ $('dg-note').textContent = t || ''; $('dg-note').hidden = !t; }
+  function syncCopy(){ $('dg-copy').disabled = copying || !$('dg-text').textContent.trim(); }
   ggl.ready.then(api => {
     function load(btn){
       note('');
       return ggl.act(btn, () => api.home.environment(), {progress: $('dg-progress'), text: ggl.t('diagnostics.reading_this_pc')}).then(r => {
         if (r && r.ok) { $('dg-text').textContent = r.text || ''; $('dg-text').hidden = false; loaded = true; }
         else note((r && r.error && r.error.text) || ggl.t('diagnostics.could_not_read_it'));
-      }, e => note(String(e && e.message || e)));
+        syncCopy();
+      }, e => { note(String(e && e.message || e)); syncCopy(); });
     }
     $('dg-refresh').addEventListener('click', e => load(e.currentTarget));
     ggl.on('screen', id => { if (id === 'diag' && !loaded) load($('dg-refresh')); }, true);
     $('dg-copy').addEventListener('click', e => {
       const t = $('dg-text').textContent;
+      if (copying || !t.trim()) return;
+      copying = true; syncCopy();
       ggl.act(e.currentTarget, () => navigator.clipboard.writeText(t)).then(() => {
         $('dg-copy-t').textContent = ggl.t('diagnostics.copied'); setTimeout(() => { $('dg-copy-t').textContent = ggl.t('diagnostics.copy'); }, 2000);
       }, () => {
         const s = window.getSelection(), rg = document.createRange();
         rg.selectNodeContents($('dg-text')); s.removeAllRanges(); s.addRange(rg); note(ggl.t('diagnostics.selected_press_ctrl_c_to_copy'));
-      });
+      }).finally(() => { copying = false; syncCopy(); });
     });
     $('dg-logs').addEventListener('click', e => {
       ggl.act(e.currentTarget, () => api.home.open_logs()).then(r => {
