@@ -39,14 +39,36 @@ def _stats(v):
     return {'n': len(v), 'p50': pct(v, 50), 'p95': pct(v, 95), 'p99': pct(v, 99)}
 
 
-def load(out, name, optional=False):
-    """optional: a missing file is an empty table (the sender's run dir has no presents/decoded)."""
+def load(out, name, optional=False, left_out=None):
+    """The rows of a table; an empty file has none.
+
+    optional: a missing file is an empty table (the sender's run dir has no presents/decoded).
+    left_out: a dict that gets {name: 1} when the last line was incomplete (the program ended while it wrote)
+    and is not in the rows. A broken line anywhere else is a ValueError with the file and the line."""
     if optional and not (Path(out) / name).exists():
         return []
     with open(Path(out) / name, newline='') as fh:
-        r = csv.reader(fh)
-        next(r)
-        return [[int(float(x)) for x in row] for row in r]
+        lines = fh.readlines()
+    # Every whole line has its line end. Without it even a line with all its columns can have lost digits.
+    cut = bool(lines) and not lines[-1].endswith(('\n', '\r'))
+    if cut:
+        lines.pop()
+    r = csv.reader(lines)
+    header = next(r, [])
+    rows = []
+    for row in r:
+        if len(row) < len(header) and r.line_num == len(lines) and not cut:
+            cut = True
+            break
+        try:
+            if len(row) < len(header):
+                raise ValueError('%d of %d columns' % (len(row), len(header)))
+            rows.append([int(float(x)) for x in row])
+        except (ValueError, OverflowError) as e:
+            raise ValueError('%s, line %d is broken: %s' % (name, r.line_num, e)) from None
+    if cut and left_out is not None:
+        left_out[name] = 1
+    return rows
 
 
 def analyze_data(presents, sends, decoded, frames, pongs, fps=100):
@@ -170,8 +192,12 @@ def analyze_run(out, fps=None):
             fps = json.loads((out / 'meta.json').read_text(encoding='utf-8'))['args']['fps']
         except (OSError, KeyError, ValueError, TypeError):
             fps = 100
-    res = analyze_data(load(out, 'presents.csv', True), load(out, 'sends.csv'), load(out, 'decoded.csv', True),
-                       load(out, 'frames.csv'), load(out, 'pongs.csv'), fps=fps)
+    left_out = {}
+    res = analyze_data(load(out, 'presents.csv', True, left_out), load(out, 'sends.csv', left_out=left_out),
+                       load(out, 'decoded.csv', True, left_out), load(out, 'frames.csv', left_out=left_out),
+                       load(out, 'pongs.csv', left_out=left_out), fps=fps)
     text = summary_text(out.name, res)
+    for name, n in left_out.items():
+        text += '\nincomplete last line left out: %d from %s' % (n, name)
     (out / 'summary.txt').write_text(text, encoding='utf-8')
     return res, text
