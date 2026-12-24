@@ -28,7 +28,7 @@ public struct Toolchain: Equatable, Sendable {
         else { return nil }
         // Only what the backend needs is passed on: no PYTHON* variables that could redirect imports.
         let toolDirectories = [adb, ffmpeg].map { ($0 as NSString).deletingLastPathComponent }
-        let environment: [String: String] = [
+        var environment: [String: String] = [
             "PATH": (toolDirectories + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":"),
             "HOME": baseEnvironment["HOME"] ?? NSHomeDirectory(),
             "TMPDIR": baseEnvironment["TMPDIR"] ?? NSTemporaryDirectory(),
@@ -40,6 +40,12 @@ public struct Toolchain: Equatable, Sendable {
             "SHRAMKO_ADB": adb,
             "SHRAMKO_FFMPEG": ffmpeg,
         ]
+        // The user's own USB-port choice must reach the helpers -- the refusal of two matching
+        // devices advises SHRAMKO_USB_PORT (gui/recv/usbnet.py USB_PORT_ENV, find_goggles), and the app dropped
+        // it here, so the advice could not be followed. An empty value stays out (usbnet reads it as "unset").
+        if let usbPort = baseEnvironment["SHRAMKO_USB_PORT"], !usbPort.isEmpty {
+            environment["SHRAMKO_USB_PORT"] = usbPort
+        }
         // -B: no .pyc files (they would change a signed app bundle); -s: no user site-packages;
         // -u: unbuffered, so events arrive as they happen.
         return BackendCommand(executable: python, arguments: ["-B", "-s", "-u", backend] + backendArguments,
