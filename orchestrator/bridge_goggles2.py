@@ -21,10 +21,11 @@ dropped whole and sending goes on from the next keyframe in the same session; th
 no keyframe within 3 s of a drop, or a frame that grows past the limit after part of it was written, stop the
 stream. These limits are never raised.
 
-goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 puts it in _upstream/goggles-bridge at the commit
-in THIRD_PARTY.md. It is not copied into this tree and its files keep their licence. The installer carries the
-files the manifest lists, unmodified, under BUNDLE_DIR (packaging/ShramkoGogglesLink-Setup.spec calls
-bundle_datas, which refuses the build on any difference); the frozen program checks them again before import.
+goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 (Linux, macOS: fetch_upstreams.sh) puts it in
+_upstream/goggles-bridge at the commit in scripts/upstreams.txt. It is not copied into this tree and its files
+keep their licence. The installer carries the files the manifest lists, unmodified, under BUNDLE_DIR
+(packaging/ShramkoGogglesLink-Setup.spec calls bundle_datas, which refuses the build on any difference); the
+frozen program checks them again before import.
 
 No head tracking on this path: Virtual Flight sends no pose to the PC.
 
@@ -67,12 +68,13 @@ FLAG = device_profiles.BRIDGE_FLAG
 UPSTREAM_ENV = 'SHRAMKO_GOGGLES_BRIDGE'           # another checkout of goggles-bridge (source runs only; D8)
 UPSTREAM_DIR = REPO / '_upstream' / 'goggles-bridge'
 UPSTREAM_PACKAGE = 'goggles_bridge'
-PINNED_COMMIT = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'      # THIRD_PARTY.md: goggles-bridge 0.3.2
+PINNED_COMMIT = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'      # as in scripts/upstreams.txt: goggles-bridge 0.3.2
 MANIFEST_NAME = 'goggles_bridge.sha256'
 MANIFEST = HERE / MANIFEST_NAME                   # SHA-256 of every file of goggles_bridge/ at PINNED_COMMIT (D13)
 BUNDLE_DIR = 'goggles-bridge'                     # in the frozen bundle: <bundle>/goggles-bridge/goggles_bridge/...
 UPSTREAM_GUI = UPSTREAM_PACKAGE + '/app/'         # upstream's window program: bundled as data, never imported here
-FETCH_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1'      # source runs only
+FETCH_HINT = ('powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1' if os.name == 'nt'
+              else 'bash scripts/fetch_upstreams.sh')                # source runs only
 BUNDLE_HINT = 'Download the installer again from the project page.'                      # frozen build
 DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
 DRIVER_SERVICE = 'libusb0_device'                 # DJI driver 5.0.0.7 on the control interface MI_04

@@ -1,0 +1,9 @@
+# The upstream sources and the commits they are pinned at. One place: fetch_upstreams.ps1 (Windows) and
+# fetch_upstreams.sh (Linux, macOS) both read this file; tests/test_fetch_upstreams.py checks it against
+# THIRD_PARTY.md, PINNED_COMMIT in orchestrator/bridge_goggles2.py and the other files that name a commit.
+# ASCII only. One source per line, four fields separated by spaces:
+# name  url  commit (all 40 digits)  GitHub pull request that holds the commit, or -
+goggles-bridge  https://github.com/Ammaar-Alam/goggles-bridge.git   f15306426c0ba063daec9acf4dfdcf4538f5be69  -
+toolya          https://github.com/grom-labs/toolya.git             62ad6ab50431ee711fc8c3356bfe6cfcd58458cf  -
+natartos        https://github.com/grom-labs/natartos.git           f51ba1de3c288e4bd931928750f281b464577c9e  5
+OpenN3Display   https://github.com/nitinbngowda/OpenN3Display.git   38f6c0dcd09d975707f760bfec55e35827adbafa  -
