@@ -1,6 +1,6 @@
-{"schema": 1, "serial": 27, "latest": "1.8.6", "date": "2026-12-23", "safety": true,
+{"schema": 1, "serial": 28, "latest": "1.8.7", "date": "2026-12-24", "safety": true,
  "fixed": ["If you have 1.8.4 or older: Goggles 3 could stay in relaxed security mode after Stop, fixed in 1.8.5",
-           "Goggles 3: fewer short freezes of the picture, at up to 75 pictures a second",
-           "Integra and Goggles 2: a picture also on PCs whose graphics card cannot encode it",
-           "Integra and Goggles 2: a lost and refused USB connection is tried again for about a minute"],
+           "Goggles 3: fewer dropped pictures and a steadier pace on fast PCs",
+           "Integra and Goggles 2: the program sets up the USB driver itself, without DJI Assistant 2",
+           "Goggles N3 on firmware 01.00.0900: the PC screen with one button (experimental)"],
  "rollout_percent": 100}
