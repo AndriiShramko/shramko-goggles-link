@@ -194,7 +194,9 @@ def test_review_7m_every_name_goggles_link_writes_in_data_local_tmp_is_refused()
     # it now pushes only the two stop scripts, both inside the temp allowlist.
     assert {'stop_root.sh', 'stop_revert.sh'} <= ch.GGL_TMP_MORE
     for bad in ('/data/local/tmp/.ggl_probe_123', '/data/local/tmp/.ggl_probe_123.m',
-                '/data/local/tmp/natartos_watchdog.sh.tmp', '/data/local/tmp/stop_root.sh.b64'):
+                '/data/local/tmp/natartos_watchdog.sh.tmp', '/data/local/tmp/stop_root.sh.b64',
+                '/data/local/tmp/stop_root.sh.out', '/data/local/tmp/stop_revert.sh.out',
+                '/data/local/tmp/stop_revert.log'):
         assert ch.write_allowed(bad) is False, bad
     for good in ('/data/local/tmp/', '/data/local/tmp/tg.tmp', '/data/local/tmp/eyepiece_bridge2',
                  '/data/local/tmp/x.ggl_probe_', '/data/local/tmp/natartos_tg_paused.x', '/data/local/tmp/analog.b64'):

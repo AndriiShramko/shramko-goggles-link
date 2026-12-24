@@ -33,6 +33,14 @@ SHELL_PORT = 4444
 DUML_EPS = (0x04, 0x85)          # the log-export port of the N3
 TMP = '/data/local/tmp'
 
+# Every helper file --stop and stop_listener write under TMP, in one place so the shell scripts
+# below and gui/analog_channel.py's GGL_TMP_MORE stay in sync. stop_revert.sh.out is where
+# STOP_REVERT_SH's verdict (SCREEN_OK / SCREEN_FAIL) lands; stop_revert.log is what the old script
+# wrote on a failed screen check. --stop removes all of these and confirms none is left.
+STOP_HELPER_FILES = ('stop_root.sh', 'stop_root.sh.b64', 'stop_root.sh.out',
+                     'stop_revert.sh', 'stop_revert.sh.b64', 'stop_revert.sh.out',
+                     'stop_revert.log')
+
 # The stock N3 boot script sets this composition. We never change it (bug B-063): the
 # gadget teardown/rebuild under the same VID/PID was the Windows RNDIS bluescreen.
 USB_NO_ADB = 'rndis,mass_storage,bulk,acm'
@@ -44,49 +52,38 @@ STOP_ROOT_SH = """#!/system/bin/sh
 # Close the command listener: kill the "nc -l" listener AND its respawn wrapper, so the
 # listener does not come back. They run in the dji_services PID namespace, where their
 # PID is not visible (the column is '-'), so they are matched by command line, exactly
-# like the DUML stop command does; the loop covers re-arming nc mid-kill. Then remove itself.
+# like the DUML stop command does; the loop covers re-arming nc mid-kill. Then remove
+# itself and every helper file this push created, so nothing of ours is left behind.
 i=0
 while [ "$i" -lt 3 ]; do
     pkill -9 -f 'nc -l' 2>/dev/null
     sleep 1
     i=$((i + 1))
 done
-rm -f %s/stop_root.sh
-""" % TMP
+rm -f %s/stop_root.sh %s/stop_root.sh.b64 %s/stop_root.sh.out
+""" % (TMP, TMP, TMP)
 
 STOP_REVERT_SH = """#!/system/bin/sh
 D=%s
-# --stop: kill the command listener (nc + its respawn wrapper) and bring the stock screen
-# back. It does NOT touch sys.usb.config: we never changed the USB composition (bug B-063),
-# so there is nothing to put back there. The leading sleep lets the "started" reply reach
-# the PC first. The listener and its wrapper run in the dji_services PID namespace, where
-# their PID is not visible (the column is '-'), so they are killed by command line, exactly
-# like the DUML stop command does; the loop covers re-arming nc mid-kill.
-sleep 2
-i=0
-while [ "$i" -lt 3 ]; do
-    pkill -9 -f 'nc -l' 2>/dev/null
-    sleep 1
-    i=$((i + 1))
-done
-# The video path (--experimental-n3-stream) leaves our receiver holding the screen: SIGKILL it BY ITS
-# FULL PATH (lead decision 4, review 39: never a bare process name, never a guessed PID, so a user's
-# separately installed OpenN3Display in its own folder is never touched), bring the DJI screen
-# back the way OpenN3Display does (set the dji.glasses_service property back to 1, not the old service
-# start), and remove our own folder so nothing of ours is left behind. --stop never stopped the DJI
-# service before, so it could not recover a stopped video.
+# --stop stage 1 of 2: stop our video receiver, bring the DJI screen back and remove our own
+# folder. It does NOT touch sys.usb.config: we never changed the USB composition (bug B-063), so
+# there is nothing to put back there. It does NOT kill the command listener: the PC still needs it
+# to read the verdict below (SCREEN_OK / SCREEN_FAIL) and to clean up; stage 2 closes the channel.
+# The video receiver (--experimental-n3-stream) is killed BY ITS FULL PATH (lead decision 4, review
+# 39: never a bare process name, never a guessed PID, so a user's separately installed OpenN3Display
+# in its own folder is never touched), and the DJI screen is brought back the way OpenN3Display does
+# (setprop dji.glasses_service 1, not the old service start).
 pkill -9 -f $D/shramko-n3/n3_video0_rx 2>/dev/null
 setprop dji.glasses_service 1
 rm -rf $D/shramko-n3
-# Confirm the DJI screen came back (larynai: --stop must not leave a black eye). If dji_glasses is not
-# "running", leave a one-line verdict an N3 tester can read that tells the user to power-cycle.
+# Confirm the DJI screen came back and say so on stdout: run_detached captures this into
+# stop_revert.sh.out, which the PC reads before it closes the channel.
 sleep 1
-if [ "$(getprop init.svc.dji_glasses)" != "running" ]; then
-    echo "the DJI screen did not come back; switch the goggles off and on" >> $D/stop_revert.log
+if [ "$(getprop init.svc.dji_glasses)" = "running" ]; then
+    echo SCREEN_OK
+else
+    echo SCREEN_FAIL
 fi
-# leave no helper files behind (larynai's test-2 report): everything the activation pushed
-rm -f $D/stop_root.sh $D/stop_root.sh.b64 $D/stop_revert.sh.b64 $D/stop_revert.out
-rm -f $D/stop_revert.sh
 """ % TMP
 
 
@@ -370,6 +367,9 @@ def _after_spawn(link, log, connector, one_shot, sleeper):
     log('[n3] command channel: %s' % (who.splitlines()[0] if who else 'no reply'))
     if not who:
         return 1
+    # rows 1/2/5: clear out helper files a previous, cut-short run left in /data/local/tmp, so they do
+    # not pile up on the goggles. Best effort: a failure here must not fail the activation.
+    _clean_helpers(shot)
     log('[n3] root command channel is up over the stock RNDIS composition; the USB composition was '
         'not changed (bug B-063). It stays open for this session; --stop (or a power-cycle) closes it '
         'again. See docs/n3-firmware.md.')
@@ -383,25 +383,96 @@ def stop_listener(log=say, connector=None, one_shot=None):
     return 0
 
 
-def stop_and_revert(log=say, connector=None, one_shot=None):
-    """--stop: kill the command listener and restore the stock USB composition.
+def _screen_ok(shot, log, tries=10):
+    """True once STOP_REVERT_SH's verdict says SCREEN_OK (it sleeps, then echoes it). The verdict
+    lands in stop_revert.sh.out because run_detached redirects the script's stdout there."""
+    out_path = '%s/stop_revert.sh.out' % TMP
+    for _ in range(tries):
+        out = shot('cat %s' % out_path)
+        if 'SCREEN_OK' in out:
+            return True
+        if 'SCREEN_FAIL' in out:
+            return False
+        time.sleep(0.3)
+    log('[n3] no screen verdict arrived from %s' % out_path)
+    return False
 
-    Goes over the command listener (TCP), not the DUML port: after a successful
-    activation the goggles are already in the adb composition, where open_link()
-    refuses to run. If the listener is not reachable there is nothing to stop.
-    """
+
+def _clean_helpers(shot):
+    """Remove every helper file --stop and stop_listener write under TMP, and return True only when
+    none is left (an `ls` of the names lists nothing once they are all gone)."""
+    paths = ' '.join('%s/%s' % (TMP, n) for n in STOP_HELPER_FILES)
+    shot('rm -f %s' % paths)
+    left = shot('ls %s 2>/dev/null' % paths).strip()
+    return not left
+
+
+def _port_closed(open_it, log, tries=10):
+    """True once the command port stops answering (after the close command). `open_it` is the same
+    connector one_shot uses, so a test swaps in a fake and no real socket is ever opened."""
+    for _ in range(tries):
+        try:
+            conn = open_it((SHELL_HOST, SHELL_PORT), timeout=2.0)
+        except OSError:
+            return True
+        try:
+            conn.close()
+        except OSError:
+            pass
+        time.sleep(0.5)
+    log('[n3] %s:%d still answers' % (SHELL_HOST, SHELL_PORT))
+    return False
+
+
+def stop_and_revert(log=say, connector=None, one_shot=None):
+    """--stop: bring the goggles back, and return 0 only once that is confirmed.
+
+    The one channel (192.168.60.2:4444) that carries the undo is also what --stop itself must close,
+    so the undo is split in two so the verdict reaches the PC before the channel dies:
+      1. id: the channel must answer at all (if not, nothing can be undone: code 1).
+      2. push + run STOP_REVERT_SH detached: stop our receiver, setprop the DJI screen back, remove
+         our folder, echo SCREEN_OK/SCREEN_FAIL -- WITHOUT killing the listener.
+      3. read the verdict (SCREEN_OK) from the script's .out with retries.
+      4. remove every helper file and confirm none is left.
+      5. close the channel (a detached, delayed pkill of 'nc -l'), then wait until the port stops
+         answering.
+    Returns 0 only when 1-5 all hold; otherwise 1 and a plain message (usually: switch the goggles
+    off and on)."""
     ensure_host_ip(log=log)
     shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
+    open_it = connector or (lambda a, timeout: socket.create_connection(a, timeout=timeout))
+
     try:
         who = shot('id')
     except OSError as exc:
-        log('[n3] command listener not reachable (%s); nothing to stop.' % exc)
-        log('[n3] if you changed the USB composition, power-cycle the goggles to be sure.')
+        log('[n3] the command channel did not answer (%s): --stop could not close the shell or confirm '
+            'the goggles came back. Switch the goggles off and on, then check the DJI screen.'
+            % type(exc).__name__)
         return 1
     log('[n3] command channel: %s' % (who.splitlines()[0] if who else 'no reply'))
+
     if push_script('stop_revert.sh', STOP_REVERT_SH, log=log, one_shot=shot) is None:
+        log('[n3] the revert script did not reach the goggles; switch the goggles off and on.')
         return 1
-    run_detached('%s/stop_revert.sh' % TMP, log=log, one_shot=shot)
+    if not run_detached('%s/stop_revert.sh' % TMP, log=log, one_shot=shot):
+        log('[n3] the revert script did not start; switch the goggles off and on.')
+        return 1
+
+    if not _screen_ok(shot, log):
+        log('[n3] the DJI screen did not come back on its own; switch the goggles off and on.')
+        return 1
+
+    if not _clean_helpers(shot):
+        log('[n3] not every helper file in %s could be removed; switch the goggles off and on.' % TMP)
+        return 1
+
+    shot("setsid sh -c 'sleep 2; pkill -9 -f \"nc -l\"' >/dev/null 2>&1 </dev/null &")
+    if not _port_closed(open_it, log):
+        log('[n3] the command channel did not close; switch the goggles off and on to be sure.')
+        return 1
+
+    log('[n3] the goggles are back: the DJI screen is running, the helper files are gone and the '
+        'command channel is closed.')
     return 0
 
 
