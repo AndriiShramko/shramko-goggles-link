@@ -93,8 +93,10 @@ def name_layout(path):
 
 def parse_probe(path, text):
     """Build ProbeInfo from the stderr of `ffmpeg -i path`; raises Refused."""
+    # A refused extension is a hard refusal; a fish/cube/etc name is only a hint the side data may
+    # overrule (#454), so it is checked below, once the projection side data is known.
     reason, n_stereo, n_180 = name_layout(path)
-    if reason:
+    if reason and os.path.splitext(path)[1].lower() in REFUSED_EXTS:
         raise Refused(refusal_line(path, reason))
     vm = None
     fps = 0.0
@@ -125,6 +127,9 @@ def parse_probe(path, text):
         elif proj != 'equirectangular':
             raise Refused(refusal_line(path, 'projection %r' % proj))
         src = 'side data'
+    elif reason:
+        # The file says nothing about its projection, so here the name decides (#454).
+        raise Refused(refusal_line(path, reason))
     st = _RE_STEREO.search(text)
     if st:
         kind = st.group(1).strip().lower()
@@ -148,8 +153,10 @@ def parse_probe(path, text):
 
 def probe(path, ffmpeg, timeout=20):
     """Probe a file with `ffmpeg -i` (no ffprobe in the build). Raises Refused."""
+    # Only a refused extension (.360/.insv/.lrv) is rejected before probing; a fish/cube/etc name is
+    # just a hint and needs the probe's side data to decide (#454, see parse_probe).
     reason, _, _ = name_layout(path)
-    if reason:
+    if reason and os.path.splitext(path)[1].lower() in REFUSED_EXTS:
         raise Refused(refusal_line(path, reason))
     if not os.path.isfile(path):
         raise Refused(refusal_line(path, 'file not found'))
