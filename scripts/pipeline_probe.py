@@ -9,7 +9,7 @@ It also gives the AU rate on stdout, stderr bytes, CPU cores per frame and the G
   python scripts/pipeline_probe.py --seconds 10 --out probe.txt -- ffmpeg -f lavfi -i ... (own command)
 
 Exit code: 0 ok, 1 the stage lines expected for the command shape are absent (or the pipeline made no output),
-2 bad arguments.
+2 bad arguments or a command that cannot be started.
 """
 import argparse
 import os
@@ -209,7 +209,14 @@ def main(argv=None):
         print('--seconds must be > 0', file=sys.stderr)
         return 2
     cmd = own or product_command(a)
-    res = run_command(cmd, a.seconds)
+    try:
+        res = run_command(cmd, a.seconds)
+    except FileNotFoundError:
+        print('command not found: %s' % cmd[0], file=sys.stderr)
+        return 2
+    except OSError as e:
+        print('cannot start %s: %s' % (cmd[0], e.strerror or e), file=sys.stderr)
+        return 2
     short, text, code = report(cmd, a.seconds, res)
     with open(a.out, 'w', encoding='utf-8') as f:
         f.write(text)
