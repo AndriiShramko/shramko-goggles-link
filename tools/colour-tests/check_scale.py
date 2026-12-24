@@ -51,7 +51,10 @@ def decode(path, ffmpeg, picture):
     else:
         args += ['-i', path]
     args += ['-vf', r'select=gte(n\,%d)' % picture, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-']
-    r = subprocess.run(args, input=data, capture_output=True)
+    try:
+        r = subprocess.run(args, input=data, capture_output=True)
+    except OSError:       # not there, or not a program
+        raise SystemExit('FFmpeg was not found (tried: %s). Install it, or use --ffmpeg PATH.' % ffmpeg) from None
     if r.returncode or len(r.stdout) != W * H * 3 // 2:
         raise SystemExit('ffmpeg gave no 1920x1080 picture %d: %s' % (picture, r.stderr.decode('utf-8', 'replace')[-300:]))
     return r.stdout
