@@ -60,6 +60,7 @@ import _paths
 import device_profiles
 import duml
 import integra_native
+import screen_region
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -947,9 +948,12 @@ def make_settings(up, opts, dll, ffmpeg):
     if not opts.get('upstream_capture'):          # lane 181-g2: a Goggles 2 keeps goggles-bridge's own default
         kw.setdefault('capture', DEFAULT_CAPTURE)     # R2: not upstream's gfxcapture (restarts on a still screen)
     try:
-        return up.engine.BridgeSettings(Path(dll), Path(ffmpeg), **kw)
+        settings = up.engine.BridgeSettings(Path(dll), Path(ffmpeg), **kw)
     except ValueError as e:
         raise BridgeError(str(e)) from None
+    if opts.get('region') is not None:            # #41: bridge_command reads it (a frozen dataclass)
+        object.__setattr__(settings, 'region', opts['region'])
+    return settings
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1651,7 +1655,7 @@ def bridge_command(cmd, settings, mode='new', native=False):
     output stay goggles-bridge's.
     `native` (lead 38, integra_native.FLAG, experimental; only when the monitor is at 1920x1080): with ddagrab and
     NVENC the graph is the Goggles 3 no-resize chain, ddagrab straight into the encoder; anything else unchanged."""
-    out = [str(c) for c in cmd]
+    out = screen_region.grab([str(c) for c in cmd], getattr(settings, 'region', None))    # #41: in every mode
     if is_x264(settings) and '-c:v' in out:
         i = out.index('-c:v')             # the encoder's own part ends where the stream's output begins
         end = min(out.index(o, i) for o in ('-bsf:v', '-thread_queue_size', '-frames:v', '-f') if o in out[i:])
@@ -2831,6 +2835,14 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     again after silent waits (SessionHeld). A new ffmpeg that ends before its first picture, after
     the picture was on in this run, uses the same one restart, in a new session. No picture then: mid_stream_end_text()."""
     opts = parse_options(argv)
+    try:                                  # #41: checked again here, the monitor can change while the goggles are awaited
+        opts['region'] = screen_region.from_argv(argv)
+    except screen_region.RegionError as e:
+        raise BridgeError('%s. Nothing was sent to the goggles.' % e) from None
+    if opts['region'] is not None:
+        say(screen_region.text(opts['region']))
+        if opts['region'].monitors > 1:
+            opts['capture'] = 'ddagrab'   # gfxcapture may take another monitor (screen_region.from_argv)
     consent = GOGGLES2_CONSENT_FLAG in argv if goggles2_consent is None else bool(goggles2_consent)
     mode, f1_set, prewarm = enc_mode(), f1_modes(), prewarm_on()
     if mode == 'new60' and opts['fps'] is None:

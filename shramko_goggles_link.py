@@ -256,6 +256,8 @@ VALUE_FLAGS.add(N3_FW_FLAG)
 # Optional N3 encoder, for PCs without NVIDIA. Default stays OpenN3Display's d3d11-nvenc.
 N3_ENCODER_FLAG = '--n3-encoder'
 VALUE_FLAGS.add(N3_ENCODER_FLAG)
+REGION_FLAG = '--region'        # = screen_region.FLAG (#41): one part of the monitor, Goggles 2 / Integra path only so far
+VALUE_FLAGS.add(REGION_FLAG)
 # n3-b/n3-c use --stop to undo the activation; it has to be a known flag or check_argv refuses the
 # whole command line before those lanes ever see it (koderkolyok's v1.6.6-n3-test-2 report).
 FLAGS.add('--stop')
@@ -572,6 +574,22 @@ def monitor_option(argv, options, args=None):
         raise SystemExit(2) from None
 
 
+def region_option(argv):
+    """#41: `--region` is checked here, before the instance guard, adb, USB or the goggles. True when it is given and
+    good; a wrong one, or one on a path that does not take it yet, stops with one line."""
+    if not any(a.partition('=')[0] == REGION_FLAG for a in argv):
+        return False
+    import screen_region
+    if not bridge_run_of(argv):
+        raise SystemExit(f'{REGION_FLAG} works only on the Goggles 2 / Integra path so far (Windows, with '
+                         f'{BRIDGE_FLAG}): nothing was started')
+    try:
+        screen_region.from_argv(argv)
+    except screen_region.RegionError as e:
+        raise SystemExit(f'{e}: nothing was started') from None
+    return True
+
+
 def tune_before_goggles(options):
     """`--tune-full` on a stream start: measure here, before service mode, adb or the receiver, and give the
     sender the options without it, so its plan reads the measured result from the cache. Measuring while
@@ -620,7 +638,7 @@ def check_argv(argv):
             k += 2
             continue
         if a.startswith((N3_FW_FLAG + '=', N3_ENCODER_FLAG + '=', N3_ANALOG_PKG_FLAG + '=',  # --n3-firmware / --n3-encoder,
-                         N3_ANALOG_WRITES_FLAG + '=')):                   # --analog-package= / --analog-writes=
+                         N3_ANALOG_WRITES_FLAG + '=', REGION_FLAG + '=')):   # --analog-package= / --analog-writes=
             k += 1
             continue
         if a not in flags and not stream_name(a) and not (bridge and bridge_name(a)):
@@ -675,6 +693,8 @@ def usage():
             '  --experimental-bridge     experimental: DJI Goggles 2 in their More > DJI Virtual Flight\n'
             '                            screen (goggles-bridge path, no head tracking); with it:\n'
             '                            --fps=60|100, --bridge-bitrate-mbps=<n>, --bridge-seconds=<s>\n'
+            '  --region <WxH+X+Y>        with --experimental-bridge: show only this part of the monitor, in its\n'
+            '                            pixels, e.g. 1920x1080+320+180\n'
             '  --bridge-probe            with --experimental-bridge: send one identity request, print the\n'
             '                            reply and stop; no picture is sent\n'
             '  --goggles2-consent        with --experimental-bridge: you accept the risk of the experimental\n'
@@ -2427,6 +2447,7 @@ def main(argv=None, hooks=None):
         monitor_option(argv, options, parsed)   # an unknown --monitor stops here, before the goggles
         return parsed, play360_option(parsed)   # no file / not a 360 video stops here, before the goggles
 
+    region = region_option(argv)         # #41: a region that does not fit stops here, before the goggles
     bridge_run = bridge_run_of(argv)
     checked = play360_info = None
     if not bridge_run:
@@ -2484,6 +2505,8 @@ def main(argv=None, hooks=None):
         update_check_at_start(argv)      # contract 6, hook 1: a stream start
         if bridge_path(argv):            # Goggles 2 / Integra: streamed on the bridge path (or refused)
             return
+        if region:                       # #41: never the whole screen when a part of it was asked for
+            raise Fatal(f'{REGION_FLAG} is not available on Goggles 3 yet. Start again without it.')
         # a Goggles 3 is on USB: the 1.3.1 path below, unchanged (plan: "Goggles 3 on USB: the 1.3.1 path")
         if hand_over.active():
             options = without_bridge_options(options)

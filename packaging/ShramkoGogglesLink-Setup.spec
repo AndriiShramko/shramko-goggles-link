@@ -62,6 +62,7 @@ hiddenimports += ['tinkerglass_mode', 'goggles_link', 'tg_usb', 'tg_wire']   # -
 hiddenimports += ['hand_over']   # 1.6.7 F3: goggles_usb's memory of a Goggles 3 that Windows calls e3t
 hiddenimports += ['simcaps', 'nvcap']   # --sim-cap (eyepiece-pc)
 hiddenimports += ['phone_source']   # #287: experimental `--source phone` (eyepiece-pc), off by default, not in the window
+hiddenimports += ['screen_region']   # #41: --region on the Goggles 2 / Integra path (orchestrator)
 hiddenimports += ['integra_native']   # 1.6.9: --experimental-integra-native-capture (orchestrator, imported inside bridge_goggles2)
 # t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
 hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view', 'vr360.view_math',
