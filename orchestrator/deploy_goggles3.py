@@ -1254,7 +1254,8 @@ def loader_evidence(adb, log, out=None):
 # C1b: deploy calls coexist_gate right after vendor_gate, before any write. C1c: 'today_e' (no live session,
 # enforcing) goes on under rule E (our own permissive write is never undone, text E2). C1d: 'owner_tg' (our pause
 # earlier in this power-on) goes on now that the watchdog carries rule E and the `foreign` skip.
-COEXIST_GO = ('today', 'today_e', 'owner_tg')
+# B-051: 'today_p', the same as today_e with SELinux permissive already (rule E: nothing is written to it, nothing owed).
+COEXIST_GO = ('today', 'today_e', 'today_p', 'owner_tg')
 TG_NO_ANSWER = 'the goggles did not answer the read-only check for Analog FPV (tinkerglass)'
 # 171-analog D13 (14.12 (3)): /vendor/tinkerglass is gone but the analog may still run from this power-on. The same
 # text as gui/stream.py ANALOG_POWER_CYCLE_TEXT (en.json py.stream.analog_power_cycle), so the window shows it in the
@@ -1362,9 +1363,9 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
             e = tg_coexist.TgRefused('B6n', tg_coexist.TEXTS['B6n_u'] if not paused else e.text)
         raise e
     d = tg_coexist.decide(st, wd_sha, ram=lambda: tg_coexist.tg_status_ram(adb, st))
-    log('      tinkerglass found: decision %s (session %s, %s)' % (
-        d, st['session'].get('mode', '-') if st['session_ok'] else ('stale' if st['stale'] else 'none'),
-        st['sel'] or 'SELinux unread'))
+    log('      tinkerglass %s: decision %s (session %s, %s%s)' % (
+        'left its empty folder' if st['leftover'] else 'found', d, st['session'].get('mode', '-') if st['session_ok'] else ('stale' if st['stale'] else 'none'),
+        st['sel'] or 'SELinux unread', '; not read: ' + ', '.join(st['doubt']) if st['doubt'] else ''))
     if kind == 'uninstall' and d in UNINSTALL_OWNER_TG:
         d = 'owner_tg'
     if d == 'C':

@@ -3,8 +3,8 @@
 
 Design: docs/wip/train-plan/171-analog-coexist.md (sections 2 and 3, Code plan stage C1). Stage C1 ships refusals
 only: every state with tinkerglass present is a refusal with zero writes (`TgRefused`), except `today_e` (no live
-session, SELinux enforcing: today's path under rule E) and `owner_tg` (our own marker for this power-on). The
-handover through `tgd stop` (state `C`) is stage C2 (`tg_stop_cmd`, `handover`, `after_stop`, `end_lines` at the
+session, SELinux enforcing: today's path under rule E), `today_p` (the same beside a permissive SELinux, B-051) and
+`owner_tg` (our own marker for this power-on). The handover through `tgd stop` (state `C`) is stage C2 (`tg_stop_cmd`, `handover`, `after_stop`, `end_lines` at the
 end of this file); until `deploy` calls them, `C` is refused with text B0.
 
 Everything here that touches the goggles is a read: `cat`, `ls`, `stat`, `getprop`, `pidof`, /proc, `sha256sum`
@@ -53,6 +53,8 @@ TG_STATE = ' '.join((
     'grep -q natartos /proc/$p/maps 2>/dev/null && o=1;',
     'echo "ui=$p tg=$m ours=$o start=$(cut -d " " -f 22 /proc/$p/stat 2>/dev/null)"; done;',
     'echo "uptime=$(cut -d " " -f 1 /proc/uptime 2>/dev/null)";',
+    # B-051: /proc/uptime is closed to this shell while the goggles' protection is on; `cut`'s own start time is not
+    'echo "self_start=$(cut -d " " -f 22 /proc/self/stat 2>/dev/null)";',
     'echo "boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)";',
     'if [ -r /proc/locks ]; then echo locks_rc=0; while read l; do echo "lock=$l"; done < /proc/locks;',
     'else echo locks_rc=1; fi;',
@@ -183,6 +185,13 @@ def _num(v, kind=float):
 
 
 def _sel(word, enf):
+    """'enforcing', 'permissive' or None (doubt). B-051: with their protection on the goggles refuse this very question
+    (policy of 01.00.1600: domain su may not read selinuxfs), so `Permission denied` is the usual answer of goggles that
+    were just switched on, and it means enforcing: a permissive kernel denies nothing to uid 0. Until 1.9.1 it was
+    doubt, and every start beside an installed Analog FPV that was not running ended with B3."""
+    if any('permission denied' in (v or '').lower() for v in (word, enf)):
+        said = {(v or '').strip().lower() for v in (word, enf)}
+        return None if said & {'permissive', '0'} else 'enforcing'
     w = {'enforcing': 'enforcing', 'permissive': 'permissive'}.get((word or '').strip().lower())
     e = {'1': 'enforcing', '0': 'permissive'}.get((enf or '').strip())
     if not (w and e) or w != e:
@@ -212,9 +221,14 @@ def parse_tg_state(text):
         st['installed'] = False
     else:
         st['installed'] = None              # T1 unread, or a tinkerglass folder without its tgd: doubt
+    # B-051: the folder without its program is what a Try of Analog FPV leaves after the power-off (seen on our goggles
+    # 14.12.2026). Nothing in it can run; it still counts as installed for rule E, as the watchdog reads it.
+    st['leftover'] = t1 == '0' and t1dir == '1'
     st['armed'], st['disabled'] = kv.get('armed') == '1', kv.get('disabled') == '1'
     st['t4'] = {f: kv.get('t4.' + f, '') for f in ('attempts', 'last_boot', 'last_crash')}
     st['uptime'] = _num(kv.get('uptime'))
+    if st['uptime'] is None and _num(kv.get('self_start'), int):       # B-051: closed while enforcing
+        st['uptime'] = _num(kv.get('self_start'), int) / CLK_TCK
     st['boot_id'] = kv.get('boot_id') or None
     st['sel'] = _sel(kv.get('sel'), kv.get('enf'))
     st['props'] = {k: kv.get(k, '') for k in ('p_boot', 'p_tg', 'p_ui', 'p_sdrs')}
@@ -237,6 +251,7 @@ def parse_tg_state(text):
     st['uis'] = uis
     live_tgd = [v.partition(' ')[0] for v in lists['tgd'] if v.partition(' ')[2] in ('boot', 'start')]
     st['live_tgd'] = live_tgd
+    st['tgd'] = [v.partition(' ')[0] for v in lists['tgd']]         # any tgd at all, also a one-off command of theirs
     st['live'] = bool(live_tgd) or (st['slock_ino'] is not None and st['slock_ino'] in st['locks'])
     st['session_line'] = kv.get('session', '')
     ses = dict(_KV.findall(st['session_line']))
@@ -263,7 +278,7 @@ def parse_tg_state(text):
                       ('boot_id', st['boot_id'] is None), ('selinux', st['sel'] is None),
                       ('locks', not st['locks_readable']), ('state', kv.get('state_rc') != '0'),
                       ('watchdog', not st['wd_check']), ('analog_conf', st['t5d_rc'] not in ('0', 'absent'))):
-        if bad:
+        if bad and not (st['leftover'] and name in ('state', 'analog_conf')):     # files only that program reads
             st['doubt'].append(name)
     return st
 
@@ -341,10 +356,10 @@ def status_ram(out):
 
 def decide(st, wd_sha, ram=None):
     """The T1 decision order (design section 3). `ram`: callable for rule R, called at most once and only with a
-    live T3, never before B8 and B2b. Returns 'today', 'today_e', 'owner_tg', 'C' or a refusal code."""
-    if st.get('installed') is None:
+    live T3, never before B8 and B2b. Returns 'today', 'today_e', 'today_p', 'owner_tg', 'C' or a refusal code."""
+    if st.get('installed') is None and not st.get('leftover') or st.get('leftover') and st['live']:
         return 'B3'
-    if not st['installed']:
+    if st['installed'] is False:
         return 'today'
     if st['wd'] and (not st['wd_sha'] or not wd_sha or st['wd_sha'] != wd_sha):
         return 'B8'                         # 1. another version's watchdog would start init's UI, write enforcing
@@ -394,7 +409,16 @@ def decide(st, wd_sha, ram=None):
     if st['props']['p_tg'] == 'running' or (st['props']['p_ui'] == 'stopped'
                                             and not any(u['ours'] for u in st['uis'])):
         return 'B3'                                                   # 5. no live session
-    return 'today_e' if enforcing else 'B3'
+    if enforcing:
+        return 'today_e'
+    # B-051: permissive with no session is what our own run leaves beside an installed Analog FPV (rule E: never set
+    # back before the power-off), so the second Start of a power-on, and a round after a lost cable, ended with B3 too.
+    # Permissive hides nothing from this shell, so "nothing of tinkerglass runs" is read here, not assumed.
+    busy = ('running', 'stopping', 'restarting')
+    if (st['tgd'] or st['t5c'] or any(u['tg'] for u in st['uis']) or st['props']['p_tg'] in busy or st['props']['p_boot'] in busy
+            or not (st['props']['p_ui'] == 'running' or any(u['ours'] for u in st['uis']))):
+        return 'B3'
+    return 'today_p'
 
 
 def tg_ui_doubt(st, ours_seen=False):
