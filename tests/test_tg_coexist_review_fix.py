@@ -136,7 +136,7 @@ def test_takeover_never_deletes_a_lock_the_panel_took_at_the_same_moment(tmp_pat
     lk = tc.AnalogLock(path=p, pid=111, alive=alive)
     with pytest.raises(tc.TgRefused) as e:
         lk.take('1.7.1')
-    assert e.value.code == 'B6' and not lk.held and (p / 'owner').read_text(encoding='utf-8') == live
+    assert e.value.code == 'B6a' and not lk.held and (p / 'owner').read_text(encoding='utf-8') == live
     assert [x.name for x in tmp_path.iterdir()] == [tc.LOCK_NAME]      # no tombstone left
 
 
@@ -161,7 +161,7 @@ def test_owner_write_failure_leaves_no_ownerless_lock(tmp_path, monkeypatch):
     lk = tc.AnalogLock(path=p, pid=111, alive=lambda pid: False)
     with pytest.raises(tc.TgRefused) as e:
         lk.take('1.7.1')
-    assert e.value.code == 'B6' and not p.exists() and not lk.held
+    assert e.value.code == 'B6t' and not p.exists() and not lk.held       # a full disk is no other program (B-124)
 
 
 # -- texts ------------------------------------------------------------------------------------------------------------
