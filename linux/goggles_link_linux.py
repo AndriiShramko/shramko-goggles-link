@@ -19,6 +19,7 @@ Steps:
 Part of Shramko Goggles Link (AGPL-3.0-or-later). Linux port derived from the macOS port.
 """
 import argparse
+import errno
 import signal
 import sys
 import time
@@ -30,7 +31,9 @@ for p in (ROOT / 'orchestrator', ROOT / 'eyepiece-pc'):
 
 import goggles_usb  # noqa: E402
 import deploy_goggles3 as deploy  # noqa: E402
+import device_profiles  # noqa: E402
 import instance_guard  # noqa: E402
+import linux_usb  # noqa: E402
 import notices  # noqa: E402
 import tinkerglass_guard  # noqa: E402
 
@@ -79,6 +82,10 @@ def wait_for_goggles(timeout_s=120):
         except goggles_usb.UsbBusy:
             say('Another app holds the goggles (DJI Assistant 2?). Quit it and try again.')
             time.sleep(2)
+        except OSError as e:             # usb.core.USBError
+            if e.errno != errno.EACCES:
+                raise
+            raise SystemExit(no_access_text()) from None
     raise SystemExit('Goggles not found on USB. Check the cable (data, not charge-only) and power them on.')
 
 
@@ -99,6 +106,55 @@ def stream_args_or_exit(argv):
         raise SystemExit(2) from None
 
 
+WINDOWS_WAY = ('  Goggles Integra and Goggles 2 (experimental) work with the Windows program: button "Start Goggles 2 / Integra".\n'
+               '  Progress: ' + device_profiles.ROADMAP)
+CHARGING_LINE = ('  DJI Goggles 3 that were switched on by charging can show on USB like this. If these are Goggles 3,\n'
+                 '  switch them on with the power button and run this again.')
+
+
+NOTHING_SENT = 'Nothing was sent to them.'
+
+
+def refusal_text(code, sent):
+    """#112: what goggles other than Goggles 3 are told. `code` None: only their interfaces speak (Goggles 2 / Integra),
+    their USB name does not. That name is never shown: an Integra's is e3t-<serial number>."""
+    if code is None:
+        return ('These goggles show on USB as DJI Goggles Integra or Goggles 2 (their USB name does not say which).\n'
+                '  The Linux launcher works with DJI Goggles 3 only, so it stopped here. %s\n%s\n%s'
+                % (sent, WINDOWS_WAY, CHARGING_LINE))
+    prof = device_profiles.PROFILES[code]
+    return ('%s found on USB. The Linux launcher works with DJI Goggles 3 only, so it stopped here.\n  %s\n%s'
+            % (prof.name, sent, WINDOWS_WAY if code in device_profiles.bridge_codes() else '  ' + prof.why))
+
+
+def no_access_text():
+    """The goggles are there but Linux does not let this user open them: another model is named as such (the udev rule
+    would not help its owner), Goggles 3 and unknown ones hear of the rule."""
+    found = linux_usb.devices()
+    if found and all(d['verdict'] == 'not_zv902' for d in found):
+        return refusal_text(found[0]['code'], NOTHING_SENT)
+    return linux_usb.UDEV_TEXT
+
+
+def other_model_text(g, info=None):
+    """The refusal for opened goggles that are not Goggles 3, None for Goggles 3 or when the model is not known.
+    Without `info`: from what USB told Goggles.open() (name, interfaces), before any packet. `info`: the detect() answer,
+    for goggles that only the identity request could name."""
+    if info is None:
+        marks = {getattr(link, 'model_code', None) for link in getattr(g, 'links', ())}
+        if not marks or marks & {None, 'zv902'}:
+            return None
+        return refusal_text(device_profiles.code_of(sorted(marks)[0]), NOTHING_SENT)
+    code = device_profiles.code_of(info.get('device_id'))
+    return refusal_text(code, 'Only the identity request was sent to them.') if info.get('refused') and code else None
+
+
+def refuse_other_model(g, info=None):
+    text = other_model_text(g, info)
+    if text:
+        raise SystemExit(text)
+
+
 def reach_service_mode(adb):
     g = wait_for_goggles()
     if tinkerglass_guard.present(g, log=say):   # read-only; before any adb query or DUML packet (tinkerglass_guard.py)
@@ -108,7 +164,9 @@ def reach_service_mode(adb):
         say('Already in service mode.')     # a bare `adb shell` reaches whatever else answers adb on this PC
         return
     if not g.adb_mode:      # in service mode on USB, adb does not list them (yet): only wait for it below
+        refuse_other_model(g)       # by its USB name and interfaces: before the first packet
         info = g.detect()
+        refuse_other_model(g, info)
         say('Model: %s, firmware: %s' % (info.get('model'), info.get('firmware')))
         say('Enabling temporary service mode (undone by rebooting the goggles)...')
         if not g.enable(log=say):
@@ -167,7 +225,12 @@ def run(args, stream_argv):
     if args.detect:
         g = wait_for_goggles()
         say('Interfaces: %s' % '; '.join(g.iface_summary))
-        say('Detect: %s' % g.detect())
+        text = other_model_text(g)      # read before detect(), which writes the identity answer on the links
+        info = g.detect()
+        say('Detect: %s' % info)
+        text = text or other_model_text(g, info)
+        if text:
+            say(text)
         return
 
     adb = deploy.Adb(deploy.find_adb(args.adb))

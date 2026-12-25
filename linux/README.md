@@ -10,6 +10,7 @@ bash linux/setup.sh                                   # ffmpeg, adb, libusb, the
 ```
 
 Only Goggles 3 are supported by this launcher. Integra and Goggles 2 go through the Windows program. The N3 is not supported.
+With one of these on USB the launcher says so and stops; it never switches them to service mode.
 
 ## X11 or Wayland
 
