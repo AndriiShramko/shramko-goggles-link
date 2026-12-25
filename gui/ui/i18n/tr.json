@@ -431,7 +431,7 @@
  "py.stream.first_start": "İlk başlatma yaklaşık 40 saniyeye kadar sürebilir.",
  "py.stream.stop_hint": "İşlem uzarsa gözlük yaklaşık 20 saniye içinde kendiliğinden normal durumuna döner.",
  "py.stream.no_driver_hint": "Kabloyu doğrudan bilgisayarın üzerindeki başka bir USB bağlantı noktasına takın, ardından gözlüğü kapatıp yeniden açın. Bu işe yaramazsa bilgisayarı yeniden başlatın.",
- "py.stream.step.g3.no_driver": "Windows'un gözlüğün USB bağlantısını kurması bekleniyor",
+ "py.stream.step.g3.no_driver": "Windows’un gözlük için USB bağlantısını hazırlaması bekleniyor.",
  "py.stream.looking_hint": "Gözlüğü açın ve USB kablosuyla bu bilgisayara bağlayın.",
  "py.stream.bridge_wait": "Gözlükte More > DJI Virtual Flight menüsünü açın ve bu ekranda kalın.",
  "py.stream.bridge_held": "Gözlük henüz yeni bir görüntü bağlantısını kabul etmiyor. Program bekliyor ve yaklaşık bir dakika boyunca kendiliğinden yeniden deniyor; gözlüğü bağlı bırakın.",
