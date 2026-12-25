@@ -362,9 +362,9 @@ def test_a_keep_from_another_pc_is_found_on_the_n3_by_the_record_paths_read_only
 
 def n3_receiver_path(monkeypatch, present):
     """187-n3-whole: the N3 PC screen's path with the device bring-up and the v0.6.3 chain replaced by
-    fakes; the firmware gate and the Keep check run for real. The launcher prepares the device
-    (n3_transport.RealN3Device.enable_developer_access -- binds WinUSB, no Zadig), then the Keep check's
-    read-only queries go through device.shell, which answers like an N3 with `present` on it."""
+    fakes; the firmware gate and the Keep check run for real. The launcher hands the Keep check to the device, the chain
+    asks it (before_change) when its own checks passed and adb answers; its read-only queries go through device.shell,
+    which answers like an N3 with `present` on it."""
     import deadman
     import n3_transport
     import n3_video0
@@ -377,8 +377,7 @@ def n3_receiver_path(monkeypatch, present):
             events.append(('dev',))
 
         def enable_developer_access(self):
-            events.append(('enable',))
-            return True, ''
+            raise AssertionError('the chain does it, and only when adb has no root yet')
 
         def shell(self, cmd, timeout=20.0):
             events.append(('channel', cmd))
@@ -388,7 +387,16 @@ def n3_receiver_path(monkeypatch, present):
             events.append(('on_stop',))
 
     monkeypatch.setattr(n3_transport, 'RealN3Device', FakeDev)
-    monkeypatch.setattr(n3_transport, 'run_screen', lambda **k: (events.append(('receiver',)), 0)[1])
+
+    def chain(dev=None, **k):
+        events.append(('checks',))
+        why = dev.kept()
+        if why:
+            said.append('[n3] ' + why)
+            return 1
+        events.append(('receiver',))
+        return 0
+    monkeypatch.setattr(n3_transport, 'run_screen', chain)
     monkeypatch.setattr(n3_video0, 'run', lambda **k: (events.append(('receiver',)), 0)[1])
     monkeypatch.setattr(deadman, 'install', lambda *a, **k: events.append(('deadman',)))
     monkeypatch.setattr(sl, 'say', said.append)
@@ -405,18 +413,15 @@ def test_the_n3_pc_screen_stops_before_its_receiver_when_analog_is_kept_there(mo
     assert 'Nothing was changed on the goggles' in sl.N3_ANALOG_KEPT_TEXT
     # the same read-only query the models check makes, over the device adb, after developer access is up
     assert sh.calls == ['getprop ro.build.product', 'ls -d /data/shramko-analog /vendor/tinkerglass 2>/dev/null']
-    assert [e[0] for e in events][:2] == ['dev', 'enable']
-    # the refusal gives the goggles back (on_stop), as every end of the path does, and never runs the chain
-    assert events[-1] == ('on_stop',), events
-    assert 'receiver' not in [e[0] for e in events]
+    # asked inside the chain, after its checks: before them the goggles are still coming back on USB (review 25.12)
+    assert [e[0] for e in events] == ['dev', 'deadman', 'checks', 'channel', 'channel'], events
 
 
 def test_a_keep_on_the_n3_pushes_nothing_and_leaves_the_dji_screen_alone(monkeypatch):
     rc, events, said, sh = n3_receiver_path(monkeypatch, ['/vendor/tinkerglass'])
     assert rc == 1
     kinds = [e[0] for e in events]
-    for step in ('receiver', 'deadman'):
-        assert step not in kinds, events
+    assert 'receiver' not in kinds, events          # and the dead man does nothing before the first change (emergency_restore)
     sent = [e[1] for e in events if e[0] == 'channel']
     assert sent == sh.calls and len(sent) == 2, sent            # only the read-only query went to the goggles
     for cmd in sent:
@@ -428,10 +433,9 @@ def test_with_no_keep_on_the_n3_the_receiver_path_goes_on_after_the_check(monkey
     rc, events, said, sh = n3_receiver_path(monkeypatch, [])
     assert rc == 0
     kinds = [e[0] for e in events]
-    # 187-n3-whole: the device is prepared (dev, enable = bind WinUSB + bring up developer access), the
-    # Keep pre-flight runs two read-only queries over its adb, then with no Keep the console-close dead
-    # man and the v0.6.3 chain (n3_transport.run_screen).
-    assert kinds == ['dev', 'enable', 'channel', 'channel', 'deadman', 'receiver'], events
+    # the v0.6.3 chain (n3_transport.run_screen) checks first, then the two read-only queries of the Keep question, then
+    # with no Keep the receiver
+    assert kinds == ['dev', 'deadman', 'checks', 'channel', 'channel', 'receiver'], events
 
 
 # -- gap 2: Update per model ----------------------------------------------------------------------------------------------

@@ -766,6 +766,13 @@ def _rule_e():
     return bool(SESSION.get('tg_installed')) or bool(SESSION.get('selinux_kept') and SESSION.get('selinux_wrote'))
 
 
+def _wd_beside_tg():
+    """B-051 (review of aba6cf9a): the closed order on goggles that were permissive already beside tinkerglass starts our
+    watchdog without any SELinux write, so 'nothing written' does not mean 'nothing to undo' there: a round that fails
+    after that must end the watchdog, or it acts alone (remount, init's UI) up to its idle limit later."""
+    return _rule_e() and DONE_WD_STARTED in _STEP_DONE
+
+
 def _owed():
     if _rule_e():           # rule E: nothing is owed, the watchdog gets no restore file
         return
@@ -856,8 +863,8 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
         # address that passes the same checks as a write; otherwise the end of the run prints RECOVERY.
         if not SESSION['selinux_wrote'] and not SESSION['blocked']:
             if _rule_e():       # rule E: never set back while tinkerglass is installed, so nothing to adopt
-                log('      SELinux was already permissive (cause not known); Analog FPV is installed, so this run '
-                    'writes nothing to it')
+                log('      SELinux was already permissive (cause not known); Analog FPV is, or was, on these goggles, so '
+                    'this run writes nothing to it')
             elif _adopt_permissive(adb, log, firmware):
                 _owed()
         return True
@@ -1254,7 +1261,8 @@ def loader_evidence(adb, log, out=None):
 # C1b: deploy calls coexist_gate right after vendor_gate, before any write. C1c: 'today_e' (no live session,
 # enforcing) goes on under rule E (our own permissive write is never undone, text E2). C1d: 'owner_tg' (our pause
 # earlier in this power-on) goes on now that the watchdog carries rule E and the `foreign` skip.
-COEXIST_GO = ('today', 'today_e', 'owner_tg')
+# B-051: 'today_p', the same as today_e with SELinux permissive already (rule E: nothing is written to it, nothing owed).
+COEXIST_GO = ('today', 'today_e', 'today_p', 'owner_tg')
 TG_NO_ANSWER = 'the goggles did not answer the read-only check for Analog FPV (tinkerglass)'
 # 171-analog D13 (14.12 (3)): /vendor/tinkerglass is gone but the analog may still run from this power-on. The same
 # text as gui/stream.py ANALOG_POWER_CYCLE_TEXT (en.json py.stream.analog_power_cycle), so the window shows it in the
@@ -1362,9 +1370,9 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
             e = tg_coexist.TgRefused('B6n', tg_coexist.TEXTS['B6n_u'] if not paused else e.text)
         raise e
     d = tg_coexist.decide(st, wd_sha, ram=lambda: tg_coexist.tg_status_ram(adb, st))
-    log('      tinkerglass found: decision %s (session %s, %s)' % (
-        d, st['session'].get('mode', '-') if st['session_ok'] else ('stale' if st['stale'] else 'none'),
-        st['sel'] or 'SELinux unread'))
+    log('      tinkerglass %s: decision %s (session %s, %s%s)' % (
+        'left its folder without its program' if st['leftover'] else 'found', d, st['session'].get('mode', '-') if st['session_ok'] else ('stale' if st['stale'] else 'none'),
+        st['sel'] or 'SELinux unread', '; not read: ' + ', '.join(st['doubt']) if st['doubt'] else ''))
     if kind == 'uninstall' and d in UNINSTALL_OWNER_TG:
         d = 'owner_tg'
     if d == 'C':
@@ -1497,7 +1505,7 @@ def deploy(adb, log=print, warn=None, buttons=False, ask=None):
     except BaseException as e:
         if isinstance(e, KeyboardInterrupt) and not SESSION['selinux_wrote']:
             log('      ' + stopped_before_selinux_line(first))      # FA3-1: this stop used to leave no line
-        if not (first and not SESSION['selinux_wrote']):    # closed folder, nothing written (A3): nothing to undo
+        if not (first and not SESSION['selinux_wrote']) or _wd_beside_tg():    # closed folder, nothing written (A3): nothing to undo
             stop_receiver(adb, log=log, warn=warn)   # nothing injected yet: the watchdog sets enforcing back
         raise
     try:
@@ -2774,6 +2782,7 @@ def uninstall(adb, log=print):
     if coexist_gate(adb, log=log, wd_sha=sums['natartos_watchdog.sh'], kind='uninstall') == 'owner_tg':
         return _uninstall_owner_tg(adb, log=log)
     wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
+    _STEP_DONE[:] = []      # an earlier picture run of this process is not this removal's step
     first = take_guard(adb, sums['natartos_watchdog.sh'], log=log) == 'selinux_first'
     tmp_left, vendor_left, look = [], [], None
     try:
@@ -2800,7 +2809,7 @@ def uninstall(adb, log=print):
             # permissive, i.e. now, before the stop; afterwards ls there is refused and 2>/dev/null hides it
             tmp_left = _ours_left(adb, [n for n in OUR_TMP_FILES if n not in wd_files])
     except BaseException:
-        if not (first and not SESSION['selinux_wrote']):     # closed folder, nothing written (A3): nothing to stop
+        if not (first and not SESSION['selinux_wrote']) or _wd_beside_tg():     # closed folder, nothing written (A3)
             stop_receiver(adb, log=log, stays_on=False)
         raise
     stopped = stop_receiver(adb, log=log, stays_on=False)           # uninstall's log is the console already
@@ -2813,7 +2822,7 @@ def uninstall(adb, log=print):
         # Round-4 review: the watchdog was ended already, nobody restores SELinux: only the power cycle helps.
         _recovery(log, None, 'The receiver stop did not finish and no watchdog runs on the goggles any more.')
         raise UninstallFailed('the receiver stop did not finish; the goggles need a power cycle')
-    if first:
+    if first and not _rule_e():     # rule E: SELinux stays permissive and the watchdog was ended, so the PC removes its files
         # A2: the watchdog (WD_CLOSED=uninstall) removed its own files before its SELinux step; enforcing is
         # back, so this PC cannot list that folder any more: the list read while permissive decides (F3)
         left = vendor_left + tmp_left

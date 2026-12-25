@@ -32,7 +32,18 @@
   #scr-home .upd{padding:12px 18px}
   #scr-home .upd .line{font-size:14px}
   #scr-home .upd.bad{border-color:var(--bad)}
-  @media(max-width:720px){#scr-home .stats{grid-template-columns:repeat(2,1fr)}}
+  /* 1.10.0: the card of Million Moves, under what Home is for */
+  #scr-home .mm{position:relative;min-height:190px;padding:20px 22px 20px calc(38% + 22px);overflow:hidden;border-color:var(--accent)}
+  #scr-home .mm[hidden]{display:none}
+  #scr-home .mm img{position:absolute;left:0;top:0;width:38%;height:100%;object-fit:cover}
+  #scr-home .mm h2{font-size:19px;line-height:1.3;margin:8px 34px 8px 0}
+  #scr-home .mm p{margin:0;line-height:1.45}
+  #scr-home .mm .newbadge{position:static;display:inline-block}
+  #scr-home .mm .go{padding:12px 20px;font-size:15px}
+  #scr-home .mm .x{position:absolute;top:10px;right:10px;padding:7px;border-radius:9px}
+  #scr-home .mm .bad{margin-top:10px;font-size:13px}
+  @media(max-width:720px){#scr-home .stats{grid-template-columns:repeat(2,1fr)}
+    #scr-home .mm{padding:168px 18px 18px} #scr-home .mm img{width:100%;height:150px}}
 </style>
 <!-- u161-quality B2: a visible mark while any manual setting is set (the Quality screen's 'manual' event), in every
      state, with the way to the Quality screen where Back to defaults is. -->
@@ -133,6 +144,23 @@
 
 <div class="card msg" id="home-msg" data-when="ready starting waiting picture ended error" hidden>
   <svg class="i lg" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="home-msg-text"></span>
+</div>
+
+<!-- 1.10.0 (owner 25.12): Million Moves. Only while nothing runs, never over the picture; closed once = gone for good (the
+     menu entry stays). The buttons pass a kind, never an address (gui/moves.py LINKS). -->
+<div class="card mm" id="home-moves" data-when="checking nogoggles ready ended error" hidden>
+  <img src="moves/fly.webp" alt="" width="1280" height="800">
+  <div>
+    <span class="newbadge" data-i18n="shell.analog_new">NEW</span>
+    <h2 data-i18n="moves.card_title">Million Moves: your AI agent builds the world, you fly it</h2>
+    <p data-i18n="moves.card_text">A game only for people who have an AI agent. You say what you want, your agent builds it: your own world, your own tracks, your own games. The only limit is your imagination.</p>
+    <div class="acts">
+      <button class="go" id="home-moves-ai" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#world"/></svg><span data-i18n="moves.connect">Connect my AI agent</span></button>
+      <button class="btn" id="home-moves-more" type="button" data-nav="moves"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="moves.how">How it works</span></button>
+    </div>
+    <p class="bad" id="home-moves-msg" role="status" hidden></p>
+  </div>
+  <button class="btn x" id="home-moves-hide" type="button" aria-label="Close this card" title="Close this card" data-i18n-aria-label="moves.card_close" data-i18n-title="moves.card_close"><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg></button>
 </div>
 <script>
 (function(){
@@ -346,6 +374,17 @@
       ggl.act(e.currentTarget, () => api.update.open('banner'))
         .then(r => { if (r && !r.ok) say((r.error && r.error.text) || ggl.t('home.could_not_open_the_download_page')); },
               () => say(ggl.t('home.could_not_open_the_download_page')));
+    });
+    // 1.10.0: the card of Million Moves, until the person closes it
+    const mmFailed = r => { const m = $('home-moves-msg'); m.textContent = (r && r.error && r.error.text) || ggl.t('moves.no_browser'); m.hidden = false; };
+    Promise.resolve(api.moves.state()).then(r => { $('home-moves').hidden = !(r && r.ok && r.card); }, () => {});
+    $('home-moves-ai').addEventListener('click', e => {
+      $('home-moves-msg').hidden = true;
+      ggl.act(e.currentTarget, () => api.moves.open('ai')).then(r => { if (!r || !r.ok) mmFailed(r); }, () => mmFailed());
+    });
+    $('home-moves-hide').addEventListener('click', e => {
+      $('home-moves').hidden = true;
+      ggl.act(e.currentTarget, () => api.moves.hide_card()).then(r => { if (r && !r.ok) say((r.error && r.error.text) || ''); }, () => {});
     });
   });
 })();

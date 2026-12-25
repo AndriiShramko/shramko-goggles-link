@@ -39,6 +39,7 @@ PLANNED = {
                'stop': '(self)', 'remove': '(self)', 'boot': '(self, on, consent=False)', 'usb_off': '(self)',
                'clean_up': '(self)', 'retry_restore': '(self)', 'more': '(self)', 'report_context': '(self)',
                'snapshot': '(self)'},
+    'moves': {'state': '(self)', 'hide_card': '(self)', 'open': '(self, kind)', 'news': '(self, lang)'},   # 1.10.0
     'receive': {'state': '(self)', 'start': '(self, opts)', 'stop': '(self)', 'record': '(self, on)',   # 181-recv
                 'setup_network': '(self)', 'choose_folder': '(self)', 'open_folder': '(self)'},
 }
@@ -103,7 +104,7 @@ def test_manifest_screens_match_the_shell_sections():
     m = json.loads((ROOT / 'gui' / 'ui' / 'manifest.json').read_text(encoding='utf-8'))
     shell = (ROOT / 'gui' / 'ui' / 'shell.html').read_text(encoding='utf-8')
     ids = [s['id'] for s in m['screens']]
-    assert len(ids) == 10 and len(set(ids)) == 10            # lane D (lead 25): + sim, community
+    assert len(ids) == 11 and len(set(ids)) == 11            # lane D (lead 25): + sim, community; 1.10.0: + moves
     for s in m['screens']:
         assert f'id="scr-{s["id"]}"' in shell and f'data-nav="{s["id"]}"' in shell
         assert s['lane'] in ('A', 'B', 'C', 'D') and s['file'].startswith('screens/')

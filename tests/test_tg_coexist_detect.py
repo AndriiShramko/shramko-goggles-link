@@ -157,7 +157,7 @@ def test_stale_file():
     d, sh, st = run(base(**STALE, sel='Enforcing', enf='1'))
     assert st['stale'] and d == 'today_e' and sh.calls == []
     d, sh, _ = run(base(**STALE))
-    assert d == 'B3' and sh.calls == []
+    assert d == 'today_p' and sh.calls == []        # B-051: B3 until 1.9.1, so every second Start was refused
 
 
 def test_watchdog_with_our_hash_is_not_b8():
@@ -171,7 +171,7 @@ def test_marker_rules():
                     tgd=['500 start']))[0] == 'B7b'
     assert run(base(**m, **STALE))[0] == 'owner_tg'
     assert run(base(**m, **STALE, sel='Enforcing', enf='1'))[0] == 'B3'
-    assert run(base(marker='other-boot mode=boot', **STALE))[0] == 'B3'      # another power-on: no owner
+    assert run(base(marker='other-boot mode=boot', **STALE))[0] == 'today_p'     # another power-on: no owner
 
 
 # (3) stale analog readings
@@ -346,9 +346,8 @@ def held(monkeypatch):
 
 @pytest.mark.parametrize('over,code', [({}, 'B5'), ({'uptime': '60.00'}, 'B2b'), ({'wd': ['9'], 'wd_sha': 'b' * 64},
                                                                                    'B8'),
-                                       ({'session': '', 'tgd': [], 'lock': []}, 'B3'),
-                                       ({**STALE, 'sel': 'Permissive', 'enf': '0'}, 'B3')])   # today_e: see below
-def test_gate_refuses_with_zero_writes(held, over, code):
+                                       ({'session': '', 'tgd': [], 'lock': []}, 'B3')])   # today_e, today_p: see
+def test_gate_refuses_with_zero_writes(held, over, code):                       # test_tg_coexist_own_state.py
     adb = fake(base(**over))
     with pytest.raises(dg.TgRefused) as e:
         dg.coexist_gate(adb, log=lambda s: None, wd_sha=WD)

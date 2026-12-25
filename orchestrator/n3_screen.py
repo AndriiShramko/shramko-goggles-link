@@ -42,15 +42,31 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
 # --- constants (OpenN3Display v0.6.3 config.py / device.py) -------------------
+# analog.py MENU_IDLE_CHECK, verbatim. Read-only. Not `pgrep -x`: a process name is cut to 15 characters on the
+# goggles and the daemons of the menu are called odji_..., so that question never saw a running Analog.
+ANALOG_IDLE_CHECK = (
+    "cd /data/local/tmp/odji 2>/dev/null; busy=0; "
+    "pgrep -f '[n]3_analog_disp|[s]2_sdr_daemon|[n]3_avc' >/dev/null && busy=1; "
+    "[ -e analog-on ] && busy=1; "
+    "for f in disp.pid sdr_daemon.pid; do p=$(cat $f 2>/dev/null); "
+    '[ -n "$p" ] && [ -d "/proc/$p" ] && busy=1; done; '
+    "if [ -f analog.status ]; then "
+    "a=$(( $(date +%s) - $(stat -c %Y analog.status 2>/dev/null || echo 0) )); "
+    '[ "$a" -lt 10 ] && busy=1; fi; '
+    '[ "$busy" = 0 ] && echo IDLE'
+)
+FW_VERSION = re.compile(r"(\d{2}\.\d{2}\.\d{2})\.?(\d{2})(?!\d)")      # compat.py: XX.XX.XXXX or XX.XX.XX.XX
 
 VIDEO_PORT = 5572
 DEFAULT_WIDTH = 1920
@@ -274,6 +290,10 @@ class DevicePort:
         """Available FFmpeg encoder modes (gpu_probe.detect_best_encoder)."""
         raise NotImplementedError
 
+    def before_change(self) -> str:
+        """Asked once, after every check and before the first change on the goggles. A text = do not start."""
+        return ""
+
     def receiver_bytes(self) -> bytes:
         """The bundled v0.6.3 n3_video0_rx bytes to push."""
         raise NotImplementedError
@@ -340,18 +360,24 @@ class N3Screen:
         import n3_firmware
         rc, out = self.dev.shell(
             "echo DEV=$(getprop ro.product.device); "
-            "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
+            "echo FW0=$(getprop dji.prop.external_version); "
+            "echo FW1=$(getprop ro.dji.version); "
+            "echo FW2=$(getprop ro.build.display.id); "
+            "echo FW3=$(getprop ro.build.version.incremental); "
+            "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
             timeout=6.0)
         if rc != 0:
             return False, "Could not read the goggles' identity."
-        dev_id = fw = ""
-        for line in out.splitlines():
-            line = line.strip()
-            if line.startswith("DEV="):
-                dev_id = line[4:].strip()
-            elif line.startswith("FW="):
-                fw = line[3:].strip()
-        if dev_id and "zv300" not in dev_id:
+        # OpenN3Display compat.py: five answers, each on its own line, the first one that carries a version counts.
+        # B-125: 1.8.7 to 1.9.1 asked for the version and the build as one string and took "01.00.09.00" + "29024"
+        # for an unknown firmware, so every real N3 on 01.00.0900 was refused.
+        said = dict(line.strip().split("=", 1) for line in out.splitlines() if "=" in line)
+        dev_id = said.get("DEV", "").strip()
+        found = [FW_VERSION.search(said.get("FW%d" % i, "")) for i in range(5)]
+        fw = next(("%s%s" % m.groups() for m in found if m), "")
+        if not dev_id:
+            return False, "The goggles did not say which model they are. Press Start again."
+        if "zv300" not in dev_id:
             return False, "These are not DJI Goggles N3 (%s)." % dev_id
         key = n3_firmware.canonical(fw)
         if fw and not n3_firmware.is_allowed(fw):
@@ -361,11 +387,22 @@ class N3Screen:
         return True, (key or fw)
 
     def check_analog(self) -> tuple[bool, str]:
-        rc, out = self.dev.shell(
-            "pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE", timeout=8.0)
-        if rc != 0:
-            return False, "Could not ask the goggles about Analog."
-        return (True, "") if "IDLE" in out else (False, "Analog is running on the goggles.")
+        """stream_checks.py: off once nothing runs and its status file stops changing (it stays fresh for 10 s after
+        a stop, so that long we ask again; a file that changes meanwhile means a live session)."""
+        cmd = "(%s); echo AT=$(stat -c %%Y /data/local/tmp/odji/analog.status 2>/dev/null)" % ANALOG_IDLE_CHECK
+        first, deadline = None, self.dev.now() + 12.0
+        while True:
+            rc, out = self.dev.shell(cmd, timeout=8.0)
+            if rc != 0:
+                return False, "Could not ask the goggles about Analog."
+            words = out.split()
+            if "IDLE" in words:
+                return True, ""
+            stamp = next((w for w in words if w.startswith("AT=")), "AT=")
+            first = first or stamp
+            if stamp != first or stamp == "AT=" or self.dev.now() >= deadline:
+                return False, "Analog is running on the goggles. Stop it there, then press Start again."
+            self.dev.sleep(1.0)
 
     def check_encoder(self) -> tuple[bool, str]:
         mode = self.cfg.encoder
@@ -413,12 +450,17 @@ class N3Screen:
 
     # ---- device steps ----
 
+    def _root(self) -> bool:
+        """device.py enable_adb_session root(): a root shell, and not one of an emulator or a rooted phone."""
+        rc, out = self.dev.shell("id; echo DEV=$(getprop ro.product.device)", timeout=5.0)
+        name = re.search(r"^DEV=(\S+)", out, re.M)
+        return rc == 0 and "uid=0" in out and (name is None or "zv300" in name.group(1))
+
     def enable_adb_session(self, timeout_s: float = 20.0) -> tuple[bool, str]:
         """Developer access on: already root over adb? done. Else the USB control step (D2),
         then poll adb for the root shell. The real step runs over the USB control path, never
         an adb shell (adb is not up yet); the twin and the adapter both implement it."""
-        rc, out = self.dev.shell("id", timeout=5.0)
-        if rc == 0 and "uid=0" in out:
+        if self._root():
             return True, "developer access already on"
         self.log("[n3] turning developer access on over USB...")
         ok, msg = self.dev.enable_developer_access()
@@ -426,8 +468,7 @@ class N3Screen:
             return False, msg
         deadline = self.dev.now() + timeout_s
         while self.dev.now() < deadline:
-            rc, out = self.dev.shell("id", timeout=5.0)
-            if rc == 0 and "uid=0" in out:
+            if self._root():
                 return True, "developer access on (this session only; a reboot is stock)"
             self.dev.sleep(0.5)
         return False, "Timed out waiting for developer access."
@@ -543,6 +584,9 @@ class N3Screen:
         ok, msg = self.run_checks(on_check)
         if not ok:
             return False, msg
+        why = self.dev.before_change()      # the goggles are known now and nothing on them was changed yet
+        if why:
+            return False, why
         ok, msg = self.sync_receiver()      # a read/push: the DJI screen is still up, no restore owed
         if not ok:
             return False, msg
@@ -593,8 +637,8 @@ class N3Screen:
         except OSError:
             pass
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                bufsize=0, creationflags=flags)
+        err = tempfile.TemporaryFile()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, bufsize=0, creationflags=flags)
         buf = bytearray()
         frames = 0
         fd = proc.stdout.fileno()
@@ -630,6 +674,11 @@ class N3Screen:
                 sock.close()
             except OSError:
                 pass
+        if not frames and not stop.is_set():
+            err.seek(0)
+            why = err.read().decode("utf-8", "replace").strip()
+            self.log("[n3] FFmpeg (%s) gave no picture: %s" % (encoder, why[-400:] or "no reason given"))
+        err.close()
         self.log("[n3] stream ended after %d frames" % frames)
         return frames
 

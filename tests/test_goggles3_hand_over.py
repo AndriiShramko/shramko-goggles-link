@@ -341,7 +341,7 @@ def test_the_answer_changes_to_another_model(rig, second):
     rig.device = Device(G3, second)
     out = rig.both()
     if second == N3:
-        assert 'It is not supported yet, so this program left it as it is' in out and 'no service mode' in out
+        assert 'It has a start of its own (below), so this program left it as it is' in out and 'no service mode' in out
     else:       # review 3 M2 (lead): the bridge refusal of lane first-screen, the run carries the flag
         assert 'This program did not use service mode on it and changed nothing on the device' in out
         assert 'unplug them, plug them in' in out and 'Start Goggles 2 / Integra' not in out

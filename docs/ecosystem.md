@@ -13,7 +13,7 @@ development*, *research*, *prototype*, *not supported yet*. Nothing is called "w
 
 | Project | What | Platforms | Status | How to join |
 |---|---|---|---|---|
-| [Shramko Goggles Link](https://github.com/AndriiShramko/shramko-goggles-link) ([download page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/)) | Your computer's screen in DJI Goggles 3 or Integra over the USB cable: any simulator, 360 videos, head tracking on Goggles 3 | Windows; Mac (Goggles 3); Linux (Goggles 3) | Windows released; Mac beta; Linux experimental; Goggles 2 experimental; N3 not supported yet | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| [Shramko Goggles Link](https://github.com/AndriiShramko/shramko-goggles-link) ([download page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/)) | Your computer's screen in DJI Goggles 3 or Integra over the USB cable: any simulator, 360 videos, head tracking on Goggles 3 | Windows; Mac (Goggles 3); Linux (Goggles 3) | Windows released; Mac beta; Linux experimental; Goggles 2 experimental; N3 beta (PC screen on firmware 01.00.0900) | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | [Shramko Goggles Link Mobile](https://github.com/AndriiShramko/shramko-goggles-link-mobile) ([page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/)) | Your phone's screen in DJI Goggles 3 or Integra: "Shramko Goggles Link for Android" and "for iPhone" | Android, iPhone | Prototype: does not stream yet | Its umbrella task ([AndriiShramko/shramko-goggles-link-mobile#1](https://github.com/AndriiShramko/shramko-goggles-link-mobile/issues/1)) |
 | [Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link) | Analog 5.8 GHz FPV in DJI Goggles 3, software first | Goggles 3 | Alpha: on the bench, not for flying | [Start here: pick a task](https://github.com/AndriiShramko/shramko-analog-fpv-link/issues/28) |
 | [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) ([play](https://gsfpv.flyreelstudio.eu/en/)) | Our free FPV drone simulator in the browser; fly it in your goggles with Shramko Goggles Link | Web | Released | [On GitHub](https://github.com/AndriiShramko/ShramkoGSFPV) |
@@ -70,7 +70,7 @@ mirrored to a computer that runs Shramko Goggles Link (way B of the phone apps).
 | **Android** | — | — | — | — | research (#229) | prototype (Shramko Goggles Link for Android); cable route is research |
 | **iPhone** | — | — | — | — | research (#229) | prototype (Shramko Goggles Link for iPhone); through a computer first, cable is research |
 
-N3: not supported yet on any platform, no dates.
+N3: in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; we have no N3 and did not check it ourselves. Mac and Linux: not yet.
 
 ## Where "Our projects" and "Build it with us" sit in each app (proposal)
 

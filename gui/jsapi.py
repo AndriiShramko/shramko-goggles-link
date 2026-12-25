@@ -341,6 +341,31 @@ class SimApi:
         raise NotImplementedError
 
 
+class MovesApi:
+    """1.10.0 (gui/moves.py): Million Moves, the author's open game built by the players' own AI agents. Never touches the
+    goggles. Contract default: nothing to show, so a window without the lane has no card."""
+
+    def state(self):
+        """ok(card=bool (the card on Home is shown until the person closes it), guide=url (what an AI reads about the
+        game; the screen puts it into the question for the person's own agent))."""
+        raise NotImplementedError
+
+    def hide_card(self):
+        """The person closed the card on Home: kept in the window's settings. ok(card=False) | fail('not_saved', ...)."""
+        raise NotImplementedError
+
+    def open(self, kind):
+        """Open the whitelisted page `kind` ('ai', 'fly', 'site', 'code': gui/moves.LINKS) in the default browser; the
+        page never passes a URL. ok(kind=..., url=...) | fail('unknown' | 'no_browser', ...)."""
+        raise NotImplementedError
+
+    def news(self, lang):
+        """What is new in the game, from the game itself: one GET of moves.NEWS_URL per run (3 s, 128 KB, no redirect, no
+        query, no identifier), started by the first call (the Million Moves screen shown), never with --no-update-check.
+        ok(items=[{day, text}] (<= 4, newest first, in `lang` or English; [] = the screen hides the block))."""
+        raise NotImplementedError
+
+
 class CommunityApi:
     """Lane D (gui/community.py). Read-only data; the one network read is COMMUNITY_FEED_URLS."""
 
@@ -534,13 +559,14 @@ class Desktop:
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
     def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None,
-                 analog=None, receive=None):
+                 analog=None, receive=None, moves=None):
         self.home = home
         self.goggles = goggles
         self.report = report
         self.sim = sim if sim is not None else SimApi()
         self.community = community if community is not None else CommunityApi()
         self.update = update if update is not None else UpdateApi()
+        self.moves = moves if moves is not None else MovesApi()
         self.receive = receive if receive is not None else ReceiveApi()     # lane 181-recv: Goggles -> PC tab
         self._session = session
         self._version = version
@@ -573,7 +599,7 @@ class Desktop:
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi}
+              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi, 'moves': MovesApi}
 
 
 def public_methods(cls):

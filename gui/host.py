@@ -705,12 +705,14 @@ def build(argv, guard=None, core=None):
     report = lane_handler('report', 'ReportApi', session, bus)
     sim = lane_handler('sim', 'SimApi', session, bus)                      # lane D: Simulator tab
     community = lane_handler('community', 'CommunityApi', session, bus)    # lane D: Community tab
-    use_argv = getattr(community, '_use_argv', None)    # lead 39 (F4): --no-update-check also stops the fund read
-    if use_argv is not None:
-        use_argv(list(argv))
+    moves = lane_handler('moves', 'MovesApi', session, bus)                # 1.10.0: Million Moves
+    for api in (community, moves):       # lead 39 (F4): --no-update-check also stops the fund read and the game's news
+        use_argv = getattr(api, '_use_argv', None)
+        if use_argv is not None:
+            use_argv(list(argv))
     update = lane_handler('update', 'UpdateApi', session, bus)              # lane gui-andrey: update notice
     desktop = js.Desktop(home, goggles, report, session, version=version, sim=sim, community=community,
-                         update=update, analog=analog_panel(bus), receive=receive_api(session, bus))
+                         update=update, analog=analog_panel(bus), receive=receive_api(session, bus), moves=moves)
     program = Program(session, desktop, bus)
     program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
     home._devices = lambda: program.devices   # U5: Home's Start reads this watch's listing (None: no listing)
