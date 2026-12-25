@@ -18,6 +18,7 @@ import deploy_goggles3 as dg  # noqa: E402
 import tg_coexist as tc  # noqa: E402
 from test_tg_coexist_detect import STALE, UP, base, run  # noqa: E402
 from test_tg_coexist_rule_e import PERMISSIVE_WRITE, TgUnit, enforcing_writes, restore_files, sleeps  # noqa: E402, F401
+from test_tg_coexist_uninstall import TgGoggles  # noqa: E402
 
 DENIED = {'sel': "getenforce: Couldn't get enforcing status: Permission denied",
           'enf': 'cat: /sys/fs/selinux/enforce: Permission denied'}
@@ -121,7 +122,7 @@ def test_start_beside_the_empty_folder_reaches_the_picture():
     adb = TgUnit(base(**dict(OWN_STATE, **LEFT, state_rc='1')), closed=True)
     lines, warns = [], []
     dg.deploy(adb, log=lines.append, warn=warns.append)
-    assert any('left its empty folder: decision today_e' in s for s in lines) and adb.watchdog == 'watching'
+    assert any('left its folder without its program: decision today_e' in s for s in lines) and adb.watchdog == 'watching'
     assert dg.stop_receiver(adb, log=lines.append, warn=warns.append) != 'left'
     assert enforcing_writes(adb) == [] and dg.SESSION['tg_installed'] is True
 
@@ -132,3 +133,29 @@ def test_a_refusal_says_in_the_log_what_was_not_read():
     with pytest.raises(dg.TgRefused):
         dg.coexist_gate(adb, log=lines.append, wd_sha='a' * 64)
     assert lines == ['      tinkerglass found: decision B3 (session none, enforcing; not read: uptime, state)']
+
+
+# Review of the first version of this change (25.12.2026)
+def test_an_installer_that_holds_vendor_or_runs_without_a_session_is_refused():
+    held = dict(vendor_ino='77', lock=['1: FLOCK  ADVISORY  WRITE 900 fd:00:77 0 EOF'])
+    for own in (OWN_STATE, PERMISSIVE):
+        for left in ({}, LEFT):
+            assert run(base(**dict(own, **left, **held)))[0] == 'B10'
+            assert run(base(**dict(own, **left, tgd=['500 other'])))[0] == 'B3'
+
+
+def test_a_start_that_fails_beside_analog_on_permissive_goggles_ends_its_watchdog():
+    # no SELinux write in this process (an earlier run left permissive, rule E), yet the watchdog was started
+    adb = TgGoggles(base(**PERMISSIVE), vendor_rw='REFUSED_B10\n', closed=True, permissive=True)
+    with pytest.raises(tc.TgRefused):
+        dg.deploy(adb, log=lambda *a: None, warn=lambda *a: None)
+    assert not dg.SESSION['selinux_wrote'] and dg.WD_STOP in adb.calls and adb.watchdog != 'watching'
+
+
+@pytest.mark.parametrize('own,permissive,closed', [(PERMISSIVE, True, True), (PERMISSIVE, True, False), (OWN_STATE, False, True)])
+def test_uninstall_beside_analog_takes_the_watchdogs_files_too(own, permissive, closed):
+    adb = TgGoggles(base(**own), permissive=permissive, closed=closed, vendor_files=True)
+    lines = []
+    dg.uninstall(adb, log=lines.append)
+    assert any('rm -f' in c and 'natartos_watchdog.sh' in c and 'natartos_watchdog.log' in c for c in adb.calls)
+    assert not any('it removes them itself' in ln for ln in lines) and enforcing_writes(adb) == []

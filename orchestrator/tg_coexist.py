@@ -117,8 +117,8 @@ TEXTS = {
     'B8': 'A run of another version of this program is still ending on the goggles. Wait two minutes, then start again.',
     'B10': ('Analog FPV is being installed, updated or started on the goggles. Wait one minute, then start again. '
             + SAME),
-    'E2': ('SELinux stays permissive until you switch the goggles off and on: Analog FPV is installed, and this '
-           'program does not switch SELinux back while it is.'),
+    'E2': ('SELinux stays permissive until you switch the goggles off and on: Analog FPV is, or was, on these goggles, '
+           'and this program does not switch SELinux back then.'),
     'LOG_BOOT': ("SELinux was already permissive: tinkerglass' boot start switched it at power-on. This run writes "
                  'nothing to it.'),
     'LOG_MARKER': ('SELinux was already permissive: permissive since this program paused Analog FPV earlier in this '
@@ -222,7 +222,7 @@ def parse_tg_state(text):
     else:
         st['installed'] = None              # T1 unread, or a tinkerglass folder without its tgd: doubt
     # B-051: the folder without its program is what a Try of Analog FPV leaves after the power-off (seen on our goggles
-    # 14.12.2026). Nothing in it can run; it still counts as installed for rule E, as the watchdog reads it.
+    # 14.12.2026). `tgd uninstall` leaves the same when a version was busy. It still counts as installed for rule E, as the watchdog reads it.
     st['leftover'] = t1 == '0' and t1dir == '1'
     st['armed'], st['disabled'] = kv.get('armed') == '1', kv.get('disabled') == '1'
     st['t4'] = {f: kv.get('t4.' + f, '') for f in ('attempts', 'last_boot', 'last_crash')}
@@ -409,14 +409,17 @@ def decide(st, wd_sha, ram=None):
     if st['props']['p_tg'] == 'running' or (st['props']['p_ui'] == 'stopped'
                                             and not any(u['ours'] for u in st['uis'])):
         return 'B3'                                                   # 5. no live session
+    busy = ('running', 'stopping', 'restarting')
+    if st['tgd'] or st['t5c'] or any(u['tg'] for u in st['uis']) or st['props']['p_tg'] in busy or st['props']['p_boot'] in busy:
+        return 'B3'         # something of tinkerglass runs without a session (an install, a stop, its picture alone)
+    if st['vendor_ino'] is not None and st['vendor_ino'] in st['locks']:
+        return 'B10'        # its installer holds /vendor (rule V asks again right before the remount)
     if enforcing:
         return 'today_e'
     # B-051: permissive with no session is what our own run leaves beside an installed Analog FPV (rule E: never set
     # back before the power-off), so the second Start of a power-on, and a round after a lost cable, ended with B3 too.
     # Permissive hides nothing from this shell, so "nothing of tinkerglass runs" is read here, not assumed.
-    busy = ('running', 'stopping', 'restarting')
-    if (st['tgd'] or st['t5c'] or any(u['tg'] for u in st['uis']) or st['props']['p_tg'] in busy or st['props']['p_boot'] in busy
-            or not (st['props']['p_ui'] == 'running' or any(u['ours'] for u in st['uis']))):
+    if not (st['props']['p_ui'] == 'running' or any(u['ours'] for u in st['uis'])):
         return 'B3'
     return 'today_p'
 
