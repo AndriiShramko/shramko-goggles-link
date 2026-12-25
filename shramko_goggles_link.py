@@ -35,7 +35,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
-__version__ = '1.9.0'
+__version__ = '1.9.1'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -2350,15 +2350,17 @@ def window_start(argv):
 def take_analog_lock():
     """171 coexist rule L: the picture run and --uninstall take lock L (the analog CLI's own lock) before their first
     adb or DUML action, never --scan-report, --selfcheck or --restore-usb (the analog CLI runs `--cli --scan-report`
-    while it holds the lock). Re-entrant for this process' own owner line. A live other owner, an unreadable owner
-    or a line that does not match: Fatal with the refusal's text (B6a/B6g/B6); nothing was sent to the goggles."""
+    while it holds the lock). Re-entrant for this process' own owner line. A live other owner, or a line that cannot
+    be read since the PC was started: Fatal with the refusal's text (B6a/B6g/B6); nothing was sent to the goggles.
+    B-124: a marker a run left behind (crash, ended, power cut) is cleared here and never refuses."""
     import tg_coexist
     try:
-        tg_coexist.LOCK.take(__version__)
+        held = tg_coexist.LOCK.take(__version__)
     except tg_coexist.TgRefused as e:
         log_only('analog lock: refused (%s), no adb command, no DUML packet' % e.code)
         raise Fatal(str(e)) from None
-    log_only('analog lock: held by this run')
+    log_only('analog lock: held by this run' if held else
+             'analog lock: a marker of a run that is over cannot be moved or written; going on without it')
 
 
 def _frees_analog_lock(main_fn):
@@ -4133,6 +4135,7 @@ def _n3_analog_verb(adb, package, verb, serial, incremental, writes=(), timeout=
     run_dir = Path(tempfile.mkdtemp(prefix='gl-n3-analog-%s-' % verb))
     args = ar.program_command() + [str(package)] + ar.Runner.cli_args(None, verb, params, run_dir)
     say('[n3] analog %s: log in %s' % (verb, run_dir))
+    ar.sweep_lock(ar.default_lock_path())
     rc = subprocess.run(args, env=ar.child_env(ar.default_lock_path()), timeout=timeout).returncode
     if verb != 'try':
         return rc

@@ -36,8 +36,14 @@ Lead decisions after wave 2b (13.12 evening; read first, they settle the for_lea
     tgd, Q not a UI mapping /vendor/tinkerglass, or live only by the lock) = B3; mandatory reads (end marker, uptime,
     boot_id, SELinux with both readings agreeing, /proc/locks, `state/`, WD_PROC end) missing = B3 after B8/B2b;
     /proc/locks matched by inode only (no device), so a collision gives more refusals, never fewer; UI age assumes
-    CLK_TCK 100 (not read live); lock: an owner line that cannot be read or matched, or a dead owner whose takeover
-    loses a race = B6; `other_live()` is True for an unreadable or unmatched owner (no `kill_server` then);
+    CLK_TCK 100 (not read live); lock (changed in 1.9.1, B-124): a marker that names no running program is a leftover and is cleared, never a refusal;
+    clearing takes several steps, so our processes go through them one at a time (`one_at_a_time`, a named mutex), and against
+    the package's own command line, which has no mutex, the folder's file number and our line are checked again after it;
+    known and accepted: a Git Bash session of the package writes its MSYS pid, which Windows does not know, so its marker
+    reads as over (as before 1.9.1); a clock set back by more than a minute between a program's start and its line;
+    take() that goes on without the marker (a dead line another program keeps open for over 2 s) is safe between copies of
+    this program because the one-copy guard is taken before it (tests/test_b124_stale_lock.py pins the order);
+    B6 only for a line that is there and cannot be read since the PC was started; `other_live()` by the same rule;
     VENDOR_RW refuses when /vendor's inode or /proc/locks cannot be read.
   - [x] C1b part 1: dg3 `coexist_gate(adb, log, wd_sha)` (C -> B0; B6 if T1 and lock L not held, before any
     `tgd status`; `SESSION['tg_installed']` (doubt counts as installed), `SESSION['selinux_owner']`; an answer without

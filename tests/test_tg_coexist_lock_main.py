@@ -6,6 +6,7 @@ nor refuses on it; our own line is re-entrant; a live other owner means no adb k
 """
 import os
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -128,7 +129,7 @@ def test_window_session_takes_the_lock_too(monkeypatch, lock):
     assert ('window stream', True, True) in rec and not tc.LOCK.held and not lock.exists()
 
 
-@pytest.mark.parametrize('line,code', [(THEIRS, 'B6a'), (OLD_GL, 'B6g'), ('not an owner line\n', 'B6')])
+@pytest.mark.parametrize('line,code', [(THEIRS, 'B6a'), (OLD_GL, 'B6g')])
 @pytest.mark.parametrize('argv', [[], ['--uninstall'], [sl.BRIDGE_FLAG]])
 def test_busy_lock_refuses_with_no_adb_command_and_no_duml_send(monkeypatch, lock, line, code, argv):
     foreign(lock, line)
@@ -139,6 +140,24 @@ def test_busy_lock_refuses_with_no_adb_command_and_no_duml_send(monkeypatch, loc
     assert str(e.value) == tc.TEXTS[code]
     assert rec == []                                       # no Adb object, no service mode, no bridge DUML, no stop
     assert (lock / 'owner').read_text(encoding='utf-8') == line and not tc.LOCK.held
+
+
+@pytest.mark.parametrize('line', [None, '', 'not an owner line\n', THEIRS.replace('pid 77', 'pid 78')])
+def test_a_marker_a_run_left_behind_does_not_stop_main(monkeypatch, lock, line):
+    """B-124, the whole main(): 1.7.1-1.9.0 refused here at every start until the folder was deleted by hand."""
+    if line is None:
+        lock.mkdir()
+    else:
+        foreign(lock, line)
+    old = time.time() - 3600
+    for f in (lock / 'owner', lock):
+        if f.exists():
+            os.utime(f, (old, old))
+    rec = []
+    rig(monkeypatch, lock, rec)
+    sl.main(['--uninstall'])
+    assert [r[0] for r in rec] == ['adb', 'reach_service_mode', 'uninstall'] and all(r[1] for r in rec)
+    assert not lock.exists() and not tc.LOCK.held
 
 
 def test_scan_report_neither_takes_nor_refuses_on_the_lock(monkeypatch, lock):

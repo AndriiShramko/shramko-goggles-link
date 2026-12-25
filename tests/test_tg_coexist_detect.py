@@ -234,15 +234,12 @@ def test_take_free_reentrant(tmp_path):
 @pytest.mark.parametrize('owner,code', [
     ('analog v0.5.1-alpha menu, pid 77, 2026-12-13 10:00:00', 'B6a'),
     ('analog goggles-link-1.7.0 pc-screen, pid 77, 2026-12-13 10:00:00', 'B6g'),
-    ('something else', 'B6'),
-    (None, 'B6'),
-])
+])      # until 1.9.0 also a marker without a readable line -> B6 for good: that was bug B-124, tests/test_b124_stale_lock.py
 def test_refusal_by_token(tmp_path, owner, code):
     p = tmp_path / 'l'
     p.mkdir()
-    if owner is not None:
-        (p / 'owner').write_text(owner)
-    lk = tc.AnalogLock(p, pid=10, alive=lambda pid: pid == 77)
+    (p / 'owner').write_text(owner)
+    lk = tc.AnalogLock(p, pid=10, alive=lambda pid: pid == 77, started=lambda pid: None)
     with pytest.raises(tc.TgRefused) as e:
         lk.take('1.7.1')
     assert e.value.code == code and p.exists() and not lk.held
