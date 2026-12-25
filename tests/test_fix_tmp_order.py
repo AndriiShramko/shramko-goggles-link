@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import deploy_goggles3 as dg
 import notices
-from fake_adb import FakeAdb
+from fake_adb import RECEIVER_LOOK, VENDOR_RM, FakeAdb, receiver_look
 from watchdog_harness import BYTE as H_BYTE, ENFORCING as H_ENFORCING, Goggles as HGoggles, drop_client_at, find_sh
 
 TMP = '/data/local/tmp'
@@ -83,8 +83,9 @@ class Unit(FakeAdb):
             (r'^df -k /vendor', lambda m: DF),
             (r'\*LD_PRELOAD=\*natartos_loader\.so\*\) echo loader=', lambda m: 'loader=901\n'),
             (r'cat /proc/net/tcp', lambda m: '  0: 0100007F:A5B4 00000000:0000 0A\n'),
-            (r'^rm -rf /vendor/natartos$', self._rm_vendor),
-            (r'^ls -d /vendor/natartos', lambda m: '/vendor/natartos\n' if self.vendor_files else ''),
+            (VENDOR_RM, self._rm_vendor),
+            (RECEIVER_LOOK, lambda m: receiver_look(None if self.vendor_files else {})),
+            (r'^ls -d /vendor/natartos', lambda m: ('/vendor/natartos\n' if self.vendor_files else '') + 'left=done\n'),
         ]
         props = {'ro.product.device': 'e3t_zv902', 'ro.build.version.incremental': fw}
         super().__init__(props=props, handlers=handlers, dump=dump, selinux_addr=addr,
@@ -234,6 +235,15 @@ def test_open_folder_sends_the_commands_of_1_5_0_plus_the_probe(kind):
     assert not any(WRITES.search(c) for c in calls[:tg[0]]) and tg[0] < calls.index(dg.WD_STOP)
     calls = [c for i, c in enumerate(calls) if i not in tg]      # the rest is 1.5.0's list, byte for byte
     assert calls.count(PROBE) == 1 and calls[calls.index(PROBE) - 1] == dg.WD_STOP
+    if kind == 'uninstall':      # lane 190: two reads of the receiver folder, and our files by name, not `rm -rf`
+        look = dg.receiver_files.LOOK
+        rm = [i for i, c in enumerate(calls) if c.startswith('rm -f /vendor/natartos/')]
+        assert calls.count(look) == 2 and calls[rm[0] - 2] == look and len(rm) == 1
+        calls[rm[0]] = 'rm -rf /vendor/natartos'
+        calls = [c for c in calls if c != look]
+        end = ' 2>/dev/null; echo left=done'       # and the last list says that it was answered
+        assert sum(c.endswith(end) for c in calls) == 1
+        calls = [c[:-len('; echo left=done')] if c.endswith(end) else c for c in calls]
     gold = json.loads(GOLDEN.read_text(encoding='utf-8'))[kind]
     assert [c for c in calls if c != PROBE] == gold
     assert not any('RECOVERY' in ln for ln in lines)
@@ -320,7 +330,7 @@ def test_closed_folder_uninstall_removes_the_earlier_files():
     lines = []
     dg.uninstall(adb, log=lines.append)
     c = adb.calls
-    assert c.index(PROBE) < c.index(written_enforcing(adb)) < c.index('rm -rf /vendor/natartos')
+    assert c.index(PROBE) < c.index(written_enforcing(adb)) < [x.startswith('rm -f /vendor/natartos/') for x in c].index(True)
     assert adb.wd_env.startswith('WD_CLOSED=uninstall ') and not adb.vendor_files
     assert 'UNINSTALL-DONE-TEXT' in lines and not any('RECOVERY' in ln for ln in lines)
     assert adb._enforcing() and len(adb.devmem_writes()) == 1 and adb.wd_writes == 1

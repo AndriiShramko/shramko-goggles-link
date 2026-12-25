@@ -38,6 +38,7 @@ def old(tmp_path_factory):
     spec = importlib.util.spec_from_file_location('bridge_goggles2_base_l38', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    mod.keyframe_expr = bridge.keyframe_expr      # lane 187-small: the key pictures at 0.5 and 1.5 s are meant for every run
     return mod
 
 

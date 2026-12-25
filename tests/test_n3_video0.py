@@ -13,11 +13,22 @@ import struct
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "orchestrator"))
 
 import n3_video0  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def no_encoder_test_on_this_pc(monkeypatch):
+    """Lane 187-small: n3_stream_mode tests the encoder of the PC first (tests/test_187_n3_encoder_steps.py); here the
+    first step always passes, so no ffmpeg runs and no screen is grabbed."""
+    import n3_video0 as video
+    monkeypatch.setattr(video, 'choose_encoder', lambda encoder=None, **kw: (encoder or 'd3d11-nvenc', 'ddagrab'),
+                        raising=False)
 
 
 # --- the wire framing OpenN3Display's receiver expects ------------------------
@@ -316,60 +327,6 @@ def test_emergency_stop_uses_the_deadman_timeout(monkeypatch):
     assert seen['timeout'] == 2.5
 
 
-def test_n3_stream_mode_hands_its_timeout_to_the_emergency_stop(monkeypatch):
-    import deadman
-    import n3_adb
-    import shramko_goggles_link as launcher
-
-    seen = {}
-    monkeypatch.setattr(n3_adb, 'run', lambda **_k: 0)
-    monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda **_k: 0)
-    monkeypatch.setattr(launcher, 'n3_analog_kept', lambda _shot: [])
-    monkeypatch.setattr(n3_video0, 'run', lambda **_k: 0)
-    monkeypatch.setattr(deadman, 'install', lambda *_a, **kw: seen.update(kw))
-
-    def fake_one_shot(_cmd, **kw):
-        seen['sent_timeout'] = kw.get('timeout')
-        return ''
-
-    monkeypatch.setattr(n3_adb, 'one_shot', fake_one_shot)
-    assert launcher.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900']) == 0
-    seen['request_stop'](None, timeout=2.5)
-    assert seen['sent_timeout'] == 2.5
-
-
-
-def test_n3_stream_mode_does_not_hide_the_original_error_when_cleanup_fails(monkeypatch):
-    import deadman
-    import n3_adb
-    import shramko_goggles_link as launcher
-
-    messages = []
-    monkeypatch.setattr(launcher, 'say', messages.append)
-    monkeypatch.setattr(deadman, 'install', lambda *_a, **_kw: None)
-    monkeypatch.setattr(n3_adb, 'run', lambda **_kw: 0)
-    monkeypatch.setattr(launcher, 'n3_analog_kept', lambda _shot: [])
-
-    def original_error(**_kw):
-        raise RuntimeError('the original failure')
-
-    def cleanup_error(**_kw):
-        raise OSError(10054, 'connection reset')
-
-    monkeypatch.setattr(n3_video0, 'run', original_error)
-    monkeypatch.setattr(n3_adb, 'stop_and_revert', cleanup_error)
-
-    seen = {}
-    try:
-        launcher.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900'])
-    except RuntimeError as exc:
-        seen['error'] = str(exc)
-
-    assert seen['error'] == 'the original failure'
-    assert any('could not close the command channel' in m for m in messages)
-
-
-
 # --- an opt-in encoder choice: NVIDIA stays the default, Intel is available but not automatic ----
 
 def test_qsv_encoder_uses_the_goggles_bitstream_rules():
@@ -410,24 +367,3 @@ def test_n3_stream_mode_refuses_an_unknown_encoder_before_usb(monkeypatch):
     assert any('unsupported N3 encoder' in m for m in messages)
 
 
-def test_n3_stream_mode_keeps_nvidia_default_and_honours_the_choice(monkeypatch):
-    import deadman
-    import n3_adb
-    import shramko_goggles_link as launcher
-
-    seen = {}
-    monkeypatch.setattr(deadman, 'install', lambda *_a, **_kw: None)
-    monkeypatch.setattr(n3_adb, 'run', lambda **_kw: 0)
-    monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda **_kw: 0)
-    monkeypatch.setattr(launcher, 'n3_analog_kept', lambda _shot: [])
-
-    def fake_run(**kw):
-        seen['encoder'] = kw.get('encoder')
-        return 0
-
-    monkeypatch.setattr(n3_video0, 'run', fake_run)
-    base = ['--experimental-n3-stream', '--n3-firmware=01.00.0900']
-    assert launcher.n3_stream_mode(base) == 0
-    assert seen['encoder'] == 'd3d11-nvenc'
-    assert launcher.n3_stream_mode(base + ['--n3-encoder=qsv-zc']) == 0
-    assert seen['encoder'] == 'qsv-zc'

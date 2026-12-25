@@ -165,7 +165,8 @@ def _flow_line(deps, events, line, counter):
 
 
 def _wire_callbacks(deps, adb, args, events, stop_once):
-    counter = {'n': 0}
+    import foreign_mods          # lane 190: other programs' mods on the goggles, looked for beside the picture
+    counter, mods = {'n': 0}, foreign_mods.new_memo()
 
     def on_stats(line):
         if _flow_line(deps, events, line, counter):
@@ -182,6 +183,7 @@ def _wire_callbacks(deps, adb, args, events, stop_once):
     def on_picture(capture, encoder, fps, stats):
         events.emit('picture', capture=capture, encoder=encoder, fps=fps, shown=stats.get('shown', 0))
         events.state('streaming')
+        foreign_mods.beside(adb, events.warn, events.log, mods)     # its own thread; read-only; never stops anything
 
     args.on_stats = on_stats
     args.on_picture = on_picture

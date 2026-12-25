@@ -114,6 +114,15 @@ def test_sim_still_open_gets_its_value_after_closing(tmp_path, monkeypatch, no_r
     assert not simcaps._state_file().exists()
 
 
+def _read_while_replaced(path):
+    """The file's bytes, or None while the helper's [IO.File]::Replace has it in the middle of the swap: Windows
+    then refuses the open (PermissionError, seen in CI run 50797218368 on 21.12.2026)."""
+    try:
+        return path.read_bytes()
+    except PermissionError:
+        return None
+
+
 @pytest.mark.skipif(sys.platform != 'win32', reason='PowerShell helper is Windows-only')
 def test_restore_helper_really_writes(tmp_path):
     import time
@@ -121,9 +130,10 @@ def test_restore_helper_really_writes(tmp_path):
     ini.write_bytes(b'[x]\r\nFrameRateLimit=100.000000\r\nResolutionSizeX=1920\r\n')
     assert _REAL_RESTORE_LATER(ini, 'FrameRateLimit', '240.000000', 'NoSuchSim_x7')
     for _ in range(80):
-        if b'240' in ini.read_bytes():
+        if b'240' in (_read_while_replaced(ini) or b''):
             break
         time.sleep(0.25)
+    time.sleep(0.25)                     # the swap has ended once the new bytes were read; one more read to be sure
     assert ini.read_bytes() == b'[x]\r\nFrameRateLimit=240.000000\r\nResolutionSizeX=1920\r\n'
 
 

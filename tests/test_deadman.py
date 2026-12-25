@@ -9,7 +9,7 @@ import pytest
 import deadman
 import deploy_goggles3 as dg
 import notices
-from fake_adb import FakeAdb
+from fake_adb import VENDOR_RM, FakeAdb, shipped_files
 from test_deploy_guard import KNOWN_ADDR, armed, mem_at, permissive_wrote, run_deploy, run_uninstall, uninstall_adb
 
 
@@ -283,12 +283,13 @@ def test_uninstall_ends_old_watchdog_before_its_selinux_step(monkeypatch):
     assert err is None and order == [(1, 1, 'watching')], order
 
 
-@pytest.mark.parametrize('at', [r'^mount -o remount,rw /vendor$', r'^rm -rf /vendor/natartos$',
+@pytest.mark.parametrize('at', [r'^mount -o remount,rw /vendor$', VENDOR_RM,
                                 r'^cd /data/local/tmp && rm -f eyepiece', r'^sync$'])
 def test_close_during_uninstall_reaches_a_watchdog_that_holds_the_restore(at):
     """Round-2 review 2: --uninstall runs under the deploy guard; a close while /vendor is rw reaches a
     living watchdog with the restore file (its pid file is not removed by the rm)."""
     adb = armed()
+    adb.files.update(shipped_files())
     seen, hit = {}, []
 
     def fire(m):
@@ -367,7 +368,7 @@ def test_uninstall_ends_watchdog_and_removes_its_files(monkeypatch):
               'natartos_watchdog.restore', 'natartos_watchdog.stop', 'natartos_watchdog.sh'):
         assert n in wd_rm and n not in adb.calls[rms[0]].split()     # not while it guards the removal
     last_stop = len(adb.calls) - 1 - adb.calls[::-1].index(dg.WD_STOP)
-    assert adb.calls.index('rm -rf /vendor/natartos') < rms[0] < last_stop < rms[1]
+    assert [c.startswith('rm -f /vendor/natartos/') for c in adb.calls].index(True) < rms[0] < last_stop < rms[1]
 
 
 def test_watchdog_stop_command_waits_while_acting_and_never_matches_itself():

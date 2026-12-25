@@ -44,7 +44,7 @@ BRIDGE_MAIN = (['ffmpeg.exe', '-hide_banner', '-nostdin', '-loglevel', 'info', '
                 '-map', '[v]'] + TAIL +
                ['-g', '100', '-level:v', '5.1', '-flush_packets', '1', '-aud', '1', '-forced-idr', '1',
                 '-multipass', 'qres', '-intra-refresh', '1', '-single-slice-intra-refresh', '0',
-                '-force_key_frames', 'expr:lt(n,30)*not(mod(n,10))+not(mod(n,3000))',
+                '-force_key_frames', 'expr:lt(n,30)*not(mod(n,10))+eq(n,50)+eq(n,150)+not(mod(n,3000))',    # lane 187-small
                 '-bsf:v', 'filter_units=remove_types=12', '-thread_queue_size', '1', '-f', 'avi', 'pipe:1'])
 
 

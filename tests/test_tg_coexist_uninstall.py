@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy_goggles3 as dg  # noqa: E402
 import notices  # noqa: E402
 import tg_coexist as tc  # noqa: E402
+from fake_adb import VENDOR_RM  # noqa: E402
 from test_fix_tmp_order import WRITES, fresh  # noqa: E402
 from test_tg_coexist_detect import STALE, base  # noqa: E402
 from test_tg_coexist_rule_e import OWNER, TODAY_E, TgUnit  # noqa: E402
@@ -21,6 +22,7 @@ LIVE_C = base()                                     # a live boot session, Permi
 TG_UI = '600'                                       # tinkerglass' own dji_glasses (maps /vendor/tinkerglass)
 WD_START = re.compile(r'setsid sh /data/local/tmp/natartos_watchdog\.sh')
 VENDOR_RW_HEAD = 'I=$(stat -c %i /vendor'
+RM = re.compile(VENDOR_RM)
 
 
 class TgGoggles(TgUnit):
@@ -70,10 +72,10 @@ def test_uninstall_owner_tg_is_the_pc_alone():
     lines = uninstall(adb)
     assert no_selinux_step(adb)
     assert dg.UNINSTALL_OWNER_TG_LINE in lines
-    assert 'rm -rf /vendor/natartos' in adb.calls and not adb.vendor_files
+    assert any(map(RM.match, adb.calls)) and not adb.vendor_files
     assert 'mount -o remount,rw /vendor' not in adb.calls                  # rule V: only behind the T10 check
     rw = [i for i, c in enumerate(adb.calls) if c.startswith(VENDOR_RW_HEAD)]
-    assert len(rw) == 1 and rw[0] < adb.calls.index('rm -rf /vendor/natartos')
+    assert len(rw) == 1 and rw[0] < [bool(RM.match(c)) for c in adb.calls].index(True)
     assert any(c.startswith('mount -o remount,ro') for c in adb.calls)
     tg = [i for i, c in enumerate(adb.calls) if c.startswith('D=/data/tinkerglass;')]
     assert len(tg) == 1 and not any(WRITES.search(c) for c in adb.calls[:tg[0]])
@@ -93,7 +95,7 @@ def test_uninstall_beside_a_live_session_never_starts_init_ui():
     assert sum('tgd status' in c for c in adb.calls) == 1
     assert not any(re.search(r'tgd (stop|start)|\bsafe\b|setprop', c) for c in adb.calls)
     assert not any(c.startswith('rm') and '/data/tinkerglass' in c for c in adb.calls)
-    assert 'rm -rf /vendor/natartos' in adb.calls and not adb.vendor_files
+    assert any(map(RM.match, adb.calls)) and not adb.vendor_files
 
 
 @pytest.mark.parametrize('tg, code', [
@@ -132,7 +134,7 @@ def test_rule_v_b10_remounts_nothing(kind):
     assert e.value.code == 'B10' and 'Nothing was changed' not in e.value.text
     assert e.value.text.startswith(tc.TEXTS['B10'].split('.')[0])
     assert 'mount -o remount,rw /vendor' not in adb.calls
-    assert not any((c.startswith('push ') and ' /vendor/' in c) or c == 'rm -rf /vendor/natartos' for c in adb.calls)
+    assert not any((c.startswith('push ') and ' /vendor/' in c) or RM.match(c) for c in adb.calls)
     assert not any(c.startswith('mount -o remount,ro') for c in adb.calls)
 
 
@@ -147,7 +149,7 @@ def test_rule_v_clear_check_remounts(kind):
         pass                    # the fake has no loader to come up after the remount; the push is what counts here
     after = adb.calls[[i for i, c in enumerate(adb.calls) if c.startswith(VENDOR_RW_HEAD)][0] + 1:]
     assert (any(c.startswith('push ') and ' /vendor/' in c for c in after) if kind == 'deploy'
-            else 'rm -rf /vendor/natartos' in after)
+            else any(map(RM.match, after)))
 
 
 def test_no_tinkerglass_keeps_todays_remount():

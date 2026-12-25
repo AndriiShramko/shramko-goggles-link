@@ -56,6 +56,19 @@ def test_english_faq_names_the_same_models():
     assert EN_SENTENCE in (ROOT / 'gui' / 'ui' / 'screens' / 'faq.html').read_text(encoding='utf-8')
 
 
+# 1.8.7 train: the N3 is never called "not supported" in any locale. Every
+# language's FAQ answer names the firmware it works on, so a stale "no
+# compatible" wording (which omits the version) cannot slip past the suite in
+# a single language the way es did before this check existed.
+@pytest.mark.parametrize('path', LOCALES, ids=lambda p: p.stem)
+def test_faq_names_the_n3_firmware_in_every_language(path):
+    table = json.loads(path.read_text(encoding='utf-8'))
+    value = table.get('faq.dji_goggles_3_goggles_2_and')
+    if value is None:
+        return
+    assert '01.00.0900' in value, (path.name, value)
+
+
 def test_home_lines(monkeypatch):
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: [])
     state, text, dev = home.goggles_on_usb()

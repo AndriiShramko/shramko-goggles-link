@@ -92,7 +92,7 @@ def test_before_start_steps_follow_the_detected_model():
     assert g3['before'] == texts.BEFORE_START_G3 == 'Before Start: switch the goggles on (screen lit) and connect the cable.'
     integra = home.listing_payload(('ready', 'DJI Goggles Integra connected.', 'DJI Goggles Integra', 'bridge',
                                     {'risk': False, 'before': home.BEFORE_START_VF}))
-    for step in ('switch the goggles on', 'data cable', 'DJI Assistant 2', 'closed', 'More > DJI Virtual Flight'):
+    for step in ('switch the goggles on', 'data cable', 'DJI Assistant 2', 'close it first', 'More > DJI Virtual Flight'):
         assert step in integra['before'], step
     assert 'before' not in home.listing_payload(('nogoggles', home.NOGOGGLES_TEXT, None))
     assert 'before' not in home.listing_payload(('ready', home.TWO_TEXT, None))

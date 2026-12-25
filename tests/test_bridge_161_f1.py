@@ -38,7 +38,7 @@ OLD = (['ffmpeg.exe', '-hide_banner', '-nostdin', '-loglevel', 'info', '-f', 'la
         '-multipass', 'qres', '-intra-refresh', '1', '-single-slice-intra-refresh', '0',
         '-force_key_frames', 'expr:not(mod(n,300))+lt(n,300)*not(mod(n,10))',
         '-bsf:v', 'filter_units=remove_types=12', '-thread_queue_size', '1', '-f', 'avi', 'pipe:1'])
-NEW_KF = 'expr:lt(n,30)*not(mod(n,10))+not(mod(n,3000))'
+NEW_KF = 'expr:lt(n,30)*not(mod(n,10))+eq(n,50)+eq(n,150)+not(mod(n,3000))'      # 0.5 and 1.5 s: lane 187-small
 
 
 def new_of(old, kf=NEW_KF, g='100', bufsize='400000'):
@@ -62,12 +62,14 @@ def test_new_command_is_one_graph_with_the_keyframe_policy():
     assert bridge.bridge_command(OLD, S100, '160') == OLD                 # the 1.6.0 command for the live A/B
 
 
-def test_keyframes_three_idrs_in_0_3_s_then_every_30_s_at_60_and_100_fps():
+def test_keyframes_three_idrs_in_0_3_s_then_0_5_and_1_5_s_then_every_30_s_at_60_and_100_fps():
     assert bridge.keyframe_expr(100) == NEW_KF
-    assert bridge.keyframe_expr(60) == 'expr:lt(n,18)*not(mod(n,6))+not(mod(n,1800))'
+    assert bridge.keyframe_expr(60) == 'expr:lt(n,18)*not(mod(n,6))+eq(n,30)+eq(n,90)+not(mod(n,1800))'
     for fps in (60, 100):                         # evaluate the expression the way ffmpeg does, frame by frame
-        idr = [n for n in range(0, 40 * fps) if (n < 3 * fps // 10 and n % (fps // 10) == 0) or n % (30 * fps) == 0]
-        assert idr == [0, fps // 10, 2 * fps // 10, 30 * fps]
+        names = {'lt': lambda a, b: a < b, 'eq': lambda a, b: a == b, 'mod': lambda a, b: a % b, 'no': lambda a: not a}
+        rule = bridge.keyframe_expr(fps)[len('expr:'):].replace('not(', 'no(')
+        idr = [n for n in range(0, 40 * fps) if eval(rule, names, {'n': n})]
+        assert idr == [0, fps // 10, 2 * fps // 10, fps // 2, 3 * fps // 2, 30 * fps]
 
 
 def test_amf_keeps_its_periodic_idrs_and_gfxcapture_keeps_its_input():
@@ -162,7 +164,7 @@ def test_switch_new60_runs_60_fps_with_the_smaller_buffer(tmp_path, monkeypatch)
     assert built[0]['fps'] == 60
     cmd = started[0]
     assert cmd[cmd.index('-bufsize') + 1] == '384000' and cmd[cmd.index('-g') + 1] == '60'
-    assert cmd[cmd.index('-force_key_frames') + 1] == 'expr:lt(n,18)*not(mod(n,6))+not(mod(n,1800))'
+    assert cmd[cmd.index('-force_key_frames') + 1] == 'expr:lt(n,18)*not(mod(n,6))+eq(n,30)+eq(n,90)+not(mod(n,1800))'
 
 
 def test_a_wrong_switch_value_stops_before_anything_is_built(tmp_path, monkeypatch):

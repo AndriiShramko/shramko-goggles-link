@@ -9,7 +9,9 @@ storage (interface 2) and vendor bulk interfaces (3-7); this module never claims
 over UDP from 192.168.60.2:9003 to the PC at 192.168.60.1. Windows and Linux have a RNDIS driver and the receiver
 uses a normal UDP socket; macOS has none (#263), so there the program speaks RNDIS itself:
 
-    UsbRndisLink   finds the goggles by VID/PID (pyusb, the libusb backend), claims the RNDIS communication and
+    UsbRndisLink   finds the goggles by VID/PID (pyusb, the libusb backend): at the physical USB port when one is
+                   named (port= or SHRAMKO_USB_PORT, 'bus 3 port 1.4'; two devices on one VID:PID are refused,
+                   never guessed, per CONTRIBUTING.md); claims the RNDIS communication and
                    data interfaces only, runs INITIALIZE, one QUERY (OID_802_3_PERMANENT_ADDRESS, kept for
                    diagnostics) and the packet-filter SET through rndis_session.RndisSession, using
                    SEND_ENCAPSULATED_COMMAND / GET_ENCAPSULATED_RESPONSE control transfers and the RESPONSE_AVAILABLE
@@ -42,6 +44,7 @@ import collections
 import errno
 import os
 import queue
+import re
 import socket
 import struct
 import threading
@@ -60,6 +63,12 @@ GOGGLES3_RNDIS_PRODUCT_ID = 0x0020
 PC_ADDRESS = '192.168.60.1'
 GOGGLES_ADDRESS = '192.168.60.2'
 GOGGLES_PORT = 9003
+
+#: Pin the goggles by physical USB port (Goggles 3 and an Integra can share the id 2CA3:0020; the program must
+#: refuse to guess, CONTRIBUTING.md). Text form 'bus 3 port 1.4', like our libusb implementation shows a device.
+#: The env is the launcher's one, as SHRAMKO_GOGGLES is for --goggles (gui/analog.py GOGGLES_ENV).
+USB_PORT_ENV = 'SHRAMKO_USB_PORT'
+_PORT_TEXT = re.compile(r'(?:bus\s+(\d+)\s+port\s+|(\d+)[:/])((?:\d+\.)*\d+)')
 
 #: (class, subclass, protocol) of a RNDIS communication interface: wireless controller / RNDIS (the goggles), the
 #: CDC ACM vendor form, and the miscellaneous-device form.
@@ -96,6 +105,20 @@ _U32 = struct.Struct('<I')
 
 class UsbNetError(OSError):
     """The USB network link to the goggles could not be opened, or it ended."""
+
+
+class AmbiguousUsbDevices(UsbNetError):
+    """Two or more devices show the goggles' USB id 2CA3:0020 and no physical port was chosen: the program
+    refuses to guess which one is yours (CONTRIBUTING.md, safety rules). Keeps errno EINVAL for callers; this
+    type -- never the errno or the message text -- is how callers tell a real ambiguity from any other failure
+    (#437: only this reason may read as the window's `several` notice)."""
+
+
+class PortChoiceError(UsbNetError):
+    """The user's own choice of a physical port (port= or SHRAMKO_USB_PORT) cannot be honoured: it is not a
+    port text (errno EINVAL), or no device of this id sits there any more (errno ENODEV; the cable moved, or
+    the bus numbered again). Told apart from an absent device (#437): this reason is the user's own choice, so
+    it is worth showing as the window message's detail."""
 
 
 RndisInterfaces = collections.namedtuple(
@@ -143,19 +166,80 @@ def find_rndis_interfaces(configuration):
     raise UsbNetError(errno.ENODEV, 'The goggles show no RNDIS data interface with bulk endpoints')
 
 
-def find_goggles(backend=None):
-    """The goggles' USB device (VID 2CA3, PID 0020), or UsbNetError. Nothing is opened or claimed."""
+def _device_port(device):
+    """The physical position of a pyusb device as (bus, port_numbers), or None if this pyusb cannot report it."""
+    bus = getattr(device, 'bus', None)
+    ports = getattr(device, 'port_numbers', None)
+    if bus is None or not ports:
+        return None
+    return int(bus), tuple(int(p) for p in ports)
+
+
+def format_usb_port(bus, port_numbers):
+    """'bus 3 port 1.4': the text form of a physical position (the same one our libusb implementation shows)."""
+    return 'bus %d port %s' % (int(bus), '.'.join(str(int(p)) for p in port_numbers))
+
+
+def _where(found):
+    """Where these devices sit: 'bus 3 port 1.4' each, or 'position unknown' if this pyusb cannot report it."""
+    places = []
+    for device in found:
+        port = _device_port(device)
+        places.append(format_usb_port(*port) if port is not None else 'position unknown')
+    return ', '.join(places)
+
+
+def parse_usb_port(text):
+    """'bus 3 port 1.4' or '3:1.4' (also a (bus, port_numbers) pair) -> (3, (1, 4)); EINVAL when it is none of them."""
+    if not isinstance(text, str):
+        try:
+            bus, ports = text
+            text = format_usb_port(bus, ports)          # int()/iteration of junk stays inside the guard
+        except (TypeError, ValueError):
+            raise PortChoiceError(errno.EINVAL, f'Not a USB port ("bus 3 port 1.4" or "3:1.4"): {text!r}') from None
+    match = _PORT_TEXT.fullmatch(text.strip())
+    if match is None:
+        raise PortChoiceError(errno.EINVAL, f'Not a USB port ("bus 3 port 1.4" or "3:1.4"): {text!r}')
+    return int(match.group(1) or match.group(2)), tuple(int(p) for p in match.group(3).split('.'))
+
+
+def find_goggles(backend=None, port=None):
+    """The goggles' USB device (VID 2CA3, PID 0020), or UsbNetError. Nothing is opened or claimed.
+
+    `port` takes the device at that physical position: 'bus 3 port 1.4' (or '3:1.4', or a (bus, port_numbers)
+    pair, the numbers pyusb reports as device.bus and device.port_numbers); with no `port` given, USB_PORT_ENV
+    is asked. With neither: one device on the bus id is the goggles, two are refused with their ports listed
+    rather than guessed (CONTRIBUTING.md, safety rules) -- name one of them there and the choice is explicit.
+    """
     if usb is None:
         raise UsbNetError(errno.ENODEV, 'pyusb is not installed, so the goggles cannot be reached over USB')
+    if port is None and os.environ.get(USB_PORT_ENV, '').strip():
+        port = os.environ[USB_PORT_ENV]
+    if port is not None:
+        port = parse_usb_port(port)
     try:
-        device = usb.core.find(idVendor=DJI_VENDOR_ID, idProduct=GOGGLES3_RNDIS_PRODUCT_ID, backend=backend)
+        found = list(usb.core.find(idVendor=DJI_VENDOR_ID, idProduct=GOGGLES3_RNDIS_PRODUCT_ID,
+                                   find_all=True, backend=backend))
     except usb.core.NoBackendError as exc:
         raise UsbNetError(errno.ENODEV, 'libusb was not found, so the goggles cannot be reached over USB') from exc
-    if device is None:
+    if not found:
         raise UsbNetError(errno.ENODEV, 'No DJI Goggles 3 network link on USB (2CA3:0020). '
                                         'Turn on "OTG Wired Connection to Computer" with the cable out, '
                                         'then "Share Liveview to Mobile Device via Wi-Fi".')
-    return device
+    if port is not None:
+        for device in found:
+            if _device_port(device) == port:
+                return device
+        raise PortChoiceError(errno.ENODEV, f'The goggles are not on {format_usb_port(*port)} (cable moved, or the '
+                                            f'bus numbered again differently since); where this id is now: '
+                                            f'{_where(found)}.')
+    if len(found) > 1:
+        raise AmbiguousUsbDevices(errno.EINVAL,
+                                  f"{len(found)} devices show the goggles' USB id 2CA3:0020 "
+                                  f"({_where(found)}): the program does not guess which one is yours. "
+                                  f"To choose one, set the environment variable {USB_PORT_ENV} to your "
+                                  f"goggles' port before starting, e.g. {USB_PORT_ENV}=\"bus 3 port 1.4\".")
+    return found[0]
 
 
 def _message_type(message):
@@ -177,8 +261,9 @@ def _salvage(buffer):
 class UsbRndisLink:
     """One RNDIS session with the goggles over libusb: control plane, then Ethernet frames on the bulk endpoints.
 
-    `device` is a pyusb device (tests pass a fake); None finds the goggles by VID/PID. Not thread-safe for several
-    consumers: one thread calls recv_frames(); send_frame() may be called from another.
+    `device` is a pyusb device (tests pass a fake); None finds the goggles by VID/PID, at `port` when one is named
+    ('bus 3 port 1.4', see find_goggles). Not thread-safe for several consumers: one thread calls recv_frames();
+    send_frame() may be called from another.
     """
 
     READ_TIMEOUT_MS = 250       # bulk IN read slice; a timeout only re-issues the read
@@ -186,10 +271,12 @@ class UsbRndisLink:
     WRITE_TIMEOUT_MS = 1000
     NOTIFY_WAIT = 0.5           # how long a control exchange waits for RESPONSE_AVAILABLE before polling
 
-    def __init__(self, device=None, *, backend=None, control_timeout=rndis_session.USB_CONTROL_TIMEOUT_SECONDS,
+    def __init__(self, device=None, *, backend=None, port=None,
+                 control_timeout=rndis_session.USB_CONTROL_TIMEOUT_SECONDS,
                  host_max_transfer_size=HOST_MAX_TRANSFER_SIZE, rx_queue_limit=4096):
         self._device = device
         self._backend = backend
+        self._port = port
         self._control_timeout = float(control_timeout)
         self._dev = None
         self._ifs = None
@@ -236,7 +323,7 @@ class UsbRndisLink:
             raise UsbNetError(errno.EBADF, 'This USB link was already opened')
         if usb is None:
             raise UsbNetError(errno.ENODEV, 'pyusb is not installed, so the goggles cannot be reached over USB')
-        self._dev = self._device if self._device is not None else find_goggles(self._backend)
+        self._dev = self._device if self._device is not None else find_goggles(self._backend, self._port)
         try:
             try:
                 configuration = self._dev.get_active_configuration()
@@ -907,14 +994,15 @@ class UsbUdpSocket:
         self.close()
 
 
-def open_usb_udp_socket(local_port, *, device=None, backend=None, mac=None,
+def open_usb_udp_socket(local_port, *, device=None, backend=None, port=None, mac=None,
                         control_timeout=rndis_session.USB_CONTROL_TIMEOUT_SECONDS):
     """Open the goggles' RNDIS link over libusb and return a UsbUdpSocket bound to (192.168.60.1, local_port).
 
+    `port` (see find_goggles) takes the goggles at that physical USB position; without it, USB_PORT_ENV is asked.
     Raises UsbNetError (an OSError) when the goggles are not on USB, pyusb/libusb is missing, an interface is held by
     another program, or the RNDIS handshake fails. Closing the socket closes the link.
     """
-    link = UsbRndisLink(device, backend=backend, control_timeout=control_timeout).open()
+    link = UsbRndisLink(device, backend=backend, port=port, control_timeout=control_timeout).open()
     try:
         return UsbUdpSocket(Ipv4Host(link, mac=mac), local_port)
     except BaseException:

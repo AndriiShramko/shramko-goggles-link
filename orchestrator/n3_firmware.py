@@ -153,9 +153,15 @@ ANALOG_FIRMWARE = '01.00.0900'
 ANALOG_INCREMENTAL = '29024'      # ro.build.version.incremental of 01.00.0900 (analog channel serial 6)
 DOWNGRADE_FROM = 1000             # the N3 series build number from which DJI closed the way in
 
+# What is known about that way back (lane 187-small): LAP87's OpenDJI (MIT, cd3c3d1), findings/firmware/
+# zv300-firmware-matrix.md, section 3: the update files up to 01.00.1300 carry antirollback="0" and enforce="0", and DJI
+# Assistant 2 is named as the way to 01.00.0900. A reading of the files, not a report of a person who did it, so the
+# text gives it as information with that limit: no promise and no advice to do it.
 DOWNGRADE_TEXT = ('On 01.00.1000 and newer DJI closed the way in. A one-time downgrade to 01.00.0900 in '
                   'DJI Assistant 2 is your own step: this program never changes the goggles\' firmware '
-                  'and does not start that downgrade. Nothing was changed on the goggles.')
+                  'and does not start that downgrade. Nothing was changed on the goggles. '
+                  'That DJI Assistant 2 can put 01.00.0900 back is known only from an analysis of the firmware '
+                  '(OpenDJI); we know of nobody who has reported doing it.')
 
 
 def build_number(fw):

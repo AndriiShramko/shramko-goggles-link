@@ -89,6 +89,7 @@
   <div class="muted" id="home-pic-cpu" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-cpu-text"></span></div>
   <div class="muted" id="home-pic-bridgecpu" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-bridgecpu-text"></span></div>
   <div class="muted" id="home-pic-stall" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-stall-text"></span></div>
+  <div class="muted" id="home-pic-foreign" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-foreign-text"></span></div>
   <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="home.if_the_goggles_still_show_the">If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
   <div class="stats">
     <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg><span data-i18n="home.fps">fps</span></div></div>
@@ -123,6 +124,7 @@
 
 <div class="card" data-when="error">
   <div class="line"><svg class="i lg bad" aria-hidden="true"><use href="icons.svg#error"/></svg><b id="home-err-text" data-i18n="home.something_went_wrong">Something went wrong.</b></div>
+  <div class="muted" id="home-err-foreign" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-err-foreign-text"></span></div>
   <div class="acts">
     <button class="btn" id="home-err-report" type="button" data-nav="report"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span data-i18n="home.see_the_report">See the report</span></button>
     <button class="btn" id="home-retry" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="home.start_again">Start again</span></button>
@@ -180,7 +182,7 @@
     }
     if (s === 'nogoggles') $('home-looking').hidden = !!p.found;   // a device found (N3): not "looking" any more
     if (s === 'nogoggles' && p.text) $('home-plug').textContent = p.text;   // models named from PROFILES (Python)
-    if (s === 'starting') { end = null; say(''); clearNumbers(); driver = null; showDriver(); mode = null; showMode(); for (const k in notes) delete notes[k]; showNotes(); }
+    if (s === 'starting') { end = null; say(''); clearNumbers(); driver = null; showDriver(); mode = null; showMode(); for (const k in notes) delete notes[k]; showNotes(); foreign = []; showForeign(); }
     if (s === 'picture') $('home-pic-title').textContent = p.text || ggl.t('home.showing_your_screen');
     // item 4: on the Integra / Goggles 2 picture, until the goggles themselves say they show it (F1 workaround)
     if (s === 'picture') $('home-pic-hint').hidden = p.kind !== 'bridge';
@@ -279,6 +281,19 @@
   }
   ggl.on('notice', p => { if (p && NOTES[p.id]) { notes[p.id] = p; showNotes(); } else if (p && p.id === 'nvenc_driver') showNotes(); });
   ggl.on('lang', showNotes);
+  // lane 190: other programs' mods found on the goggles (gui/stream.py foreign_line), each with that program's own way
+  // to remove it; under the picture, and in the error card when the setup failed
+  const HOW = {button: 'home.foreign_how_button', file: 'home.foreign_how_file', page: 'home.foreign_how_page', own: 'home.foreign_how_own'};
+  let foreign = [];
+  function showForeign(){
+    const text = foreign.map(m => {
+      const how = (m.how || []).filter(h => HOW[h.kind]).map(h => ggl.t(HOW[h.kind], {program: h.program, button: h.button})).join('; ');
+      return m.state === 'running' ? ggl.t('home.foreign_running', {name: m.name}) : ggl.t('home.foreign_mod', {name: m.name, how: how});
+    }).join(' ');
+    for (const el of ['home-pic-foreign', 'home-err-foreign']) { $(el).hidden = !text; $(el + '-text').textContent = text; }
+  }
+  ggl.on('notice', p => { if (p && p.id === 'foreign_mod') { foreign = p.mods || []; showForeign(); } });
+  ggl.on('lang', showForeign);
   ggl.on('state', showState, true);
   ggl.on('stats', showStats, true);
   ggl.on('health', h => { if (ggl.state === 'picture') showHealth(h); }, true);

@@ -297,13 +297,14 @@ def test_open_runs_initialize_query_and_sets_the_packet_filter(opened):
 
 def test_find_uses_the_goggles_vid_and_pid_and_says_when_they_are_missing(monkeypatch, usb_calls):
     fake, seen = FakeGoggles(), []
-    monkeypatch.setattr(usb.core, 'find', lambda **kw: seen.append(kw) or fake)
+    monkeypatch.setattr(usb.core, 'find', lambda **kw: seen.append(kw) or [fake])
     sock = usbnet.open_usb_udp_socket(12346, control_timeout=2.0)
     try:
         assert seen[0]['idVendor'] == 0x2CA3 and seen[0]['idProduct'] == 0x0020
+        assert seen[0]['find_all'] is True        # without find_all real pyusb hands back one Device, not a list
     finally:
         sock.close()
-    monkeypatch.setattr(usb.core, 'find', lambda **kw: None)
+    monkeypatch.setattr(usb.core, 'find', lambda **kw: [])
     with pytest.raises(usbnet.UsbNetError) as caught:
         usbnet.open_usb_udp_socket(12346)
     assert caught.value.errno == errno.ENODEV
