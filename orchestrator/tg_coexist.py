@@ -14,7 +14,9 @@ with a write: the remount of /vendor behind the /vendor lock check (rule V).
 The analog lock (rule L) is shared with the analog package's command line (`analog_cli.py`): a directory with a file
 `owner`; their takeover parses `analog <token> <token>, pid <P>, ` from its first 90 characters.
 """
+import contextlib
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -428,6 +430,8 @@ OWNER_RE = re.compile(r'analog \S+ \S+, pid (\d+), ')       # the package's own 
 FILE_PID_RE = re.compile(r'\s*(?:pid[=: ]\s*)?([0-9]{1,10})\s*(?:\n|\Z)')     # an older package: a file, not a folder
 QUIET_S = 3.0           # B-124: a program writes its line right after its folder; no line for this long = nobody's
 SLACK_S = 60.0          # a clock corrected between a program's start and its line
+STUCK_S = 2.0           # a folder that cannot be moved for this long is stuck; shorter = another starter reads it
+SETTLE_S = 0.3          # after a takeover: the analog command line that read the old line may still delete ours
 ENDED_PID = 0x7FFFFFFC  # no program ever has this number: "over" for every reader of the line, the package's too
 
 
@@ -501,6 +505,37 @@ def pc_booted():
     return time.time() - ticks() / 1000.0
 
 
+@contextlib.contextmanager
+def one_at_a_time(path, wait_s):
+    """Only one Goggles Link process at a time looks at the marker and changes it (review of B-124: clearing a leftover
+    takes several steps, and two starters in them both ended up holding it). A named mutex: Windows frees it when its
+    process ends in any way, so it can never become a leftover itself. Yields False when it was not had in time; True
+    also where there is none (not Windows, or refused): the marker's own checks still stand."""
+    if sys.platform != 'win32':
+        yield True
+        return
+    import ctypes
+    k = ctypes.WinDLL('kernel32', use_last_error=True)      # an own instance: its types bother nobody else
+    k.CreateMutexW.restype, k.CreateMutexW.argtypes = ctypes.c_void_p, (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+    k.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+    k.WaitForSingleObject.restype = ctypes.c_ulong
+    k.ReleaseMutex.argtypes = k.CloseHandle.argtypes = (ctypes.c_void_p,)
+    where = os.path.join(os.path.realpath(path.parent), path.name)
+    name = 'Local\\ShramkoGogglesLink-marker-' + hashlib.sha256(os.path.normcase(where).encode('utf-8')).hexdigest()[:24]
+    h = k.CreateMutexW(None, False, name)
+    if not h:
+        yield True
+        return
+    rc = k.WaitForSingleObject(h, int(wait_s * 1000))
+    had = rc in (0, 0x80)                                   # WAIT_OBJECT_0; WAIT_ABANDONED: its process ended in it
+    try:
+        yield had or rc != 0x102                            # WAIT_TIMEOUT
+    finally:
+        if had:
+            k.ReleaseMutex(h)
+        k.CloseHandle(h)
+
+
 class AnalogLock:
     """Rule L. take() before the first adb or DUML action of the picture run and --uninstall; free() after stop_once.
 
@@ -555,12 +590,19 @@ class AnalogLock:
 
     def _runs(self, pid):
         """True while the program that wrote this number runs, not merely some program with the same number."""
-        if not self.alive(pid):
+        if pid > 0xFFFFFFFF or not self.alive(pid):     # no Windows process has such a number
             return False
         started, wrote = self.started(pid), self._wrote()
         if started is None or wrote is None:
             return not self._before_boot()
         return started <= wrote + SLACK_S
+
+    def _id(self, p=None):
+        """Which folder this is (its file number), so that a new one at the same path is not taken for the old one."""
+        try:
+            return os.stat(p or self.path).st_ino or None
+        except OSError:
+            return None
 
     def _fresh(self):
         """Written in the last seconds: its program may be between its folder and its line."""
@@ -584,8 +626,10 @@ class AnalogLock:
 
     # -- changes to the marker --
     def _mkdir(self, version):
+        made = None
         try:
             os.mkdir(self.path)
+            made = self._id()
         except FileExistsError:
             return False
         except OSError:         # review minor 3: TMP missing or read-only; a refusal, never an error out of main()
@@ -593,6 +637,8 @@ class AnalogLock:
         try:
             (self.path / 'owner').write_text(self.owner_line(version) + '\n', encoding='utf-8')
         except OSError:
+            if self._id() != made:
+                return False        # another starter moved it away: look again, and touch nothing of theirs
             for undo in (lambda: (self.path / 'owner').unlink(), lambda: os.rmdir(self.path)):
                 try:
                     undo()
@@ -602,10 +648,10 @@ class AnalogLock:
         self.held = True
         return True
 
-    def _clear(self, text):
-        """Take the marker away: one rename aside, then delete it only when it still says `text`. 'gone', 'changed'
-        (another program took it at the same moment: put back) or 'stuck' (Windows will not move it: a scanner, a
-        console or an Explorer window is in it)."""
+    def _clear(self, text, ident):
+        """Take the marker away: one rename aside, then delete it only when it is still that folder and says `text`.
+        'gone', 'changed' (another program took it at the same moment: put back) or 'stuck' (Windows does not move it
+        now: somebody reads it this moment, or a scanner, a console or an Explorer window is in it)."""
         p = self.path
         tomb = p.with_name(f'{p.name}.dead-{self.pid}-{os.urandom(4).hex()}')
         try:
@@ -615,11 +661,14 @@ class AnalogLock:
         except OSError:
             return 'stuck'
         now, f = self._read(tomb)
-        if now != text:
+        if now != text or ident is not None and self._id(tomb) != ident:
             try:
                 os.rename(tomb, p)
             except OSError:
-                pass
+                try:
+                    os.rmdir(tomb)          # only an empty one; a line in it stays readable there
+                except OSError:
+                    pass
             return 'changed'
         for undo in (f.unlink, lambda: os.rmdir(tomb)):
             try:
@@ -628,25 +677,66 @@ class AnalogLock:
                 pass                    # a tombstone left behind holds nothing
         return 'gone'
 
+    def _in_place(self, text, line):
+        """The folder is stuck: put `line` where `text` was. Never over a line that is not `text`: the old one is
+        moved aside and compared, the new one is only ever created. True when it was written."""
+        owner = self.path / 'owner'
+        try:
+            if os.path.lexists(owner):
+                aside = self.path / ('owner.dead-' + os.urandom(4).hex())
+                os.rename(owner, aside)
+                if self._text(aside) != text:
+                    os.rename(aside, owner)
+                    return False
+                aside.unlink()
+            with open(owner, 'x', encoding='utf-8') as f:
+                f.write(line + '\n')
+            return True
+        except OSError:
+            return False
+
+    @staticmethod
+    def _text(f):
+        try:
+            return f.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            return None
+
     def _end_line(self, text):
         """A marker that cannot be moved gets a line every reader takes for a program that is over. Without it an
         owner-less folder stayed, and that was a refusal for good up to 1.9.0."""
         m = re.match(r'analog (\S+) ', text or '')
-        try:
-            (self.path / 'owner').write_text('analog %s ended, pid %d, %s\n' % (
-                m.group(1) if m else 'goggles-link-0', ENDED_PID, f'{self.now():%Y-%m-%d %H:%M:%S}'), encoding='utf-8')
-        except OSError:
-            pass
+        self._in_place(text, 'analog %s ended, pid %d, %s' % (
+            m.group(1) if m else 'goggles-link-0', ENDED_PID, f'{self.now():%Y-%m-%d %H:%M:%S}'))
+
+    def _settled(self):
+        """After a takeover: still our line a moment later. The analog command line deletes a dead line in two steps
+        and may have read that line before we replaced it; then it has the marker, and we look again."""
+        self.sleep(SETTLE_S)
+        self.held = self._mine(self._read(self.path)[0])
+        return self.held
 
     def take(self, version):
         """Take the lock, or raise TgRefused: B6a/B6g a live program holds it, B6 its line cannot be read. Re-entrant
         for this process' own line. False (not held): a leftover that Windows lets nobody move or write; it is no
         reason to refuse, and it keeps the analog command line out as our own line would."""
-        until = None
-        for _ in range(40):             # QUIET_S in quarter seconds and a few takeovers
+        with one_at_a_time(self.path, QUIET_S + STUCK_S + 5):
+            return self._take(version)
+
+    def _take(self, version):
+        seen = until = stuck = None
+        over, changed = False, 0
+        for _ in range(100):            # QUIET_S and STUCK_S in their steps, and a few takeovers
             if self._mkdir(version):
-                return True
+                if not over or self._settled():
+                    return True
+                continue
+            ident = self._id()
             kind, text = self._look()
+            if (ident, text) != seen:   # another folder or another line: its time starts now
+                seen, until, stuck = (ident, text), None, None
+            if kind == 'none':
+                continue
             if kind == 'mine':
                 self.held = True
                 return True
@@ -660,13 +750,22 @@ class AnalogLock:
                     continue
                 if kind == 'unread' and not self._before_boot():
                     raise TgRefused('B6')
-            if kind != 'none' and self._clear(text) == 'stuck':
-                try:
-                    (self.path / 'owner').write_text(self.owner_line(version) + '\n', encoding='utf-8')
-                    self.held = self._mine(self._read(self.path)[0])
-                except OSError:
-                    pass
-                return self.held
+            over = True
+            did = self._clear(text, ident if changed < 8 else None)     # a disk whose file numbers move with a rename
+            if did == 'changed':
+                changed += 1
+            if did != 'stuck':
+                continue
+            if stuck is None:
+                stuck = self.clock() + STUCK_S
+            if self.clock() < stuck:
+                self.sleep(0.1)
+                continue
+            if self._in_place(text, self.owner_line(version)):
+                if self._settled():
+                    return True
+            elif self._look() == (kind, text) and self._id() == ident:
+                return False
         raise TgRefused('B6')
 
     def free(self):
@@ -674,18 +773,32 @@ class AnalogLock:
         if not self.held:
             return
         self.held = False
-        text = self._read(self.path)[0]
-        if self._mine(text) and self._clear(text) == 'stuck':
-            self._end_line(text)
+        with one_at_a_time(self.path, 1.0):
+            text = self._read(self.path)[0]
+            if self._mine(text) and self._clear_now(text, self._id()) == 'stuck':
+                self._end_line(text)
+
+    def _clear_now(self, text, ident):
+        """_clear, asked a few times within a third of a second: a reader is gone by then, a window in it is not."""
+        for _ in range(6):
+            did = self._clear(text, ident)
+            if did != 'stuck':
+                break
+            self.sleep(0.05)
+        return did
 
     def sweep(self):
         """Before the analog command line runs from this window: it refuses for good on a marker without a line, so
-        a leftover is cleared for it. Never waits, never raises, never touches a live or a fresh marker."""
+        a leftover is cleared for it. Never raises, never waits long, never touches a live or a fresh marker."""
         try:
-            kind, text = self._look()
-            if (kind == 'dead' or kind == 'blank' and not self._fresh() or kind == 'unread' and self._before_boot()) \
-                    and self._clear(text) == 'stuck':
-                self._end_line(text)
+            with one_at_a_time(self.path, 0.5) as alone:
+                ident = self._id()
+                kind, text = self._look()
+                if alone and (kind == 'dead' or kind == 'blank' and not self._fresh()
+                              or kind == 'unread' and self._before_boot()) \
+                        and self._clear_now(text, ident) == 'stuck' \
+                        and self._id() == ident and self._look() == (kind, text):
+                    self._end_line(text)
         except Exception:  # noqa: BLE001 - the command line then answers for itself, as before
             pass
 

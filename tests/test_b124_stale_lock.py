@@ -246,3 +246,184 @@ def test_start_times_of_this_process_and_this_pc():
     s, b = tc.pid_started(os.getpid()), tc.pc_booted()
     assert now - 6 * 3600 < s <= now + 1 and b < s
     assert tc.pid_started(0) is None
+
+
+# -- two programs that start at the same moment: clearing a leftover takes several steps, and only one may win ---------
+# The analog package's own command line does not know our mutex. Its steps, from its analog_cli.py take_lock/free_lock:
+# read the line; process over: delete the line, delete the folder; make the folder; write its line.
+LIVE = 'analog v0.7.0-alpha try, pid 88, 2026-12-25 12:00:00\n'
+
+
+def package_takes(p):
+    (p / 'owner').unlink(missing_ok=True)
+    os.rmdir(p)
+    os.mkdir(p)
+    (p / 'owner').write_text(LIVE, encoding='utf-8')
+
+
+def old_marker(p, text=DEAD):
+    p.mkdir()
+    old = time.time() - 60
+    if text is not None:
+        (p / 'owner').write_text(text, encoding='utf-8')
+        os.utime(p / 'owner', (old, old))
+    os.utime(p, (old, old))
+
+
+def before(monkeypatch, name, nth, do):
+    """Run `do` right before the nth os.<name> of the code under test: the other program's moment."""
+    real, n = getattr(os, name), [0]
+
+    def hooked(*a, **k):
+        n[0] += 1
+        if n[0] == nth:
+            monkeypatch.setattr(os, name, real)
+            do()
+        return real(*a, **k)
+    monkeypatch.setattr(os, name, hooked)
+
+
+@pytest.mark.parametrize('reading', [False, True], ids=['closed', 'its line is still open'])
+@pytest.mark.parametrize('who', ['take', 'sweep', 'in place'])
+def test_the_package_took_the_leftover_between_our_look_and_our_change(tmp_path, monkeypatch, who, reading):
+    """Review of B-124: we wrote over its live line, or marked it as ended, and both had the goggles."""
+    p, opened = tmp_path / tc.LOCK_NAME, []
+    old_marker(p)
+    lk = lock(p, alive=lambda pid: pid == 88)
+
+    def other():
+        package_takes(p)
+        if reading:
+            opened.append(open(p / 'owner', encoding='utf-8'))
+    if who == 'in place':                       # the folder has been stuck for its two seconds when it happens
+        monkeypatch.setattr(lk, '_clear', lambda text, ident: 'stuck')
+    before(monkeypatch, 'rename', 1, other)
+    try:
+        if who == 'sweep':
+            lk.sweep()
+        else:
+            with pytest.raises(tc.TgRefused) as e:
+                lk.take('1.9.1')
+            assert e.value.code == 'B6a'
+    finally:
+        for f in opened:
+            f.close()
+    assert not lk.held and (p / 'owner').read_text(encoding='utf-8') == LIVE
+
+
+def test_the_package_deletes_our_new_line_because_it_had_read_the_old_one(tmp_path):
+    p = tmp_path / tc.LOCK_NAME
+    old_marker(p)
+    lk = lock(p, alive=lambda pid: pid == 88)
+
+    def late(_t):
+        lk.test_clock.on_sleep = None
+        package_takes(p)
+    lk.test_clock.on_sleep = late
+    with pytest.raises(tc.TgRefused) as e:
+        lk.take('1.9.1')
+    assert e.value.code == 'B6a' and not lk.held and (p / 'owner').read_text(encoding='utf-8') == LIVE
+
+
+def test_a_folder_made_after_we_cleared_an_old_one_gets_its_own_quiet_time(tmp_path, monkeypatch):
+    p = tmp_path / tc.LOCK_NAME
+    old_marker(p, None)
+    lk = lock(p, alive=lambda pid: pid == 88)
+    lk.test_clock.on_sleep = lambda t: t >= 1 and (p / 'owner').write_text(LIVE, encoding='utf-8')
+    mk = os.mkdir
+    before(monkeypatch, 'mkdir', 2, lambda: mk(p))          # the package's folder, a second before its line
+    with pytest.raises(tc.TgRefused) as e:
+        lk.take('1.9.1')
+    assert e.value.code == 'B6a' and (p / 'owner').read_text(encoding='utf-8') == LIVE
+
+
+def test_a_start_whose_folder_was_moved_away_does_not_touch_the_next_ones(tmp_path, monkeypatch):
+    p, lk = tmp_path / tc.LOCK_NAME, None
+    lk = lock(p, alive=lambda pid: pid == 88)
+    write = Path.write_text
+
+    def moved(self, *a, **k):
+        monkeypatch.setattr(Path, 'write_text', write)
+        os.rename(p, tmp_path / 'away')
+        try:
+            return write(self, *a, **k)
+        finally:
+            os.mkdir(p)
+            (p / 'owner').write_bytes(LIVE.encode())
+    monkeypatch.setattr(Path, 'write_text', moved)
+    with pytest.raises(tc.TgRefused) as e:
+        lk.take('1.9.1')
+    assert e.value.code == 'B6a' and (p / 'owner').read_bytes() == LIVE.encode()
+
+
+@pytest.mark.parametrize('text', ['analog v1 try, pid 99999999999, x\n', 'analog v1 try, pid 4294967296, x\n'])
+def test_a_number_no_program_can_have(tmp_path, text):
+    p = tmp_path / tc.LOCK_NAME
+    old_marker(p, text)
+    lk = tc.AnalogLock(p)                                   # the real process checks
+    assert lk.other_live() is False and lk.take('1.9.1') is True and ours(p)
+    lk.free()
+
+
+RACER = '''
+import os, sys, time
+sys.path.insert(0, sys.argv[1])
+import tg_coexist as tc
+for line in sys.stdin:
+    while time.time() < float(line):
+        pass
+    lk = tc.AnalogLock(sys.argv[2])
+    try:
+        got = 'held' if lk.take('1.9.1') else 'without'
+    except tc.TgRefused as e:
+        got = e.code
+    print(got, flush=True)
+    sys.stdin.readline()                        # everybody has decided
+    lk.free()
+    print('freed', flush=True)
+'''
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='the mutex and the marker folder in TEMP are Windows only')
+@pytest.mark.parametrize('text', [DEAD, None], ids=['a dead program', 'no line'])
+def test_two_goggles_links_started_together_beside_a_leftover(tmp_path, text):
+    """Real processes. 187 of 1500 such starts had two holders before the mutex."""
+    p = tmp_path / tc.LOCK_NAME
+    two = [subprocess.Popen([sys.executable, '-c', RACER, str(ROOT / 'orchestrator'), str(p)], text=True,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE) for _ in range(2)]
+
+    def tell(s):
+        for c in two:
+            c.stdin.write(s + '\n')
+            c.stdin.flush()
+        return sorted(c.stdout.readline().strip() for c in two)
+    try:
+        time.sleep(1)
+        for _ in range(12):
+            old_marker(p, text and text.replace('pid 77,', 'pid %d,' % tc.ENDED_PID))
+            assert tell(repr(time.time() + 0.05)) == ['B6g', 'held']
+            assert tell('') == ['freed', 'freed'] and list(tmp_path.iterdir()) == []
+    finally:
+        for c in two:
+            c.stdin.close()
+            c.wait(20)
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='a Windows mutex')
+def test_the_mutex_keeps_a_second_process_out_and_is_never_a_leftover(tmp_path):
+    p = tmp_path / tc.LOCK_NAME
+    code = ('import sys, time; sys.path.insert(0, sys.argv[1]); from pathlib import Path; import tg_coexist as tc\n'
+            'with tc.one_at_a_time(Path(sys.argv[2]), 1):\n    print("in", flush=True); time.sleep(60)')
+    child = subprocess.Popen([sys.executable, '-c', code, str(ROOT / 'orchestrator'), str(p)],
+                             stdout=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline().strip() == 'in'
+        with tc.one_at_a_time(p, 0.2) as alone:
+            assert alone is False
+        with tc.one_at_a_time(tmp_path / 'another', 0.2) as alone:
+            assert alone is True
+    finally:
+        child.kill()
+        child.wait()
+    with tc.one_at_a_time(p, 0.2) as alone:
+        assert alone is True
