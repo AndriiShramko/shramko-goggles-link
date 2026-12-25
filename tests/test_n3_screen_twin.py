@@ -55,7 +55,7 @@ class FakeN3(n3_screen.DevicePort):
     # -- DevicePort --
     def shell(self, cmd, timeout=20.0):
         self._rec("shell: " + cmd)
-        if cmd == "id":
+        if cmd.startswith("id; echo DEV="):
             return (0, "uid=0(root) gid=0(root)") if self._adb_on else (0, "uid=2000(shell)")
         if cmd.startswith("echo DEV="):
             # like the goggles' own shell: every $(getprop X) becomes its value, so a glued question gets a glued answer
@@ -162,9 +162,9 @@ class FakeN3(n3_screen.DevicePort):
 EXPECTED_USB_ADB = [
     # run_checks: usb, adb(=enable developer access), compat, analog, encoder, (network skipped)
     "usb_state",
-    "shell: id",
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "enable_developer_access",
-    "shell: id",
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "shell: echo DEV=$(getprop ro.product.device); "
     "echo FW0=$(getprop dji.prop.external_version); "
     "echo FW1=$(getprop ro.dji.version); "
@@ -224,9 +224,9 @@ EXPECTED_RESTORE = [
 # goes to 192.168.60.2. Literal transcript, independent of n3_screen's constants.
 EXPECTED_RNDIS = [
     "usb_state",
-    "shell: id",
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "enable_developer_access",
-    "shell: id",
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "shell: echo DEV=$(getprop ro.product.device); "
     "echo FW0=$(getprop dji.prop.external_version); "
     "echo FW1=$(getprop ro.dji.version); "

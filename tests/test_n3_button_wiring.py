@@ -1,9 +1,8 @@
 """The N3 picture button must run the NEW chain (orchestrator/n3_screen.py via n3_transport),
 not the old n3_video0/n3_adb picture path. The window's button (gui/goggles.py n3_stream ->
 gui/jsapi.py -> Session.run_session) runs the launcher with N3_STREAM_FLAG, which lands in
-shramko_goggles_link.n3_stream_mode. The launcher prepares the device (binds WinUSB, brings up
-developer access), runs the read-only Keep pre-flight over that adb, then shares the device with
-n3_transport.run_screen. This covers that call: a supported firmware reaches run_screen and never
+shramko_goggles_link.n3_stream_mode. The launcher makes the device, hands it the read-only Keep question
+and shares it with n3_transport.run_screen, whose chain does the rest. This covers that call: a supported firmware reaches run_screen and never
 n3_video0.run; an unsupported firmware / encoder is refused before any device is touched.
 """
 import sys
@@ -87,8 +86,8 @@ def test_button_installs_the_deadman_and_forwards_its_timeout(monkeypatch):
     seen = {}
     monkeypatch.setattr(n3_transport, "run_screen", lambda **k: 0)
     monkeypatch.setattr(deadman, "install", lambda *a, **kw: seen.update(kw))
-    monkeypatch.setattr(n3_video0, "emergency_stop",
-                        lambda log=None, timeout=None: seen.update(emergency_timeout=timeout))
+    monkeypatch.setattr(_FakeDev, "emergency_restore", lambda self, timeout: seen.update(emergency_timeout=timeout),
+                        raising=False)
     sgl.n3_stream_mode([sgl.N3_STREAM_FLAG, "%s=01.00.0900" % sgl.N3_FW_FLAG])
     assert "request_stop" in seen
     seen["request_stop"](None, timeout=2.5)

@@ -50,7 +50,7 @@ class StateN3(n3_screen.DevicePort):
 
     def shell(self, cmd, timeout=20.0):
         self.trace.append("shell: " + cmd)
-        if cmd == "id":
+        if cmd.startswith("id; echo DEV="):
             return (0, "uid=0(root)") if self._adb_on else (0, "uid=2000(shell)")
         if cmd.startswith("echo DEV="):
             return (0, "DEV=e3t_zv300\nFW0=01.00.09.00\nFW1=\nFW2=\nFW3=29024\nFW4=")

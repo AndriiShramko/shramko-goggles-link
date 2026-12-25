@@ -40,6 +40,7 @@ Credit: OpenN3Display (nitinbngowda), GPL-3.0-or-later, tag v0.6.3.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import time
 
@@ -53,12 +54,19 @@ ENCODER_PROBES = (                 # gpu_probe.py: the mode, then FFmpeg's encod
 )
 
 
+# adb.exe's own words for "I asked no device", on a line of their own.
+NOBODY_ASKED = re.compile(r"(?m)^(?:adb: )?error: (?:more than one device|device '[^']*' not found|"
+                          r"no device with transport id)")
+
+
 class RealN3Device(n3_screen.DevicePort):
     """A DevicePort backed by OpenN3Display v0.6.3's USB-direct bring-up: developer access is
     turned on over the MI_04 control interface and adb then answers over USB (no RNDIS network)."""
 
     def __init__(self, firmware=None, log=n3_screen.say):
         self.firmware = firmware
+        self.kept = None                # the launcher's question "is Analog kept on them?": a text, or ""
+        self._known = False             # every check passed: these are the N3, and we may change something
         self.log = log
         self._adb = None               # deploy_goggles3.Adb over the USB adb device, set lazily
         self._dev_access_ok = False     # enable_developer_access is idempotent: it runs once
@@ -192,24 +200,44 @@ class RealN3Device(n3_screen.DevicePort):
     # -- DevicePort: shell / push / forward over real adb --
     @staticmethod
     def _pin(adb):
-        """Several devices on adb: take the one that says it is an N3 (device.py _find_goggles). True = found."""
-        adb.serial = adb.transport = None
-        n3 = [(s, adb._transport_of(d)) for s, state, d in adb.devices()
-              if state == "device" and "zv300" in adb.product_of(s, adb._transport_of(d))]
-        if len(n3) == 1:
-            adb.serial, adb.transport = n3[0]
-        return len(n3) == 1
+        """Several devices on adb: take the one that says it is an N3 (device.py _find_goggles). True = found.
+
+        Not found keeps the old target: a command for goggles that went away must reach nobody, not the phone. By
+        serial, because adb counts its transport ids from 1 again after a restart of its server; by transport id only
+        when the serial is missing or two devices share it."""
+        there = [(s, adb._transport_of(d)) for s, state, d in adb.devices() if state == "device"]
+        n3 = [(s, t) for s, t in there if "zv300" in adb.product_of(s, t)]
+        if len(n3) != 1:
+            return False
+        serial, transport = n3[0]
+        by_serial = " " not in serial and [s for s, _t in there].count(serial) == 1
+        adb.serial, adb.transport = serial, None if by_serial else transport
+        return True
 
     def shell(self, cmd, timeout=20.0):
         adb = self._ensure_adb()
         wait = int(max(1, timeout))
         r = adb._run(["shell", cmd], timeout=wait)
-        # with both of these adb ran nothing, so the command can safely be sent again
-        if r.returncode and ("more than one device" in (r.stderr or "")
-                             or adb._target() and "not found" in (r.stderr or "").split("\n")[0]):
-            if self._pin(adb):
-                r = adb._run(["shell", cmd], timeout=wait)
+        # with these answers adb ran nothing, so the command can safely be sent again
+        if r.returncode and NOBODY_ASKED.search(r.stderr or "") and self._pin(adb):
+            r = adb._run(["shell", cmd], timeout=wait)
         return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+    def before_change(self):
+        """Every check passed, adb answers: only now can the kept Analog be seen (up to 1.9.1 it was asked while the
+        goggles were still coming back on USB, and the answer was always "nothing")."""
+        why = self.kept() if self.kept else ""
+        self._known = not why
+        return why
+
+    def emergency_restore(self, timeout=2.5):
+        """The console window is being closed: the DJI screen back and our receiver gone, in one command over the adb of
+        this run. Up to 1.9.1 it went to a network channel this path never opens. Before the first change: nothing."""
+        if self._known:
+            rc, _out = self.shell("setprop dji.glasses_service 1; pkill -9 -f '%s' 2>/dev/null; rm -rf %s"
+                                  % (n3_screen.RX_PGREP, n3_screen.DEVICE_SCRATCH), timeout=timeout)
+            if rc:
+                self.log("[n3] could not reach the goggles to restore on close; switch them off and on.")
 
     def adb_forward(self, local_port, remote_port):
         try:
@@ -261,23 +289,36 @@ class RealN3Device(n3_screen.DevicePort):
         encodes one small picture. [] = none; the chain then stops before anything on the goggles changes. 1.8.7 to
         1.9.1 asked about Intel only and answered NVIDIA for every other PC, so a PC with an AMD card got no picture."""
         import subprocess
-        ff = self.find_ffmpeg()
-        got = []
+        try:
+            ff = self.find_ffmpeg()
+        except SystemExit as exc:
+            raise RuntimeError(str(exc)) from None      # a failed check: nothing was changed on the goggles
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        def runs(cmd):
+            try:
+                return subprocess.run(cmd, capture_output=True, timeout=12, creationflags=flags).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                return False
+        got, black_only = [], []
         for mode, args in ENCODER_PROBES:
             if only and mode != {"nvenc-cpu": "d3d11-nvenc"}.get(only, only):
                 continue
-            try:
-                r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
-                                    "color=c=black:s=256x256:r=60:d=0.05", "-frames:v", "1", "-pix_fmt", "nv12",
-                                    "-c:v", *args, "-f", "null", "-"], capture_output=True, timeout=6,
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            except (OSError, subprocess.TimeoutExpired):
+            if not runs([ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
+                         "color=c=black:s=256x256:r=60:d=0.05", "-frames:v", "1", "-pix_fmt", "nv12",
+                         "-c:v", *args, "-f", "null", "-"]):
                 continue
-            if r.returncode == 0:
+            # The card encodes. Now the chain of the stream itself, three pictures of the screen: with an Intel processor
+            # and a screen on an AMD card QSV encodes the black picture but cannot take the screen.
+            real = n3_screen.build_ffmpeg_cmd(ff, only or mode)
+            assert real[-3:] == ["-f", "h264", "pipe:1"]
+            if runs(real[:-3] + ["-frames:v", "3", "-f", "null", "-"]):
                 got.append(only or mode)
                 if first:
                     break
-        return got
+            else:
+                black_only.append(only or mode)
+        return got or black_only
 
     def receiver_bytes(self):
         import deploy_goggles3 as deploy

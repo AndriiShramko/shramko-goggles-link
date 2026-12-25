@@ -4038,7 +4038,6 @@ def n3_stream_mode(argv):
     import n3_firmware
     import n3_screen
     import n3_transport
-    import n3_video0            # the dead-man emergency restore only (same folder, same channel)
     if '--stop' in argv:
         return n3_adb.run(log=say, stop=True)
     # The firmware gate runs before ANY USB activity (bug B-063). n3_screen.check_compat verifies
@@ -4055,25 +4054,17 @@ def n3_stream_mode(argv):
         return 1
     fw = n3_firmware.canonical(firmware) or firmware
     dev = n3_transport.RealN3Device(firmware=fw, log=say)
-    # Bind WinUSB ourselves (one Windows "Yes", never Zadig) and bring developer access up BEFORE
-    # anything opens MI_04. This is what the Keep pre-flight needs; the chain reuses the same device
-    # (enable is idempotent). No path here ends in a Zadig / libusb0 / "set an address by hand" message.
-    ok, msg = dev.enable_developer_access()
-    if not ok:
-        say('[n3] ' + msg)
-        dev.on_stop()
-        return 1
-    # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run
-    # over an installed Analog FPV (Keep) on this N3. Read-only (getprop + one `ls -d`), over the adb
-    # just brought up, before ANY change on the goggles.
-    try:
-        kept = n3_analog_kept(lambda cmd: dev.shell(cmd)[1])
-    except Exception:  # noqa: BLE001 - a check that cannot run finds nothing (the 1.8.0 behaviour)
-        kept = []
-    if kept:
-        say('[n3] ' + N3_ANALOG_KEPT_TEXT + ' (found: %s)' % ', '.join(kept))
-        dev.on_stop()
-        return 1
+    # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run over an installed
+    # Analog FPV (Keep) on this N3. Read-only (getprop + one `ls -d`). The chain asks it after its own checks, when adb
+    # answers, and before ANY change on the goggles. The chain also binds WinUSB (one Windows "Yes", never Zadig) and
+    # brings developer access up itself, and only when it is not up yet, as v0.6.3 does.
+    def kept():
+        try:
+            found = n3_analog_kept(lambda cmd: dev.shell(cmd)[1])
+        except Exception:  # noqa: BLE001 - a check that cannot run finds nothing (the 1.8.0 behaviour)
+            found = []
+        return N3_ANALOG_KEPT_TEXT + ' (found: %s)' % ', '.join(found) if found else ''
+    dev.kept = kept
     # The N3 picture runs the whole OpenN3Display v0.6.3 chain: orchestrator/n3_screen.py (the faithful
     # port, proven step-for-step by tests/test_n3_screen_twin.py) over orchestrator/n3_transport.py
     # (real hardware: WinUSB bound by us, the proven developer-access bring-up, the v0.6.3 receiver,
@@ -4083,7 +4074,7 @@ def n3_stream_mode(argv):
     import deadman
     session = {'streaming': True}
     deadman.install(None, active=lambda: session['streaming'], log=say,
-                    request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say, timeout=timeout),
+                    request_stop=lambda _adb, timeout: dev.emergency_restore(timeout),
                     keep_alive=lambda _adb: None)
     try:
         return n3_transport.run_screen(firmware=fw, encoder=encoder, log=say, dev=dev)

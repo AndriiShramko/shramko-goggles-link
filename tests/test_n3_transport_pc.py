@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "orchestrator"))
 
+import n3_screen  # noqa: E402
 import n3_transport  # noqa: E402
 
 deploy = pytest.importorskip("deploy_goggles3")
@@ -29,10 +30,13 @@ class FakeAdb(deploy.Adb):
         if args[0] == "devices":
             return done(0, "List of devices attached\n" + "".join(
                 "%-22s device product:x model:x device:x transport_id:%s\n" % (s, t) for s, t, _p in self.there))
-        if args[0] == "-t":
-            one = [d for d in self.there if d[1] == args[1]]
+        if args[0] in ("-t", "-s"):         # the words are adb.exe's own
+            one = [d for d in self.there if d[args[0] == "-t"] == args[1]]
             if not one:
-                return done(1, "", "error: device with transport id '%s' not found\n" % args[1])
+                return done(1, "", ("error: no device with transport id '%s'\n" if args[0] == "-t"
+                                    else "error: device '%s' not found\n") % args[1])
+            if len(one) > 1:
+                return done(1, "", "error: more than one device with serial '%s'\n" % args[1])
             args = args[2:]
         elif len(self.there) != 1:
             return done(1, "", "error: more than one device/emulator\n" if self.there else "error: no devices/emulators found\n")
@@ -59,14 +63,62 @@ def test_with_a_phone_every_command_goes_to_the_goggles():
     assert dev.shell("setprop dji.glasses_service 0")[0] == 0
     asked = [(who, cmd) for who, cmd in dev._adb.ran if "getprop ro.product.device" not in cmd]
     assert asked == [("e3t_zv300", "id"), ("e3t_zv300", "setprop dji.glasses_service 0")]
-    assert dev._adb._target() == ["-t", "7"]            # push and forward follow it
+    assert dev._adb._target() == ["-s", N3[0]]          # push and forward follow it
 
 
-def test_goggles_that_came_back_under_another_number_are_found_again():
+def test_goggles_that_come_back_under_another_number_are_found_again():
     dev = device(PHONE, N3)
     dev.shell("id")
-    dev._adb.there[1] = (N3[0], "9", N3[2])
+    dev._adb.there[1] = (N3[0], "9", N3[2])             # after a USB reset
+    assert dev.shell("id")[0] == 0
+    dev._adb.there[1] = ("NEWNAME", "9", N3[2])
+    assert dev.shell("id")[0] == 0 and dev._adb._target() == ["-s", "NEWNAME"]
+
+
+@pytest.mark.parametrize("numbers", ["as before", "counted again after a restart of adb"])
+def test_goggles_that_went_away_leave_the_phone_alone(numbers):
+    dev = device(PHONE, N3)
+    dev.shell("id")
+    dev._adb.there = [PHONE if numbers == "as before" else (PHONE[0], N3[1], PHONE[2])]
+    dev._adb.ran.clear()
+    for cmd in ("setprop dji.glasses_service 1", "rm -rf /data/local/tmp/shramko-n3"):
+        assert dev.shell(cmd)[0] != 0
+    assert all("getprop ro.product.device" in cmd for _who, cmd in dev._adb.ran)      # it was asked its name only
+
+
+@pytest.mark.parametrize("serial", ["(no serial number)", PHONE[0]])
+def test_goggles_without_a_name_of_their_own_on_adb_are_taken_by_number(serial):
+    dev = device(PHONE, (serial, "7", N3[2]))
+    assert dev.shell("id")[0] == 0 and dev._adb._target() == ["-t", "7"]
+    dev._adb.there[1] = (serial, "9", N3[2])
     assert dev.shell("id")[0] == 0 and dev._adb._target() == ["-t", "9"]
+
+
+@pytest.mark.parametrize("alone, root", [("e3t_zv300", True), ("", True), ("emu64x", False), ("panther", False)])
+def test_root_of_an_emulator_is_not_the_root_of_the_goggles(alone, root):
+    class Dev(n3_screen.DevicePort):
+        def shell(self, cmd, timeout=20.0):
+            assert cmd == "id; echo DEV=$(getprop ro.product.device)"
+            return 0, "uid=0(root) gid=0(root)\nDEV=%s\n" % alone
+    assert n3_screen.N3Screen(Dev(), log=lambda *_: None)._root() is root
+
+
+def test_the_restore_on_close_goes_to_the_goggles_and_only_after_they_were_changed():
+    dev = device(PHONE, N3)
+    dev.emergency_restore()
+    assert dev._adb.ran == []
+    assert dev.before_change() == ""
+    dev.emergency_restore()
+    who, cmd = dev._adb.ran[-1]
+    assert who == N3[2] and cmd.startswith("setprop dji.glasses_service 1; ") and "shramko-n3" in cmd
+
+
+def test_a_kept_analog_stops_the_start_and_nothing_is_restored():
+    dev = device(N3)
+    dev.kept = lambda: "Analog is installed"
+    assert dev.before_change() == "Analog is installed"
+    dev.emergency_restore()
+    assert dev._adb.ran == []
 
 
 def test_two_phones_are_never_taken_for_goggles():
@@ -74,17 +126,34 @@ def test_two_phones_are_never_taken_for_goggles():
     assert dev.shell("id")[0] != 0 and all("getprop" in cmd for _who, cmd in dev._adb.ran)
 
 
-@pytest.mark.parametrize("works, only, want", [
-    ({"h264_nvenc", "h264_qsv"}, "", ["d3d11-nvenc"]),
-    ({"h264_qsv"}, "", ["qsv-zc"]),
-    ({"h264_amf"}, "", ["amf-d3d11"]),                   # was "d3d11-nvenc" up to 1.9.1
-    (set(), "", []),
-    ({"h264_nvenc"}, "nvenc-cpu", ["nvenc-cpu"]),
-    ({"h264_nvenc"}, "amf-d3d11", []),
+@pytest.mark.parametrize("cards, screen, only, want", [       # the cards that encode, the ones that can take the screen
+    ("nvenc qsv", "nvenc qsv", "", ["d3d11-nvenc"]),
+    ("qsv", "qsv", "", ["qsv-zc"]),
+    ("amf", "amf", "", ["amf-d3d11"]),                   # was "d3d11-nvenc" up to 1.9.1
+    ("qsv amf", "amf", "", ["amf-d3d11"]),               # an Intel processor, the screen on the AMD card
+    ("qsv", "", "", ["qsv-zc"]),                         # nobody can now (a locked screen): start as the original does
+    ("", "", "", []),
+    ("nvenc", "nvenc", "nvenc-cpu", ["nvenc-cpu"]),
+    ("nvenc", "nvenc", "amf-d3d11", []),
 ])
-def test_the_encoder_is_one_that_works_here(monkeypatch, works, only, want):
+def test_the_encoder_is_one_that_works_here(monkeypatch, cards, screen, only, want):
     dev = device(N3)
+
+    def run(cmd, **_k):
+        card = cmd[cmd.index("-c:v") + 1].replace("h264_", "")
+        assert cmd[-3:] == ["-f", "null", "-"] and "pipe:1" not in cmd and "-frames:v" in cmd    # it ends by itself
+        ok = card in (screen if any("ddagrab" in a for a in cmd) else cards).split()
+        return subprocess.CompletedProcess(cmd, 0 if ok else 1)
     monkeypatch.setattr(dev, "find_ffmpeg", lambda: "ffmpeg")
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **_k: subprocess.CompletedProcess(
-        cmd, 0 if cmd[cmd.index("-c:v") + 1] in works else 1))
+    monkeypatch.setattr(subprocess, "run", run)
     assert dev.detect_encoder(only=only) == want
+
+
+def test_a_pc_without_ffmpeg_ends_in_a_failed_check(monkeypatch):
+    dev = device(N3)
+
+    def missing():
+        raise SystemExit("ffmpeg not found; set SHRAMKO_FFMPEG")
+    monkeypatch.setattr(dev, "find_ffmpeg", missing)
+    with pytest.raises(RuntimeError, match="ffmpeg not found"):
+        dev.detect_encoder()

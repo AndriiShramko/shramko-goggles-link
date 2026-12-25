@@ -47,6 +47,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from typing import Callable, Optional
@@ -289,6 +290,10 @@ class DevicePort:
         """Available FFmpeg encoder modes (gpu_probe.detect_best_encoder)."""
         raise NotImplementedError
 
+    def before_change(self) -> str:
+        """Asked once, after every check and before the first change on the goggles. A text = do not start."""
+        return ""
+
     def receiver_bytes(self) -> bytes:
         """The bundled v0.6.3 n3_video0_rx bytes to push."""
         raise NotImplementedError
@@ -445,12 +450,17 @@ class N3Screen:
 
     # ---- device steps ----
 
+    def _root(self) -> bool:
+        """device.py enable_adb_session root(): a root shell, and not one of an emulator or a rooted phone."""
+        rc, out = self.dev.shell("id; echo DEV=$(getprop ro.product.device)", timeout=5.0)
+        name = re.search(r"^DEV=(\S+)", out, re.M)
+        return rc == 0 and "uid=0" in out and (name is None or "zv300" in name.group(1))
+
     def enable_adb_session(self, timeout_s: float = 20.0) -> tuple[bool, str]:
         """Developer access on: already root over adb? done. Else the USB control step (D2),
         then poll adb for the root shell. The real step runs over the USB control path, never
         an adb shell (adb is not up yet); the twin and the adapter both implement it."""
-        rc, out = self.dev.shell("id", timeout=5.0)
-        if rc == 0 and "uid=0" in out:
+        if self._root():
             return True, "developer access already on"
         self.log("[n3] turning developer access on over USB...")
         ok, msg = self.dev.enable_developer_access()
@@ -458,8 +468,7 @@ class N3Screen:
             return False, msg
         deadline = self.dev.now() + timeout_s
         while self.dev.now() < deadline:
-            rc, out = self.dev.shell("id", timeout=5.0)
-            if rc == 0 and "uid=0" in out:
+            if self._root():
                 return True, "developer access on (this session only; a reboot is stock)"
             self.dev.sleep(0.5)
         return False, "Timed out waiting for developer access."
@@ -575,6 +584,9 @@ class N3Screen:
         ok, msg = self.run_checks(on_check)
         if not ok:
             return False, msg
+        why = self.dev.before_change()      # the goggles are known now and nothing on them was changed yet
+        if why:
+            return False, why
         ok, msg = self.sync_receiver()      # a read/push: the DJI screen is still up, no restore owed
         if not ok:
             return False, msg
@@ -625,8 +637,8 @@ class N3Screen:
         except OSError:
             pass
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                bufsize=0, creationflags=flags)
+        err = tempfile.TemporaryFile()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, bufsize=0, creationflags=flags)
         buf = bytearray()
         frames = 0
         fd = proc.stdout.fileno()
@@ -662,6 +674,11 @@ class N3Screen:
                 sock.close()
             except OSError:
                 pass
+        if not frames and not stop.is_set():
+            err.seek(0)
+            why = err.read().decode("utf-8", "replace").strip()
+            self.log("[n3] FFmpeg (%s) gave no picture: %s" % (encoder, why[-400:] or "no reason given"))
+        err.close()
         self.log("[n3] stream ended after %d frames" % frames)
         return frames
 
