@@ -186,13 +186,29 @@ def table(res):
     return '\n'.join(lines)
 
 
+def _horizons(value):
+    """argparse type for --horizons: comma-separated positive whole numbers (ms)."""
+    hs = []
+    for part in value.split(','):
+        try:
+            h = int(part.strip())
+        except ValueError:
+            raise argparse.ArgumentTypeError(
+                '--horizons must be a comma-separated list of positive whole numbers, got %r' % value) from None
+        if h <= 0:
+            raise argparse.ArgumentTypeError(
+                '--horizons must be a comma-separated list of positive whole numbers, got %r' % value)
+        hs.append(h)
+    return tuple(hs)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('csv', nargs='?')
     ap.add_argument('--synthetic', action='store_true')
     ap.add_argument('--seconds', type=float, default=120.0)
     ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--horizons', default='20,40,60,80')
+    ap.add_argument('--horizons', type=_horizons, default='20,40,60,80')
     a = ap.parse_args(argv)
     if a.synthetic == bool(a.csv):
         ap.error('give a web360-pose.csv or --synthetic')
@@ -200,7 +216,7 @@ def main(argv=None):
     if len(rows) < 50:
         print('pose_judge: %d poses, too few to judge' % len(rows))
         return 2
-    hs = tuple(int(x) for x in a.horizons.split(','))
+    hs = a.horizons
     print('pose_judge: %d poses, %.1f s, %s' % (len(rows), (rows[-1][0] - rows[0][0]) / 1e6,
                                                 'synthetic seed %d' % a.seed if a.synthetic else a.csv))
     print(table(judge(rows, hs)))
