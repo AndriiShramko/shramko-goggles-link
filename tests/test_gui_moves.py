@@ -3,7 +3,9 @@ network is used, the settings live in pytest's folder."""
 import io
 import json
 import re
+import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -186,13 +188,48 @@ def test_the_read_is_one_plain_get(monkeypatch):
     req, timeout = seen[0]
     assert req.full_url == moves.NEWS_URL and req.get_method() == 'GET' and req.data is None and timeout == 3.0
     assert {k.lower() for k in req.headers} == {'user-agent', 'accept'} and req.headers['User-agent'] == 'ShramkoGogglesLink'
-    assert handlers == [moves._NoRedirect]
+    assert handlers[0] is moves._NoRedirect and isinstance(handlers[1], moves._Held) and len(handlers) == 2
     size = moves.NEWS_MAX_BYTES + 1
     with pytest.raises(ValueError):
         moves.http_get_news()
     with pytest.raises(ValueError):
         moves.http_get_news('https://evil.example/news')
     assert len(seen) == 2
+
+
+@pytest.mark.parametrize('piece', [b'HTTP/1.1 100 Continue\r\n\r\n', b'X-A: 1\r\n'], ids=['continue', 'headers'])
+def test_an_answer_that_never_begins_ends_at_the_deadline(monkeypatch, piece):
+    """The time limit of a socket holds per read; a server that keeps talking before the answer must not keep the thread."""
+    srv, stop = socket.create_server(('127.0.0.1', 0)), threading.Event()
+
+    def talk():
+        c, _ = srv.accept()
+        with c:
+            c.recv(4096)
+            try:
+                if piece.startswith(b'X'):
+                    c.sendall(b'HTTP/1.1 200 OK\r\n')
+                while not stop.wait(0.02):
+                    c.sendall(piece)
+            except OSError:
+                pass
+    t = threading.Thread(target=talk, daemon=True)
+    t.start()
+    monkeypatch.setattr(moves, 'NEWS_URL', 'http://127.0.0.1:%d/' % srv.getsockname()[1])
+    began = time.monotonic()
+    try:
+        with pytest.raises(Exception):      # noqa: B017  (which one depends on where the end met it)
+            moves.http_get_news(moves.NEWS_URL, timeout=0.5)
+        assert time.monotonic() - began < 2
+    finally:
+        stop.set()
+        t.join(3)
+        srv.close()
+
+
+def test_a_day_that_does_not_exist_is_dropped():
+    body = json.dumps({'news': [{'at': '2026-19-39', 'who': {'en': 'no'}}, {'at': '2026-12-25T10:00', 'who': {'en': 'yes'}}]})
+    assert [e['day'] for e in moves.parse_news(body.encode())] == ['2026-12-25']
 
 
 def test_a_redirect_is_not_followed():

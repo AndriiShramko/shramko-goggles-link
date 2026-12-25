@@ -45,6 +45,7 @@ class FakeN3(n3_screen.DevicePort):
         self._rx_pushed = False
         self._ui_stopped = False      # the DJI screen; setprop 0 stops it, setprop 1 brings it back
         self._props = dict(self.PROPS, **(props or {}))
+        self.analog = ["IDLE\nAT="]          # the answers to "does Analog run?", the last one stays
         self.clock = 0.0
 
     # -- recording helpers --
@@ -61,8 +62,8 @@ class FakeN3(n3_screen.DevicePort):
             said = re.sub(r"\$\(getprop ([\w.]+)\)", lambda m: self._props.get(m.group(1), ""), cmd)
             said = re.sub(r"\$\(cat /etc/dji_version[^)]*\)", "", said)
             return (0, "\n".join(part.strip()[len("echo "):] for part in said.split(";")))
-        if cmd.startswith("pgrep -x s2_sdr_daemon"):
-            return (0, "IDLE")
+        if cmd.startswith("(cd /data/local/tmp/odji"):
+            return (0, self.analog.pop(0) if len(self.analog) > 1 else self.analog[0])
         if cmd.startswith("sha256sum %s" % RX):
             return (0, PIN) if self._rx_pushed else (0, "")
         if cmd.startswith("mkdir -p"):
@@ -170,7 +171,15 @@ EXPECTED_USB_ADB = [
     "echo FW2=$(getprop ro.build.display.id); "
     "echo FW3=$(getprop ro.build.version.incremental); "
     "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
-    "shell: pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE",
+    "shell: (cd /data/local/tmp/odji 2>/dev/null; busy=0; "
+    "pgrep -f '[n]3_analog_disp|[s]2_sdr_daemon|[n]3_avc' >/dev/null && busy=1; "
+    "[ -e analog-on ] && busy=1; "
+    "for f in disp.pid sdr_daemon.pid; do p=$(cat $f 2>/dev/null); "
+    '[ -n "$p" ] && [ -d "/proc/$p" ] && busy=1; done; '
+    "if [ -f analog.status ]; then "
+    "a=$(( $(date +%s) - $(stat -c %Y analog.status 2>/dev/null || echo 0) )); "
+    '[ "$a" -lt 10 ] && busy=1; fi; '
+    '[ "$busy" = 0 ] && echo IDLE); echo AT=$(stat -c %Y /data/local/tmp/odji/analog.status 2>/dev/null)',
     "detect_encoder: only=''",
     # sync_receiver: SHA before push, push, SHA after (D3 folder: our own shramko-n3)
     "receiver_bytes",
@@ -224,7 +233,15 @@ EXPECTED_RNDIS = [
     "echo FW2=$(getprop ro.build.display.id); "
     "echo FW3=$(getprop ro.build.version.incremental); "
     "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
-    "shell: pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE",
+    "shell: (cd /data/local/tmp/odji 2>/dev/null; busy=0; "
+    "pgrep -f '[n]3_analog_disp|[s]2_sdr_daemon|[n]3_avc' >/dev/null && busy=1; "
+    "[ -e analog-on ] && busy=1; "
+    "for f in disp.pid sdr_daemon.pid; do p=$(cat $f 2>/dev/null); "
+    '[ -n "$p" ] && [ -d "/proc/$p" ] && busy=1; done; '
+    "if [ -f analog.status ]; then "
+    "a=$(( $(date +%s) - $(stat -c %Y analog.status 2>/dev/null || echo 0) )); "
+    '[ "$a" -lt 10 ] && busy=1; fi; '
+    '[ "$busy" = 0 ] && echo IDLE); echo AT=$(stat -c %Y /data/local/tmp/odji/analog.status 2>/dev/null)',
     "detect_encoder: only=''",
     "ensure_host_ip",
     "ping: 192.168.60.2",
@@ -341,6 +358,24 @@ def test_b125_another_firmware_is_still_refused_and_named(version):
     ok, msg = _compat({"dji.prop.external_version": version, "ro.build.version.incremental": "35105"})
     shown = version if version.count(".") == 2 else version[:8] + version[9:]
     assert not ok and "runs firmware %s." % shown in msg and "35105" not in msg
+
+
+def test_goggles_that_do_not_name_themselves_are_not_touched():
+    ok, msg = _compat({"ro.product.device": ""})
+    assert not ok and "which model" in msg
+
+
+@pytest.mark.parametrize("answers, runs", [
+    (["AT="], True),                                        # a process runs, no status file
+    (["AT=100", "AT=101"], True),                           # the file changes: a live session
+    (["AT=100", "AT=100", "IDLE\nAT=100"], False),          # stopped a moment ago: wait, then go on
+    (["AT=100"], True),                                     # still busy after 12 s
+])
+def test_a_running_analog_is_seen_and_a_stopped_one_is_not(answers, runs):
+    fake = FakeN3()
+    fake.analog = list(answers)
+    ok, msg = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(), log=lambda *_: None).check_analog()
+    assert ok is not runs and ("Analog is running" in msg) is runs
 
 
 def test_b125_other_goggles_are_refused_by_their_name():

@@ -142,6 +142,10 @@
   </div>
 </div>
 
+<div class="card msg" id="home-msg" data-when="ready starting waiting picture ended error" hidden>
+  <svg class="i lg" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="home-msg-text"></span>
+</div>
+
 <!-- 1.10.0 (owner 25.12): Million Moves. Only while nothing runs, never over the picture; closed once = gone for good (the
      menu entry stays). The buttons pass a kind, never an address (gui/moves.py LINKS). -->
 <div class="card mm" id="home-moves" data-when="checking nogoggles ready ended error" hidden>
@@ -157,10 +161,6 @@
     <p class="bad" id="home-moves-msg" role="status" hidden></p>
   </div>
   <button class="btn x" id="home-moves-hide" type="button" aria-label="Close this card" title="Close this card" data-i18n-aria-label="moves.card_close" data-i18n-title="moves.card_close"><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg></button>
-</div>
-
-<div class="card msg" id="home-msg" data-when="ready starting waiting picture ended error" hidden>
-  <svg class="i lg" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="home-msg-text"></span>
 </div>
 <script>
 (function(){
@@ -369,6 +369,12 @@
     }
     checkUpdate();
     setTimeout(checkUpdate, 45000);
+    $('home-update-get').addEventListener('click', e => {
+      say('');
+      ggl.act(e.currentTarget, () => api.update.open('banner'))
+        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || ggl.t('home.could_not_open_the_download_page')); },
+              () => say(ggl.t('home.could_not_open_the_download_page')));
+    });
     // 1.10.0: the card of Million Moves, until the person closes it
     const mmFailed = r => { const m = $('home-moves-msg'); m.textContent = (r && r.error && r.error.text) || ggl.t('moves.no_browser'); m.hidden = false; };
     Promise.resolve(api.moves.state()).then(r => { $('home-moves').hidden = !(r && r.ok && r.card); }, () => {});
@@ -378,13 +384,7 @@
     });
     $('home-moves-hide').addEventListener('click', e => {
       $('home-moves').hidden = true;
-      ggl.act(e.currentTarget, () => api.moves.hide_card()).then(() => {}, () => {});
-    });
-    $('home-update-get').addEventListener('click', e => {
-      say('');
-      ggl.act(e.currentTarget, () => api.update.open('banner'))
-        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || ggl.t('home.could_not_open_the_download_page')); },
-              () => say(ggl.t('home.could_not_open_the_download_page')));
+      ggl.act(e.currentTarget, () => api.moves.hide_card()).then(r => { if (r && !r.ok) say((r.error && r.error.text) || ''); }, () => {});
     });
   });
 })();

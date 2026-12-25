@@ -54,7 +54,7 @@ class StateN3(n3_screen.DevicePort):
             return (0, "uid=0(root)") if self._adb_on else (0, "uid=2000(shell)")
         if cmd.startswith("echo DEV="):
             return (0, "DEV=e3t_zv300\nFW0=01.00.09.00\nFW1=\nFW2=\nFW3=29024\nFW4=")
-        if cmd.startswith("pgrep -x s2_sdr_daemon"):
+        if cmd.startswith("(cd /data/local/tmp/odji"):
             return (0, "IDLE")
         if cmd.startswith("sha256sum %s" % RX):
             return (0, PIN) if self._rx_pushed else (0, "")

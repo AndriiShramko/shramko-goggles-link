@@ -52,6 +52,19 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 # --- constants (OpenN3Display v0.6.3 config.py / device.py) -------------------
+# analog.py MENU_IDLE_CHECK, verbatim. Read-only. Not `pgrep -x`: a process name is cut to 15 characters on the
+# goggles and the daemons of the menu are called odji_..., so that question never saw a running Analog.
+ANALOG_IDLE_CHECK = (
+    "cd /data/local/tmp/odji 2>/dev/null; busy=0; "
+    "pgrep -f '[n]3_analog_disp|[s]2_sdr_daemon|[n]3_avc' >/dev/null && busy=1; "
+    "[ -e analog-on ] && busy=1; "
+    "for f in disp.pid sdr_daemon.pid; do p=$(cat $f 2>/dev/null); "
+    '[ -n "$p" ] && [ -d "/proc/$p" ] && busy=1; done; '
+    "if [ -f analog.status ]; then "
+    "a=$(( $(date +%s) - $(stat -c %Y analog.status 2>/dev/null || echo 0) )); "
+    '[ "$a" -lt 10 ] && busy=1; fi; '
+    '[ "$busy" = 0 ] && echo IDLE'
+)
 FW_VERSION = re.compile(r"(\d{2}\.\d{2}\.\d{2})\.?(\d{2})(?!\d)")      # compat.py: XX.XX.XXXX or XX.XX.XX.XX
 
 VIDEO_PORT = 5572
@@ -357,7 +370,9 @@ class N3Screen:
         dev_id = said.get("DEV", "").strip()
         found = [FW_VERSION.search(said.get("FW%d" % i, "")) for i in range(5)]
         fw = next(("%s%s" % m.groups() for m in found if m), "")
-        if dev_id and "zv300" not in dev_id:
+        if not dev_id:
+            return False, "The goggles did not say which model they are. Press Start again."
+        if "zv300" not in dev_id:
             return False, "These are not DJI Goggles N3 (%s)." % dev_id
         key = n3_firmware.canonical(fw)
         if fw and not n3_firmware.is_allowed(fw):
@@ -367,11 +382,22 @@ class N3Screen:
         return True, (key or fw)
 
     def check_analog(self) -> tuple[bool, str]:
-        rc, out = self.dev.shell(
-            "pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE", timeout=8.0)
-        if rc != 0:
-            return False, "Could not ask the goggles about Analog."
-        return (True, "") if "IDLE" in out else (False, "Analog is running on the goggles.")
+        """stream_checks.py: off once nothing runs and its status file stops changing (it stays fresh for 10 s after
+        a stop, so that long we ask again; a file that changes meanwhile means a live session)."""
+        cmd = "(%s); echo AT=$(stat -c %%Y /data/local/tmp/odji/analog.status 2>/dev/null)" % ANALOG_IDLE_CHECK
+        first, deadline = None, self.dev.now() + 12.0
+        while True:
+            rc, out = self.dev.shell(cmd, timeout=8.0)
+            if rc != 0:
+                return False, "Could not ask the goggles about Analog."
+            words = out.split()
+            if "IDLE" in words:
+                return True, ""
+            stamp = next((w for w in words if w.startswith("AT=")), "AT=")
+            first = first or stamp
+            if stamp != first or stamp == "AT=" or self.dev.now() >= deadline:
+                return False, "Analog is running on the goggles. Stop it there, then press Start again."
+            self.dev.sleep(1.0)
 
     def check_encoder(self) -> tuple[bool, str]:
         mode = self.cfg.encoder

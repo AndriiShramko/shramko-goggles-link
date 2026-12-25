@@ -46,6 +46,13 @@ import time
 import n3_screen
 
 
+ENCODER_PROBES = (                 # gpu_probe.py: the mode, then FFmpeg's encoder with the arguments of the probe
+    ("d3d11-nvenc", ("h264_nvenc", "-preset", "p1", "-tune", "ull", "-zerolatency", "1")),
+    ("qsv-zc", ("h264_qsv", "-preset", "veryfast", "-async_depth", "1")),
+    ("amf-d3d11", ("h264_amf", "-usage", "ultralowlatency", "-quality", "speed")),
+)
+
+
 class RealN3Device(n3_screen.DevicePort):
     """A DevicePort backed by OpenN3Display v0.6.3's USB-direct bring-up: developer access is
     turned on over the MI_04 control interface and adb then answers over USB (no RNDIS network)."""
@@ -60,9 +67,9 @@ class RealN3Device(n3_screen.DevicePort):
     def _ensure_adb(self):
         if self._adb is None:
             import deploy_goggles3 as deploy
-            # serial=None: plain USB adb to the single device. v0.6.3 keeps its _goggles_serial
-            # empty "while the goggles are the only device on adb"; the one-button requires one N3
-            # alone on USB (enable_developer_access -> n3_adb.refuse_usb), so adb is unambiguous.
+            # serial=None: plain USB adb to the single device. v0.6.3 keeps its _goggles_serial empty "while the
+            # goggles are the only device on adb". n3_adb.refuse_usb keeps other DJI goggles away, not a phone with
+            # USB debugging: `shell` then finds the N3 among them (_pin).
             self._adb = deploy.Adb(deploy.find_adb(log=self.log))
         return self._adb
 
@@ -183,9 +190,25 @@ class RealN3Device(n3_screen.DevicePort):
         return 0
 
     # -- DevicePort: shell / push / forward over real adb --
+    @staticmethod
+    def _pin(adb):
+        """Several devices on adb: take the one that says it is an N3 (device.py _find_goggles). True = found."""
+        adb.serial = adb.transport = None
+        n3 = [(s, adb._transport_of(d)) for s, state, d in adb.devices()
+              if state == "device" and "zv300" in adb.product_of(s, adb._transport_of(d))]
+        if len(n3) == 1:
+            adb.serial, adb.transport = n3[0]
+        return len(n3) == 1
+
     def shell(self, cmd, timeout=20.0):
         adb = self._ensure_adb()
-        r = adb._run(["shell", cmd], timeout=int(max(1, timeout)))
+        wait = int(max(1, timeout))
+        r = adb._run(["shell", cmd], timeout=wait)
+        # with both of these adb ran nothing, so the command can safely be sent again
+        if r.returncode and ("more than one device" in (r.stderr or "")
+                             or adb._target() and "not found" in (r.stderr or "").split("\n")[0]):
+            if self._pin(adb):
+                r = adb._run(["shell", cmd], timeout=wait)
         return r.returncode, (r.stdout or "") + (r.stderr or "")
 
     def adb_forward(self, local_port, remote_port):
@@ -234,21 +257,27 @@ class RealN3Device(n3_screen.DevicePort):
         return n3_adb.ensure_host_ip(log=self.log)
 
     def detect_encoder(self, only="", first=True):
-        """The FFmpeg encoder modes that work here, mapped to n3_screen's names."""
-        try:
-            sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "eyepiece-pc"))
-            import eyepiece_pc as ep
-            ff = ep.find_ffmpeg()
-            got = []
-            for enc in ep.gpu_probe_encoders():     # ('h264_qsv', 'h264_nvenc', 'h264_amf')
-                name = {"h264_nvenc": "d3d11-nvenc", "h264_qsv": "qsv-zc", "h264_amf": "amf-d3d11"}.get(enc)
-                if name and ep.probe_gpu_path(ff, enc, n3_screen.DEFAULT_FPS, (1920, 1080)):
-                    got.append(name)
-                    if first:
-                        break
-            return got or ["d3d11-nvenc"]
-        except Exception:
-            return ["d3d11-nvenc"]
+        """The encoder modes that work on this PC, in OpenN3Display's order (gpu_probe.py detect_best_encoder): each one
+        encodes one small picture. [] = none; the chain then stops before anything on the goggles changes. 1.8.7 to
+        1.9.1 asked about Intel only and answered NVIDIA for every other PC, so a PC with an AMD card got no picture."""
+        import subprocess
+        ff = self.find_ffmpeg()
+        got = []
+        for mode, args in ENCODER_PROBES:
+            if only and mode != {"nvenc-cpu": "d3d11-nvenc"}.get(only, only):
+                continue
+            try:
+                r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
+                                    "color=c=black:s=256x256:r=60:d=0.05", "-frames:v", "1", "-pix_fmt", "nv12",
+                                    "-c:v", *args, "-f", "null", "-"], capture_output=True, timeout=6,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if r.returncode == 0:
+                got.append(only or mode)
+                if first:
+                    break
+        return got
 
     def receiver_bytes(self):
         import deploy_goggles3 as deploy

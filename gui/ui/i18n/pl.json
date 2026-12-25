@@ -962,7 +962,7 @@
  "moves.can_code": "Samą grę. Kod jest otwarty: twój agent może dodać to, czego brakuje, i wysłać na GitHub pod twoim nazwiskiem.",
  "moves.smart_title": "Im mądrzejszy agent, tym lepszy świat",
  "moves.smart_text": "Wynik zależy od modelu AI i od twoich słów. Mocny model, na przykład Claude Opus albo Fable, buduje bogate i żywe światy. Słaby lub stary buduje nudne. Opowiedz, jak wygląda miejsce, co się w nim rusza i gdzie chcesz latać.",
- "moves.smart_look": "Dziś światy buduje się z bloków. Chcesz innej grafiki: twój agent może ją napisać do otwartego kodu.",
+ "moves.smart_look": "Dziś światy buduje się z bloków. Jeśli chcesz innej grafiki, twój agent może ją napisać do otwartego kodu.",
  "moves.ask_title": "Nie wiesz, jak zacząć? Zapytaj swojego agenta",
  "moves.ask_text": "Wyślij mu to pytanie. Przeczyta o grze i wszystko ci wyjaśni.",
  "moves.question": "Przeczytaj {url} i wyjaśnij mi prostymi słowami, czym jest Shramko Million Moves. Jestem pilotem FPV. Co możesz tam dla mnie zbudować i czego potrzebujemy, żeby zacząć? Nie wchodź do gry, dopóki nie powiem „tak”.",

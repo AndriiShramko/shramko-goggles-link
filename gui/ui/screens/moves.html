@@ -106,12 +106,13 @@
       try { navigator.clipboard.writeText($('mm-question').value).then(() => line('mm-copied', ggl.t('moves.copied')), byHand); }
       catch (e) { byHand(); }
     });
-    function question(){ $('mm-question').value = guide ? ggl.t('moves.question', {url: guide}) : ''; }
+    function question(){ $('mm-question').value = guide ? ggl.t('moves.question', {url: guide}) : ''; $('mm-copy').disabled = !guide; }
     // the game's own news, text only; nothing came = no block
     function news(){
       const lang = ggl.lang || 'en';
       if (drawn === lang) return;
       Promise.resolve(api.moves.news(lang)).then(r => {
+        if ((ggl.lang || 'en') !== lang) return news();      // the language changed while the answer was on its way
         const items = (r && r.ok && r.items) || [];
         $('mm-news-list').replaceChildren(...items.map(n => {
           const li = document.createElement('li'), t = document.createElement('time'), s = document.createElement('span');
