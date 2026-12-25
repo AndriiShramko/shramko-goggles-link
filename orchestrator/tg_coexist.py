@@ -366,7 +366,8 @@ def decide(st, wd_sha, ram=None):
     # 2. early in a boot. `tgd boot` never detaches (tinkerglass tgd.c:513 cmd_session(1, 0); session.c:713 is its
     # supervisor loop), so init.svc.tinkerglass_boot reads `running` for the whole Permanent session (live 14.12.2026:
     # uptime 8609 s). It means "still starting" only while no live session is established.
-    if (st['uptime'] is not None and st['uptime'] < EARLY_S) or (st['props']['p_boot'] == 'running'
+    # B-051: beside a folder without its program nothing can start at power-on, so there is nothing to wait for.
+    if (st['uptime'] is not None and st['uptime'] < EARLY_S and not st['leftover']) or (st['props']['p_boot'] == 'running'
                                                                  and not st['session_ok']):
         return 'B2b'
     if st['doubt']:

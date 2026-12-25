@@ -159,3 +159,10 @@ def test_uninstall_beside_analog_takes_the_watchdogs_files_too(own, permissive, 
     dg.uninstall(adb, log=lines.append)
     assert any('rm -f' in c and 'natartos_watchdog.sh' in c and 'natartos_watchdog.log' in c for c in adb.calls)
     assert not any('it removes them itself' in ln for ln in lines) and enforcing_writes(adb) == []
+
+
+def test_the_first_minutes_after_power_on_are_waited_for_an_installed_analog_only():
+    early = dict(self_start='4500')
+    assert run(base(**dict(OWN_STATE, **early)))[0] == 'B2b'
+    assert run(base(**dict(OWN_STATE, **LEFT, **early)))[0] == 'today_e'       # nothing there that could start
+    assert run(base(**dict(OWN_STATE, **LEFT, **early, p_boot='running')))[0] == 'B2b'

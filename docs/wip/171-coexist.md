@@ -434,3 +434,8 @@ the `init.svc.*` properties, `bootmode`, `/proc/self`. Not allowed: `/data/local
   the goggles so until the power-off, so the second Start and a reconnect round were B3 as well.
 - `leftover`: `/vendor/tinkerglass` without its `tgd`, what a Try leaves after the power-off: goes on like installed (the
   watchdog's rule E reads the same folder), refused when anything of it still runs.
+- The three-minute wait after power-on (B2b) is for an installed program only: beside a `leftover` nothing can start.
+- Review: `/vendor` held by an installer is B10 before anything starts; a `tgd` or a tinkerglass UI without a session is
+  B3 under enforcing too; a failed start in `today_p` ends its watchdog; `--uninstall` under rule E removes its files.
+- Live on our Goggles 3 (01.00.1600, 25.12.2026), each after a restart, two starts in one power-on: after a Try
+  (`leftover`: `today_e`, then `today_p`), and installed with Boot off (`today_e`, then `today_p`): the PC screen came up.
