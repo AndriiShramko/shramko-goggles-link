@@ -310,6 +310,31 @@ final class Encoder {
     }
 }
 
+/// Lets at most `fps` captured pictures a second through; one may be early by at most one period, and a pause saves up
+/// nothing. ScreenCaptureKit drops a picture that comes a little earlier than `minimumFrameInterval` after the previous
+/// one: with exactly 1/fps a 100 Hz screen gave 86-90 pictures a second instead of 100 (tinkerglass-org/eyepiece-pc issue
+/// #11, measured by oxyp1e on an M5 with Goggles 3). The value proposed there is 1/(1.2 x fps); this rule keeps the
+/// asked rate on a faster screen. The same rule as CapturePace in mac-app.
+struct CapturePace {
+    private let period: Double
+    private var due = -Double.infinity
+
+    init(fps: Int) {
+        period = 1 / Double(max(fps, 1))
+    }
+
+    static func captureInterval(fps: Int) -> CMTime {
+        CMTime(value: 5, timescale: CMTimeScale(max(fps, 1) * 6))
+    }
+
+    /// `now`: seconds of a clock that only goes forward.
+    mutating func takes(at now: Double) -> Bool {
+        guard now >= due else { return false }
+        due = max(due + period, now)
+        return true
+    }
+}
+
 @available(macOS 12.3, *)
 final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let encoder: Encoder
@@ -319,10 +344,12 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var lastBuffer: CVPixelBuffer?
     private var lastEncodeNanos: UInt64 = 0
     private var timer: DispatchSourceTimer?
+    private var pace: CapturePace
 
     init(encoder: Encoder, opts: Options) {
         self.encoder = encoder
         self.opts = opts
+        self.pace = CapturePace(fps: opts.fps)
     }
 
     func start() async throws {
@@ -351,7 +378,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         cfg.width = opts.width
         cfg.height = opts.height
-        cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(opts.fps))
+        cfg.minimumFrameInterval = CapturePace.captureInterval(fps: opts.fps)
         cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.queueDepth = 3
         cfg.showsCursor = true
@@ -392,7 +419,10 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         lastBuffer = pixelBuffer
-        lastEncodeNanos = DispatchTime.now().uptimeNanoseconds
+        let now = DispatchTime.now().uptimeNanoseconds
+        // One over the asked rate is only kept: the next one, or the timer on a still screen, follows it.
+        guard pace.takes(at: Double(now) / 1_000_000_000) else { return }
+        lastEncodeNanos = now
         encoder.encode(pixelBuffer, captureMicros: arrivalMicros)
     }
 

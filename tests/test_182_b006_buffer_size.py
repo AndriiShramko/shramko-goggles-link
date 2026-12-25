@@ -112,7 +112,7 @@ def test_cut_note_agrees_with_the_feminine_picture(lang):
 
 
 def test_fourteen_languages():
-    assert len(LANGS) == 14
+    assert len(LANGS) == 15
 
 
 def test_screens_show_the_size_and_never_the_ms():

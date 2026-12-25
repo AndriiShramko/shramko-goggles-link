@@ -219,7 +219,7 @@ def test_every_language_says_service_mode_and_the_power_cycle_not_the_cable(path
     for text in (stop, body):
         assert 'USB-C' not in text and text != d['py.texts.link_drop_stop']
     assert str(LIMIT) in body and d['shell.reconnect_retry'] in body and d['shell.report_a_problem'] in body
-    assert len(list(I18N.glob('*.json'))) == 14
+    assert len(list(I18N.glob('*.json'))) == 15
 
 
 def test_the_window_end_text_is_in_the_persons_language(monkeypatch):

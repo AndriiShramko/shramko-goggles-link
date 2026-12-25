@@ -86,8 +86,8 @@ def test_openn3display_receiver_is_bundled_with_a_matching_sha256():
 
 
 # OpenN3Display v0.4.2 receiver: rebuilt from source byte for byte with NDK r26b (lane 181-n3, 18.12.2026).
-N3_VIDEO0_RX_SHA = "ae4ce5954c2e276a8f70bfc94bfac1fafdebd27c56ab4fa68e697ab7f94949eb"
-OPENN3DISPLAY_PIN = "38f6c0dcd09d975707f760bfec55e35827adbafa"
+N3_VIDEO0_RX_SHA = "e782bdf82ee717d8882f9449e1c7204262514e212f6c732b0b44a0d9e4f90689"
+OPENN3DISPLAY_PIN = "a5dc3e0a7d5b23c7fd529337a36161dfc95c0b5a"
 
 
 def test_n3_video0_receiver_has_its_source_and_build_script_next_to_it():
@@ -101,7 +101,7 @@ def test_n3_video0_receiver_has_its_source_and_build_script_next_to_it():
     assert "android-ndk-r26b" in build and "17453c61a59e848cffb8634f2c7b322417f1732e" in build
     assert "-O2 -Wall -Wextra -fPIE -pie -Wl,--export-dynamic n3_video0_rx.c" in build
     pins = dict((name, sha) for sha, name in re.findall(r"^([0-9a-f]{64})  (\S+)$", build, re.M))
-    assert set(pins) == {"n3_video0_rx.c", "v0_link.h"}
+    assert set(pins) == {"n3_video0_rx.c", "v0_link.h", "v0_rx_serve.h"}
     for name, sha in pins.items():
         assert _sha256(DIST_N3_VIDEO0 / "src" / name) == sha, name
     assert (DIST_N3_VIDEO0 / "LICENSE").read_text(encoding="utf-8").lstrip().startswith("GNU GENERAL PUBLIC LICENSE")

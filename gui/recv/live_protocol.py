@@ -44,12 +44,13 @@ PacketResult = namedtuple('PacketResult', 'video acknowledgement confirmed')
 class _Unit:
     """One video unit being reassembled from its parts."""
 
-    __slots__ = ('parts', 'received', 'complete')
+    __slots__ = ('parts', 'received', 'complete', 'counted')
 
     def __init__(self, count):
         self.parts = [None] * count
         self.received = 0
         self.complete = False
+        self.counted = False    # already in dropped_units (see abandon_unfinished)
 
 
 class LiveProtocol:
@@ -143,7 +144,8 @@ class LiveProtocol:
         unit = self._units.get(key)
         if unit is None:
             if len(self._units) >= self._MAX_UNITS:
-                if not self._units.pop(self._order.popleft()).complete:
+                gone = self._units.pop(self._order.popleft())
+                if not (gone.complete or gone.counted):     # an already-counted unit is not counted twice
                     self.dropped_units += 1
             unit = _Unit(count)
             self._units[key] = unit
@@ -159,6 +161,31 @@ class LiveProtocol:
         if unit.received != count:
             return PacketResult(None, ack, False)
         frame = b''.join(unit.parts)
+        if unit.counted:
+            self.dropped_units -= 1               # it completed after all: not a lost unit
+            unit.counted = False
         unit.parts = [None] * count
         unit.complete = True
         return PacketResult(frame, ack, False)
+
+    def abandon_unfinished(self):
+        """Provisionally count the units still missing parts that entered the cache before a
+        unit that has completed. They may still complete later. A unit is otherwise counted
+        only when it is evicted, so a stream that ends, or is asked for again, would forget
+        these silently. Counted units stay in place, never deleted, so a part that arrives
+        late joins what had already arrived: if the unit then completes it is delivered
+        exactly like any late unit and its count is taken back. Units that entered after the
+        last completed one are not counted. Returns how many this call newly counted, not a
+        net figure: a caller that discards this instance right after can add it to its own
+        total; one that goes on feeding the same instance must follow the ``dropped_units``
+        deltas instead, because a late completion takes counts back out of it."""
+        keys = list(self._order)
+        done = [i for i, key in enumerate(keys) if self._units[key].complete]
+        if not done:
+            return 0                       # nothing completed: every unit may still be in flight
+        lost = [key for key in keys[:done[-1]]
+                if not (self._units[key].complete or self._units[key].counted)]
+        for key in lost:
+            self._units[key].counted = True     # kept for its parts and against a second count
+        self.dropped_units += len(lost)
+        return len(lost)

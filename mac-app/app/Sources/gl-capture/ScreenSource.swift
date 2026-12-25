@@ -24,6 +24,7 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     private let showsFrameRate: Bool
     private let windowID: UInt32?
     // Touched on `queue` only:
+    private var pace: CapturePace
     private var latest: CVPixelBuffer?
     private var gotNewPicture = false
     private var sentThisSecond = 0
@@ -41,6 +42,7 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     init(encoder: Encoder, options: CaptureOptions) {
         self.encoder = encoder
         self.framesPerSecond = options.framesPerSecond
+        self.pace = CapturePace(framesPerSecond: options.framesPerSecond)
         self.showsFrameRate = options.showsFrameRate
         if case .window(let id) = options.target {
             self.windowID = id
@@ -73,6 +75,8 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         latest = picture
         gotNewPicture = true
         lastNewAt = Self.now()
+        // One over the asked rate is only kept: the next one, or the timer on a still screen, follows it.
+        guard pace.takes(at: CMTimeGetSeconds(lastNewAt)) else { return }
         send(picture, stamped: showsFrameRate)
     }
 
@@ -191,7 +195,7 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         let configuration = SCStreamConfiguration()
         configuration.width = Int(PictureFrame.gogglesSize.width)
         configuration.height = Int(PictureFrame.gogglesSize.height)
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(framesPerSecond))
+        configuration.minimumFrameInterval = CapturePace.captureInterval(framesPerSecond: framesPerSecond)
         configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         configuration.showsCursor = true
         configuration.queueDepth = queueDepth

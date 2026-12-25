@@ -15,7 +15,7 @@ Please email **zmei116@gmail.com** with **"SECURITY"** in the subject. Do not op
 | Injected `dji_glasses` service and the receiver process | goggles, in memory | while the program runs: the goggles' own `dji_glasses` is started again when the program stops or the PC goes away | automatic, else power-cycle the goggles |
 | Watchdog script (`natartos_watchdog.sh`) | goggles, in memory, one per session | while the program runs; it ends after it has acted or when the program quits; no boot hook, gone after power-off | automatic |
 | Watchdog moves its own pid out of the USB service's process group | goggles, kernel attribute: the watchdog's own pid written into `/acct/cgroup.procs`, at most 121 times (one at start, at most 120 on its 1 s ticks), repeated only while its group still shows the old one; only if `/acct` is a `cgroup` mount with `cpuacct`, the watchdog's group starts with `/uid_` and the file exists; no file is created, no other pid or path | until the watchdog ends or the goggles are powered off; nothing is stored | automatic, or power-cycle the goggles |
-| Receiver files | `/vendor/natartos/` and `/data/local/tmp/` | stay until you remove them | `--uninstall` |
+| Receiver files | `/vendor/natartos/` and `/data/local/tmp/` | stay until you remove them | `--uninstall` (only our own files; another program's files in that folder stay) |
 | `/system` | - | never touched | - |
 | `/vendor` mount | - | remounted read-only after each write | - |
 | WinUSB driver on one USB interface (only if no DJI driver is present) | your PC | stays | `--restore-usb` |

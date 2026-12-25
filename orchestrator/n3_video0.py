@@ -71,10 +71,33 @@ DEVICE_LOG = DEVICE_SCRATCH + '/v0.log'
 # goggles-mods/dist-n3-video0/SHA256SUMS.txt (a test pins the two equal). The bundled file
 # is checked against it before any push, and the file on the goggles is checked against it
 # again right before launch; a mismatch stops, deletes the pushed file, launches nothing.
-RECEIVER_SHA256 = 'ae4ce5954c2e276a8f70bfc94bfac1fafdebd27c56ab4fa68e697ab7f94949eb'
+RECEIVER_SHA256 = 'e782bdf82ee717d8882f9449e1c7204262514e212f6c732b0b44a0d9e4f90689'
 
 LISTEN_TIMEOUT_S = 15.0
-SUPPORTED_ENCODERS = ('d3d11-nvenc', 'nvenc-cpu', 'qsv-zc', 'amf-d3d11')
+SUPPORTED_ENCODERS = ('d3d11-nvenc', 'nvenc-cpu', 'qsv-zc', 'qsv-sys', 'amf-d3d11', 'amf-lowlatency')
+# Lane 187-small, item 11: what is tried on this PC, in this order, before anything goes to the goggles (choose_encoder):
+# (encoder, screen capture). The first pair is the command of 1.8.6; the next ones are used only when it cannot encode here.
+# OpenN3Display issue #13 (Duocervisia, fandango333): a Radeon RX 580 refuses `-usage ultralowlatency` and encodes with
+# `-usage lowlatency`, NV12 made by the processor and `-bf 0`, 59 pictures a second on the PC. Issue #34 (CoderDesync, RX
+# 6600M) and #20 (olezkas, Intel + NVIDIA laptop): ddagrab says "Selected output not supported" and gdigrab gives the
+# picture. Their settings, no code of theirs; none of it was run on an N3 by us.
+# Item 6: on Intel UHD 620 and HD 520 the zero-copy chain of qsv-zc fails ("Could not create the texture (80070057)", vpp_qsv);
+# the picture copied to memory first and then h264_qsv gave marfi1976 60 pictures a second in an N3 at up to 60 Mbit/s, and
+# barcu00 the desktop in his N3 (issue #20; the filter line of qsv-sys is the one barcu00 posted there, GPL-3.0-or-later).
+# Here it is one -filter_complex graph, as in goggles-bridge 022bc62: with `-f lavfi -i` a slow copy fills FFmpeg's input queue
+# and the delay grows.
+LADDERS = {
+    'd3d11-nvenc': (('d3d11-nvenc', 'ddagrab'), ('nvenc-cpu', 'ddagrab'), ('nvenc-cpu', 'gdigrab')),
+    'nvenc-cpu': (('nvenc-cpu', 'ddagrab'), ('nvenc-cpu', 'gdigrab')),
+    'qsv-zc': (('qsv-zc', 'ddagrab'), ('qsv-sys', 'ddagrab'), ('qsv-sys', 'gdigrab')),
+    'qsv-sys': (('qsv-sys', 'ddagrab'), ('qsv-sys', 'gdigrab')),
+    'amf-d3d11': (('amf-d3d11', 'ddagrab'), ('amf-lowlatency', 'ddagrab'), ('amf-d3d11', 'gdigrab'),
+                  ('amf-lowlatency', 'gdigrab')),
+    'amf-lowlatency': (('amf-lowlatency', 'ddagrab'), ('amf-lowlatency', 'gdigrab')),
+}
+DEFAULT_ENCODER = 'd3d11-nvenc'
+OTHER_CARDS = ('amf-d3d11', 'qsv-zc')             # after NVIDIA's steps, when the person chose no encoder
+TEST_PICTURES, TEST_TIMEOUT_S = 3, 20
 
 
 def say(text):
@@ -155,10 +178,11 @@ def frame_au(au):
 
 def build_ffmpeg_cmd(ffmpeg, encoder='d3d11-nvenc', width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
                      fps=DEFAULT_FPS, bitrate=DEFAULT_BITRATE, bufsize=DEFAULT_BUFSIZE,
-                     gop=DEFAULT_GOP, output_idx=0):
+                     gop=DEFAULT_GOP, output_idx=0, capture='ddagrab'):
     """OpenN3Display's low-latency FFmpeg command line (streamer.build_ffmpeg_cmd),
     verbatim settings. Captures the desktop and writes H.264 Annex-B to stdout; the
-    stream loop frames it. GPL-3.0-or-later."""
+    stream loop frames it. GPL-3.0-or-later. `capture`: 'ddagrab', or 'gdigrab' for the encoders that take pictures
+    from memory (LADDERS): it is slower and shows the whole desktop."""
     common_in = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
                  "-fflags", "+nobuffer+flush_packets", "-flags", "low_delay",
                  "-max_delay", "0"]
@@ -171,7 +195,16 @@ def build_ffmpeg_cmd(ffmpeg, encoder='d3d11-nvenc', width=DEFAULT_WIDTH, height=
                 "-bufsize", bufsize, "-g", str(gop), "-aud", "1"]
     amf_args = ["-c:v", "h264_amf", "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr",
                 "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bufsize, "-g", str(gop), "-aud", "1"]
+    amf_low_args = [*amf_args[:3], "lowlatency", *amf_args[4:], "-bf", "0"]
     common_out = ["-an", "-fps_mode", "vfr", "-flush_packets", "1", "-f", "h264", "pipe:1"]
+    if capture == 'gdigrab':
+        own = {"nvenc-cpu": ("yuv420p", nvenc_args), "amf-d3d11": ("nv12", amf_args),
+               "amf-lowlatency": ("nv12", amf_low_args), "qsv-sys": ("nv12", qsv_args)}
+        if encoder not in own:
+            raise ValueError("encoder %r does not take pictures of gdigrab" % encoder)
+        return [*common_in, "-f", "gdigrab", "-framerate", str(fps), "-draw_mouse", "1", "-i", "desktop",
+                "-vf", "scale=%d:%d:flags=fast_bilinear" % (width, height), "-pix_fmt", own[encoder][0],
+                *own[encoder][1], *common_out]
     grab = "ddagrab=output_idx=%d:framerate=%d:draw_mouse=1:dup_frames=1" % (output_idx, fps)
     if encoder == "d3d11-nvenc":
         return [*common_in, "-f", "lavfi", "-i",
@@ -187,11 +220,71 @@ def build_ffmpeg_cmd(ffmpeg, encoder='d3d11-nvenc', width=DEFAULT_WIDTH, height=
                 ("%s,hwmap=derive_device=qsv:extra_hw_frames=16,"
                  "vpp_qsv=w=%d:h=%d:format=nv12" % (grab, width, height)),
                 *qsv_args, *common_out]
+    if encoder == "qsv-sys":
+        return [*common_in[:common_in.index("-fflags")], "-filter_complex",
+                "%s,hwdownload,format=bgra,scale=%d:%d:flags=fast_bilinear,format=nv12[v]" % (grab, width, height),
+                "-map", "[v]", *qsv_args, *common_out]
     if encoder == "amf-d3d11":
         return [*common_in, "-f", "lavfi", "-i",
                 "%s,hwdownload,format=bgra,scale=%d:%d" % (grab, width, height),
                 "-pix_fmt", "nv12", *amf_args, *common_out]
+    if encoder == "amf-lowlatency":
+        return [*common_in, "-f", "lavfi", "-i",
+                "%s,hwdownload,format=bgra,scale=%d:%d:flags=fast_bilinear,format=nv12" % (grab, width, height),
+                *amf_low_args, *common_out]
     raise ValueError("unsupported encoder %r" % encoder)
+
+
+# --- which encoder and capture work on this PC (nothing is sent to the goggles) -----------------
+
+def try_encoder(ffmpeg, encoder, capture='ddagrab', run=subprocess.run, timeout_s=TEST_TIMEOUT_S):
+    """TEST_PICTURES pictures through the stream's own command, thrown away. (works, FFmpeg's reason, timed out)."""
+    cmd = build_ffmpeg_cmd(ffmpeg, encoder, capture=capture)
+    cmd = cmd[:cmd.index("-f", cmd.index("-fps_mode"))] + ["-frames:v", str(TEST_PICTURES), "-abort_on", "empty_output",
+                                                           "-f", "null", "-"]
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0
+    try:
+        got = run(cmd, capture_output=True, timeout=timeout_s, creationflags=flags)
+    except subprocess.TimeoutExpired:
+        return False, 'no picture within %d s' % timeout_s, True
+    except OSError as exc:
+        return False, 'FFmpeg did not start: %s' % exc, False
+    if got.returncode == 0:
+        return True, '', False
+    said = [ln.strip() for ln in (got.stderr or b'').decode('utf-8', 'replace').splitlines() if ln.strip()]
+    return False, said[0] if said else 'FFmpeg ended with code %s' % got.returncode, False
+
+
+def choose_encoder(encoder=None, ffmpeg=None, log=say, run=subprocess.run):
+    """(encoder, capture) that gives pictures on this PC, or None when no step does. `encoder` None: NVIDIA first as
+    always, then the other cards. Runs before the root channel to the goggles is opened, so a PC that cannot encode
+    changes nothing on them. A first step that only ran out of time proves nothing: it is used as before."""
+    asked = encoder or DEFAULT_ENCODER
+    if ffmpeg is None:
+        import bridge_goggles2
+        ffmpeg = bridge_goggles2.find_ffmpeg()
+    if not ffmpeg:
+        return asked, 'ddagrab'                   # run() says that FFmpeg is missing
+    steps = list(LADDERS[asked])
+    if encoder is None:
+        steps += [step for name in OTHER_CARDS for step in LADDERS[name]]
+    log('[n3] testing the video encoder of this PC; nothing is sent to the goggles yet')
+    first = None
+    for name, capture in steps:
+        works, why, timed_out = try_encoder(ffmpeg, name, capture, run=run)
+        if works:
+            log('[n3] encoder test: %s with %s works' % (name, capture))
+            if capture == 'gdigrab':
+                log('[n3] the usual screen capture (ddagrab) is refused on this PC, so gdigrab is used: it is slower and '
+                    'shows the whole desktop, all monitors together.')
+            return name, capture
+        log('[n3] encoder test: %s with %s does not work here: %s' % (name, capture, why))
+        first = first or (name, capture, why, timed_out)
+    if first[3]:
+        log('[n3] the test of %s gave no answer in time; it is used as usual' % first[0])
+        return first[:2]
+    log('[n3] no video encoder of this PC gave a picture (%s: %s). Nothing was sent to the goggles.' % (first[0], first[2]))
+    return None
 
 
 # --- device steps over the stock-RNDIS root command channel -------------------
@@ -321,7 +414,7 @@ def restore_stock_ui(one_shot, log=say):
 def stream(ffmpeg, encoder='d3d11-nvenc', host=RX_HOST, port=VIDEO_PORT,
            width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT, fps=DEFAULT_FPS,
            bitrate=DEFAULT_BITRATE, bufsize=DEFAULT_BUFSIZE, gop=DEFAULT_GOP,
-           connector=None, log=say, _stop=None):
+           connector=None, log=say, _stop=None, capture='ddagrab'):
     """FFmpeg -> Annex-B AU framing -> TCP [u32 LE len][AU], OpenN3Display's loop.
 
     Opens the socket to the goggles' RNDIS address first, then runs FFmpeg and
@@ -330,7 +423,7 @@ def stream(ffmpeg, encoder='d3d11-nvenc', host=RX_HOST, port=VIDEO_PORT,
     import tempfile
     import threading
     stop = _stop or threading.Event()
-    cmd = build_ffmpeg_cmd(ffmpeg, encoder, width, height, fps, bitrate, bufsize, gop)
+    cmd = build_ffmpeg_cmd(ffmpeg, encoder, width, height, fps, bitrate, bufsize, gop, capture=capture)
     open_it = connector or (lambda a: socket.create_connection(a, timeout=6))
     log('[n3] PC screen -> %s:%d  %dx%d@%dfps  %s (OpenN3Display path)' %
         (host, port, width, height, fps, bitrate))
@@ -387,7 +480,7 @@ def stream(ffmpeg, encoder='d3d11-nvenc', host=RX_HOST, port=VIDEO_PORT,
 
 
 def run(log=say, connector=None, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
-        one_shot=None, ffmpeg=None, _stop=None, encoder='d3d11-nvenc'):
+        one_shot=None, ffmpeg=None, _stop=None, encoder='d3d11-nvenc', capture='ddagrab'):
     """Do OpenN3Display's PC-screen path over the already-open stock-RNDIS root
     command channel: push the receiver, stop the DJI screen, launch the receiver,
     stream, and on any exit bring the DJI screen back and remove the receiver.
@@ -424,7 +517,7 @@ def run(log=say, connector=None, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
             'screen comes back and the receiver is removed when it stops.')
         try:
             frames = stream(ffmpeg, encoder=encoder, host=RX_HOST, width=width, height=height, log=log,
-                            connector=connector, _stop=_stop)
+                            connector=connector, _stop=_stop, **({} if capture == 'ddagrab' else {'capture': capture}))
             return 0 if frames else 1
         except OSError as exc:
             log('[n3] the stream stopped: %s' % exc)

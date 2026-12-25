@@ -15,6 +15,7 @@ Steps:
     python3 mac/goggles_link_mac.py                # full run
     python3 mac/goggles_link_mac.py --detect       # read-only: is it the goggles, which firmware
     python3 mac/goggles_link_mac.py --source test  # stream a test pattern instead of the screen
+    python3 mac/goggles_link_mac.py --uninstall    # remove the receiver files from the goggles, no stream
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later). Mac port by Dean.
 """
@@ -63,7 +64,8 @@ def take_one_copy_guard(args):
         return guard
     guard = instance_guard.acquire(log=say)
     if guard is None:
-        say(notices.BUSY_OTHER_MODE.replace('{mode}', '--detect').rstrip() if args.detect else SECOND_COPY_TEXT)
+        mode = '--detect' if args.detect else '--uninstall' if args.uninstall else None
+        say(notices.BUSY_OTHER_MODE.replace('{mode}', mode).rstrip() if mode else SECOND_COPY_TEXT)
         raise SystemExit(SECOND_COPY_RC)
     return guard
 
@@ -97,6 +99,25 @@ def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
         service_mode.reach(adb, wait_for_goggles, say, sleep=sleep, clock=clock)
     except service_mode.Refused as e:
         raise SystemExit(str(e)) from None
+
+
+def stream_args_or_exit(argv):
+    """The sender's own parse of the stream options before adb, USB or the goggles, as in
+    linux/goggles_link_linux.py. Without it an option this launcher does not know (#436: --uninstall) set the goggles
+    up first and was refused only when the sender started."""
+    import contextlib
+    import io
+    import eyepiece_pc
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            eyepiece_pc.parse_args(argv)
+    except SystemExit as e:
+        if not e.code:
+            raise                    # the sender's own help: printed, nothing refused
+        lines = [x for x in err.getvalue().splitlines() if x.strip()]
+        say('%s: nothing was started' % (lines[-1] if lines else 'wrong stream option'))
+        raise SystemExit(2) from None
 
 
 REPO = 'https://github.com/AndriiShramko/shramko-goggles-link'
@@ -140,15 +161,22 @@ def with_people_note(run):
 @with_people_note
 def main():
     p = argparse.ArgumentParser(description='Mirror the Mac screen into DJI Goggles 3.')
-    p.add_argument('--detect', action='store_true', help='only identify the goggles, change nothing')
-    p.add_argument('--stop-receiver', action='store_true',
-                   help='stop the receiver and restore the goggles, then exit')
+    only = p.add_mutually_exclusive_group()
+    only.add_argument('--detect', action='store_true', help='only identify the goggles, change nothing')
+    only.add_argument('--stop-receiver', action='store_true',
+                      help='stop the receiver and restore the goggles, then exit')
+    only.add_argument('--uninstall', action='store_true',
+                      help='remove the receiver files from the goggles, then exit (no picture is started)')
     p.add_argument('--adb')
     p.add_argument('--no-stream', action='store_true')
     p.add_argument('--no-restore', action='store_true',
                    help='leave the receiver installed and the watchdog running when the stream ends')
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
     args, rest = p.parse_known_args()
+    if args.uninstall and rest:
+        p.error('--uninstall takes no stream options: %s' % ' '.join(rest))
+    if not (args.detect or args.stop_receiver or args.uninstall or args.no_stream):
+        stream_args_or_exit(['--source', args.source, '--headtrack', *rest])
 
     guard = take_one_copy_guard(args)
     try:
@@ -172,6 +200,9 @@ def run(args, rest):
         if result != 'finished':
             raise SystemExit('receiver cleanup is incomplete (%s)' % result)
         return
+
+    if args.uninstall:
+        return uninstall(adb)
 
     # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier
     # run (already_deployed) has its watchdog too, so this run keeps it alive and stops it on SIGHUP as well.
@@ -218,6 +249,26 @@ def run(args, rest):
             service_mode.tie_before_stop(adb)
             stopped = deploy.stop_receiver(adb, log=say, warn=say)
     return streamed and stopped == 'finished'
+
+
+def uninstall(adb):
+    """#436: --uninstall, the same removal as on Windows (deploy_goggles3.uninstall: it ends a receiver that still
+    runs, removes our files, sets SELinux back and reads the folders again). No picture is started. Returns None:
+    the note about the people belongs to a session."""
+    import deadman
+    deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=say)
+    reach_service_mode(adb)
+    say('Service mode is on. Removing the receiver files from the goggles...')
+    try:
+        deploy.uninstall(adb, log=deadman.marking(say))
+    except deploy.SelinuxWriteMismatch as e:
+        silent = isinstance(e, deploy.SelinuxNoAnswer)        # the goggles went silent: no recovery list, as on Windows
+        raise SystemExit('Uninstall stopped for safety: %s%s' % (e, '' if silent else '\n' + notices.RECOVERY)) from e
+    except deploy.TmpRefused as e:
+        # without the text's last line: it names the report file of the Windows program, which is not written here
+        raise SystemExit(deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary).rsplit('\n', 1)[0]) from e
+    except RuntimeError as e:        # Analog FPV holds the goggles, or a copy to them failed
+        raise SystemExit('Uninstall stopped: %s' % e) from e
 
 
 SECOND_COPY_RC = 3      # as the Windows launcher

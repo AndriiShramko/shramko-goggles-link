@@ -141,6 +141,22 @@ def test_x264_keeps_the_region_when_the_rate_goes_down():
     assert 'libx264' in cmd and DDA in cmd and ':framerate=30' in cmd
 
 
+@pytest.mark.parametrize('mode', ['new', '160'])
+@pytest.mark.parametrize('capture, part', [
+    ('ddagrab', DDA), ('gfxcapture', ':crop_left=320:crop_top=180:crop_right=320:crop_bottom=180')])
+def test_intel_keeps_the_region(capture, part, mode):
+    up = types.SimpleNamespace(engine=types.SimpleNamespace(
+        BridgeSettings=lambda dll, ffmpeg, **kw: types.SimpleNamespace(**kw)))
+    s = bridge.make_settings(up, {'encoder': 'qsv', 'capture': capture, 'region': sr.fit(GOOD, ONE)}, 'x.dll', 'ffmpeg')
+    assert bridge.is_intel(s) and s.capture == capture
+    raw = f1c.cmd_of(settings())
+    if capture == 'gfxcapture':
+        raw = [GFX if c.startswith('ddagrab=') else c for c in raw]
+    cmd = bridge.bridge_command(raw, s, mode)
+    assert 'h264_qsv' in cmd and ' '.join(cmd).count(part) == 1
+    assert part in cmd[cmd.index('-filter_complex') + 1]
+
+
 def test_an_unknown_grabber_is_refused_not_shown_whole():
     with pytest.raises(sr.RegionError):
         sr.grab(['ffmpeg', '-i', 'newgrab=0'], sr.fit(GOOD, ONE))

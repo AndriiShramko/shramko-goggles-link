@@ -79,7 +79,9 @@ def test_the_list_is_in_build_it_with_us_only_and_labels_every_item_honestly():
                  'not for Goggles 2 or Integra', 'Testers and contributors wanted.',
                  'Not live-verified: we have not run it on our own goggles.',
                  'Stream from the goggles to a PC or phone — in development', 'Contributors wanted.',
-                 'DJI Goggles N3 — not supported yet', 'Experimental: the community is testing it. No dates.',
+                 'DJI Goggles N3, firmware 01.00.0900',
+                 'The live PC picture into the N3, as the OpenN3Display community does it. Tested by the community '
+                 'on firmware 01.00.0900 (also 01.00.0400). On other firmware, see the firmware page.',
                  'Which firmware, how to update or roll back', 'Analog FPV in DJI Goggles 3 — a sister project, alpha'):
         assert must in text, must
     # the panel's own doors stay as they were
@@ -185,7 +187,10 @@ def test_every_language_has_the_new_keys_with_the_honest_labels_and_not_the_old_
     en = _table(UI / 'i18n' / 'en.json')
     assert en['shell.building_vista'].endswith(
         'Not live-verified: we have not run it on our own goggles.')   # #285: no text may say the relay works
-    assert en['shell.building_n3'] == 'Experimental: the community is testing it. No dates.'
+    assert en['shell.building_n3'] == ('The live PC picture into the N3, as the OpenN3Display community does it. '
+                                       'Tested by the community on firmware 01.00.0900 (also 01.00.0400). '
+                                       'On other firmware, see the firmware page.')
+    assert en['shell.building_n3_t'] == 'DJI Goggles N3, firmware 01.00.0900'   # 187: names the firmware, not "not supported"
     assert en['shell.building_n3_btn'] == 'Which firmware, how to update or roll back'
     # the window's inline English table (the fallback that needs no file) carries them too, and not the old keys
     inline = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>',
@@ -224,7 +229,11 @@ def test_the_new_strings_name_no_date_no_number_and_no_banned_phrase():
             v = t[k]
             low = v.lower()
             assert not [b for b in BANNED if b in low], (path.name, k, v)
-            for rx in (LATENCY_NUMBER, FUTURE_DATE, NUMBERS):
+            # 187-n3-whole (owner): the N3 item now names the working firmware 01.00.0900 (a version, not a
+            # promise or a benchmark), so it alone is exempt from the no-number rule; every other item stays bare.
+            guards = (LATENCY_NUMBER, FUTURE_DATE) if k in ('shell.building_n3_t', 'shell.building_n3') \
+                else (LATENCY_NUMBER, FUTURE_DATE, NUMBERS)
+            for rx in guards:
                 assert not rx.search(v), (path.name, k, v)
             assert not [s for s in SOON if s in low], (path.name, k, v)
             if path.stem == 'en':

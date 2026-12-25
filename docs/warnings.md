@@ -35,11 +35,15 @@ When you check by adb: right after the goggles' SELinux is set back to enforcing
 ## What stays and how to remove it
 
 - **Until power-off:** service mode and root ADB.
-- **Until `--uninstall`:** the receiver files in `/vendor/natartos/` and `/data/local/tmp/`.
+- **Until `--uninstall`:** the receiver files in `/vendor/natartos/` and `/data/local/tmp/`. Uninstall removes only files this program put there: by name, and only when their content is one of our released versions. `/vendor/natartos/` is also the folder of the natartos mods; files that are not ours stay, and uninstall names them in one line. While the PC screen is installed, its menu and overlay take the place of natartos' own, so after uninstall install the natartos mods again with toolya if you use them. "Removed" is said only when the goggles answered the check after the removal.
 - **On the PC until `--restore-usb`:** the WinUSB driver, if the program set it up.
 - **To remove everything:** close the program first, then run it with `--uninstall` (with the goggles connected) and switch the goggles off and on. Run `--restore-usb` only if you want DJI Assistant 2 to use its own driver again.
 - **If something goes wrong, in this order:** power-cycle the goggles; run `--uninstall`; reflash the firmware with DJI Assistant 2; contact DJI support. This project cannot repair goggles.
 - **DJI updates:** whether a DJI over-the-air update installs while our folder is present is not verified. Run `--uninstall` before you update the goggles.
+
+### Other mods on the goggles
+
+Other programs also put their own mods on DJI Goggles 3 (Raven, OpenG3, AnalG3N, djAI, OpenGoggles, natartos/toolya, Second Sight and others). Such a mod and the PC screen can disturb each other, so keep one of them. While the picture runs, or after a setup that failed, the program looks once for the files and processes of the mods it knows. It only reads. If it finds one, it names it and says how to remove it with that mod's own program. It never removes, pauses or changes another program's mod, and the picture is not held back. The result is one line in the run log (`mods: ...`), so it is also in a problem report: names of known mods, and of files it does not know in two folders only how many. No file names, no contents.
 
 ### Removing the program from the PC
 

@@ -148,7 +148,9 @@ class UdpLiveSource(Source):
     On macOS (no RNDIS driver, #263), when no OS adapter has an address on the goggles' /24, the program speaks RNDIS
     itself: `usb_opener(local_port)` (gui/recv/usbnet.open_usb_udp_socket) gives a socket-like object that is
     connected and read exactly like the UDP socket. `net` is what this source learned: 'ready' (an address, or the
-    RNDIS init succeeded), 'no_adapter' (macOS: neither), None (not known here; Windows asks netsetup)."""
+    RNDIS init succeeded), 'several' (two or more matching devices, refused rather than guessed, #437),
+    'no_adapter' (macOS: none of these), None (not known here; Windows asks netsetup). `usb_notice` is the
+    user-facing reason of a choice-related refusal ('' otherwise): the window shows it as the message's detail."""
 
     name = 'udp'
 
@@ -163,7 +165,11 @@ class UdpLiveSource(Source):
         self._usb_sock = None           # an opened USB link waiting for open()
         self.net = None
         self.via = ''                   # 'udp' (the OS network) or 'usb' (RNDIS over libusb, macOS)
-        self.usb_problem = ''
+        self.usb_problem = ''           # the raw open diagnostic, as the base: the wire field of gl_receive.py
+        self.usb_notice = ''            # #437: the user-facing reason of a choice-related refusal (an ambiguity,
+                                        # a malformed or stale SHRAMKO_USB_PORT); gui/recv/session.py shows it as the
+                                        # window message's detail. Ordinary diagnostics never reach it (an absent
+                                        # device keeps the base's empty detail).
         self._sock = None
         self._protocol = LiveProtocol()
         self._last_request = None
@@ -188,6 +194,9 @@ class UdpLiveSource(Source):
         if link_address(self.host, self.port) is not None:
             if self._platform == 'darwin':
                 self.net = 'ready'
+            # #437: a route that recovered clears the stale reason on both fields (the window's notice and the
+            # wire's raw usb_problem, mac-app/backend/gl_receive.py) -- every ready path clears, not only the USB one.
+            self.usb_problem = self.usb_notice = ''
             return True
         if self._platform != 'darwin':
             return False
@@ -195,9 +204,21 @@ class UdpLiveSource(Source):
             try:
                 self._usb_sock = self._open_usb()
             except OSError as error:
-                self.net, self.usb_problem = 'no_adapter', str(error)
+                # #437: classified by the exception's own type, never by its errno or its message text (a malformed
+                # SHRAMKO_USB_PORT shares EINVAL with a real ambiguity, an absent device shares ENODEV with a stale
+                # choice): only a real ambiguity (two or more matching devices, refused rather than guessed) reads as
+                # the window's `several`; everything else stays `no_adapter`, as on the base. usb_problem keeps the
+                # raw diagnostic (the wire field of mac-app/backend/gl_receive.py); usb_notice carries the reason of
+                # a choice-related refusal (an ambiguity, a malformed or stale port) to the window as the message's
+                # detail (gui/recv/session.py), without the errno prefix str(OSError) would put in front of it.
+                from gui.recv.usbnet import AmbiguousUsbDevices, PortChoiceError
+                ambiguous = isinstance(error, AmbiguousUsbDevices)
+                self.net = 'several' if ambiguous else 'no_adapter'
+                self.usb_problem = str(error)
+                self.usb_notice = ((error.strerror or str(error))
+                                   if ambiguous or isinstance(error, PortChoiceError) else '')
                 return False
-        self.net, self.usb_problem = 'ready', ''
+        self.net, self.usb_problem, self.usb_notice = 'ready', '', ''
         return True
 
     def open(self):

@@ -463,9 +463,15 @@ class WinUsbLink:
 
     def write(self, data, timeout_ms=500):
         self._timeout(self.ep_out, timeout_ms)
+        data = bytes(data)
         n = C.c_uint32(0)
-        if not self.w.WinUsb_WritePipe(self.wh, self.ep_out, bytes(data), len(data), C.byref(n), None):
+        if not self.w.WinUsb_WritePipe(self.wh, self.ep_out, data, len(data), C.byref(n), None):
             raise UsbGone('write failed: Windows error %d' % C.get_last_error())
+        # Screen safety (parity with goggles_bridge ControlUsb's short-write guard, and the bridge
+        # path's partial-write rule): bytes that went out cannot be taken back, so a write that did
+        # not go out whole must not be reported as success.
+        if n.value != len(data):
+            raise UsbGone('short USB write: %d of %d bytes' % (n.value, len(data)))
 
     def read(self, length=65536, timeout_ms=HS_MS):
         self._timeout(self.ep_in, timeout_ms)

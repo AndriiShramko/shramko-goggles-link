@@ -59,7 +59,9 @@ N3_NO_PACKAGE_TEXT = ('The analog package for the N3 on 01.00.0900 is not availa
                       'channel offers no Try for it yet). Nothing was started.')
 N3_ANALOG_DOWNGRADE_TEXT = ("The one-button N3 analog runs only on 01.00.0900; these goggles are on {fw}. DJI closed the way "
                             "in on 01.00.1000 and newer. A one-time downgrade to 01.00.0900 in DJI Assistant 2 is your own "
-                            "step: this program never changes the goggles' firmware. Nothing was changed on the goggles.")
+                            "step: this program never changes the goggles' firmware. Nothing was changed on the goggles. "
+                            "That DJI Assistant 2 can put 01.00.0900 back is known only from an analysis of the firmware; "
+                            "we know of nobody who has reported doing it.")
 N3_ANALOG_OTHER_TEXT = ('The one-button N3 analog runs only on 01.00.0900; these goggles are on {fw}. Nothing was changed '
                         'on the goggles.')
 N3_FW_OTHER_TEXT = ('The experimental picture runs only on N3 firmware 01.00.0900 or 01.00.0400. On any other '
@@ -763,8 +765,10 @@ class GogglesApi(js.GogglesApi):
         the N3 cannot report its firmware over USB until the root channel is up, so the window asks for it and
         the number is passed on as --n3-firmware=NUMBER. The launcher (n3_adb.refuse_usb) still refuses unless
         the one DJI device on USB is an N3 by its bus name, so a Goggles 3 / Integra next to it is never
-        touched. Stop is the normal Session stop: the launcher's n3_video0.run `finally` brings the DJI screen
-        back and removes the receiver; the receiver also restores the DJI screen itself if the PC link drops."""
+        touched. The launcher runs the whole OpenN3Display v0.6.3 chain (orchestrator/n3_screen.py over
+        orchestrator/n3_transport.py), not the old n3_video0/n3_adb picture path. Stop is the normal Session
+        stop: the chain brings the DJI screen back and removes the receiver; the receiver also restores the DJI
+        screen itself if the PC link drops."""
         if risk_ack is not True:
             return js.fail('risk_not_accepted', tr('py.goggles.risk', RISK_TEXT))
         launcher = _launcher()             # puts orchestrator/ on the path for n3_firmware

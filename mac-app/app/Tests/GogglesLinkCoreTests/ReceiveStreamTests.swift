@@ -82,6 +82,32 @@ struct ReceiveStreamTests {
         }
         #expect(status.phase == .waitingLink && status.message == "no_adapter")
         #expect(status.width == nil && status.fps == nil && status.mbps == nil)
+        #expect(status.waitingLinkNotice == nil)      // kein Grund vom Helfer: der Tab behält seinen Kabel-Rat
+    }
+
+    @Test("Warten auf die Verbindung zeigt den Grund des Helfers (#437)")
+    func waitingLinkNotice() {
+        let two = #"{"v":1,"event":"receive","phase":"waiting_link","message":"several","detail":"2 devices show "#
+            + #"the goggles' USB id 2CA3:0020 (bus 3 port 1.4, bus 3 port 1.5): the program does not guess which "#
+            + #"one is yours. To choose one, set the environment variable SHRAMKO_USB_PORT to your goggles' port."}"#
+        guard case .status(let ambiguous) = ReceiveLine.parse(line: two) else {
+            Issue.record("not a status line")
+            return
+        }
+        #expect(ambiguous.waitingLinkNotice == "2 devices show the goggles' USB id 2CA3:0020 (bus 3 port 1.4, "
+                + "bus 3 port 1.5): the program does not guess which one is yours. To choose one, set the "
+                + "environment variable SHRAMKO_USB_PORT to your goggles' port.")
+
+        var stale = ReceiveStatus()      // eine alte SHRAMKO_USB_PORT-Wahl
+        stale.phase = .waitingLink
+        stale.detail = "The goggles are not on bus 9 port 1 (cable moved, or the bus numbered again differently "
+            + "since); where this id is now: bus 3 port 1.4."
+        #expect(stale.waitingLinkNotice == stale.detail)
+
+        var picture = ReceiveStatus()    // nur das Warten auf die Verbindung zeigt den Grund hier
+        picture.phase = .waitingPicture
+        picture.detail = "no answer from 192.168.60.2:9003 in 15 s"
+        #expect(picture.waitingLinkNotice == nil)
     }
 
     @Test("Jede Phase des Python-Empfängers wird erkannt",
