@@ -340,17 +340,16 @@ def test_a_folder_made_after_we_cleared_an_old_one_gets_its_own_quiet_time(tmp_p
 def test_a_start_whose_folder_was_moved_away_does_not_touch_the_next_ones(tmp_path, monkeypatch):
     p, lk = tmp_path / tc.LOCK_NAME, None
     lk = lock(p, alive=lambda pid: pid == 88)
-    write = Path.write_text
 
-    def moved(self, *a, **k):
-        monkeypatch.setattr(Path, 'write_text', write)
+    def moved(*a, **k):
+        monkeypatch.undo()
         os.rename(p, tmp_path / 'away')
         try:
-            return write(self, *a, **k)
+            return open(*a, **k)
         finally:
             os.mkdir(p)
             (p / 'owner').write_bytes(LIVE.encode())
-    monkeypatch.setattr(Path, 'write_text', moved)
+    monkeypatch.setattr(tc, 'open', moved, raising=False)
     with pytest.raises(tc.TgRefused) as e:
         lk.take('1.9.1')
     assert e.value.code == 'B6a' and (p / 'owner').read_bytes() == LIVE.encode()
@@ -427,3 +426,99 @@ def test_the_mutex_keeps_a_second_process_out_and_is_never_a_leftover(tmp_path):
         child.wait()
     with tc.one_at_a_time(p, 0.2) as alone:
         assert alone is True
+
+
+# -- second review ------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('text', [DEAD, None], ids=['a dead program', 'no line'])
+def test_a_disk_that_gives_a_renamed_folder_another_file_number(tmp_path, monkeypatch, text):
+    """TEMP on exFAT or FAT: every takeover looked like somebody else's folder, and our own marker stayed after Stop."""
+    p, real = tmp_path / tc.LOCK_NAME, os.stat
+
+    def stat(f, *a, **k):
+        st = real(f, *a, **k)
+        if Path(f).parent != tmp_path:
+            return st
+        return os.stat_result([st[0], hash(str(f)) & 0xFFFFFF | 1, *st[2:]], {
+            n: getattr(st, n) for n in ('st_mtime', 'st_mtime_ns')})
+    monkeypatch.setattr(os, 'stat', stat)
+    old_marker(p, text)
+    lock(p).sweep()
+    assert not p.exists()
+    old_marker(p, text)
+    lk = lock(p)
+    assert lk.take('1.9.1') is True and lk.held and ours(p)
+    lk.free()
+    monkeypatch.undo()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_our_marker_is_freed_whatever_the_disk_says_about_its_folder(tmp_path, monkeypatch):
+    p = tmp_path / tc.LOCK_NAME
+    lk = lock(p)
+    assert lk.take('1.9.1') is True
+    n = iter(range(1, 1000))
+    monkeypatch.setattr(lk, '_id', lambda p=None: (next(n),) * 2)
+    lk.free()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_unreadable_line_from_a_wrong_clock_ends_with_the_restart_its_text_asks_for(tmp_path, monkeypatch):
+    p = tmp_path / tc.LOCK_NAME
+    old_marker(p)
+    ahead = time.time() + 86400
+    os.utime(p / 'owner', (ahead, ahead))
+    monkeypatch.setattr(tc.AnalogLock, '_read', staticmethod(lambda q: (None, q / 'owner')))
+    lk = lock(p, booted=lambda: time.time() - 600)
+    assert lk._look()[0] == 'unread' and lk.other_live() is False
+    lk.sweep()
+    assert not p.exists()
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='a Windows mutex')
+def test_a_path_windows_cannot_resolve_is_no_error_out_of_the_lock(tmp_path, monkeypatch):
+    def locked(*a, **k):
+        raise OSError(22, 'This drive is locked by BitLocker')
+    monkeypatch.setattr(os.path, 'realpath', locked)
+    for name in (tc.LOCK_NAME, 'odd\udc80'):
+        with tc.one_at_a_time(tmp_path / name, 0.2) as alone:
+            assert alone is True
+
+
+def test_the_one_copy_guard_is_taken_before_the_marker():
+    """take() may go on without the marker (a dead line somebody keeps open). Two copies of this program would then
+    both work on the goggles, were it not for the guard: one copy per PC, taken first on every way to the goggles."""
+    src = (ROOT / 'shramko_goggles_link.py').read_text(encoding='utf-8')
+    body = src[src.index('\ndef main(argv=None'):]
+    guard = body.index('\n    take_instance_guard(argv) if hooks is None else hooks.instance_guard(argv)')
+    assert guard < body.index('\n        take_analog_lock()') and src.count('        take_analog_lock()') == 1
+
+
+def test_a_new_folder_with_the_time_of_the_old_one_is_not_taken_for_it(tmp_path):
+    """Windows' file times move in steps: the package's new folder had the time of the one it had just deleted, and
+    ours was made in its place (1 of 600 starts of three programs at once)."""
+    p = tmp_path / tc.LOCK_NAME
+    p.mkdir()
+    lk = lock(p)
+    number, changed = lk._id()
+    assert lk._clear(None, (number + 1, changed)) == 'changed' and p.exists()
+    old = time.time() - 60
+    os.utime(p, (old, old))                                 # control: an old time is the exFAT case above
+    assert lk._clear(None, (number + 1, lk._id()[1])) == 'gone' and not p.exists()
+
+
+def test_a_marker_that_goes_away_while_we_look_is_not_a_leftover(tmp_path):
+    lk = lock(tmp_path / tc.LOCK_NAME)
+    assert lk._fresh() is True
+
+
+def test_our_line_is_never_written_over_another(tmp_path, monkeypatch):
+    p, mk = tmp_path / tc.LOCK_NAME, os.mkdir
+
+    def then_the_package_writes(q, *a, **k):
+        mk(q, *a, **k)
+        (Path(q) / 'owner').write_bytes(LIVE.encode())
+    monkeypatch.setattr(os, 'mkdir', then_the_package_writes)
+    lk = lock(p, alive=lambda pid: pid == 88)
+    with pytest.raises(tc.TgRefused) as e:
+        lk.take('1.9.1')
+    assert e.value.code == 'B6a' and not lk.held and (p / 'owner').read_bytes() == LIVE.encode()

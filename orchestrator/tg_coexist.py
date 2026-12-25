@@ -520,8 +520,12 @@ def one_at_a_time(path, wait_s):
     k.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
     k.WaitForSingleObject.restype = ctypes.c_ulong
     k.ReleaseMutex.argtypes = k.CloseHandle.argtypes = (ctypes.c_void_p,)
-    where = os.path.join(os.path.realpath(path.parent), path.name)
-    name = 'Local\\ShramkoGogglesLink-marker-' + hashlib.sha256(os.path.normcase(where).encode('utf-8')).hexdigest()[:24]
+    try:
+        where = os.path.realpath(path.parent)
+    except OSError:                                         # a locked or missing drive: _mkdir says what is wrong
+        where = os.path.abspath(path.parent)
+    name = 'Local\\ShramkoGogglesLink-marker-' + hashlib.sha256(
+        os.path.normcase(os.path.join(where, path.name)).encode('utf-8', 'surrogatepass')).hexdigest()[:24]
     h = k.CreateMutexW(None, False, name)
     if not h:
         yield True
@@ -585,8 +589,10 @@ class AnalogLock:
         return None
 
     def _before_boot(self):
+        """Written before this PC was started. A time still to come is from a clock that was wrong: not from this run
+        of the PC either, or the refusal would outlive the restart its text asks for."""
         wrote, booted = self._wrote(), self.booted()
-        return wrote is not None and booted is not None and wrote < booted - SLACK_S
+        return wrote is not None and booted is not None and not booted - SLACK_S <= wrote <= time.time() + SLACK_S
 
     def _runs(self, pid):
         """True while the program that wrote this number runs, not merely some program with the same number."""
@@ -598,16 +604,26 @@ class AnalogLock:
         return started <= wrote + SLACK_S
 
     def _id(self, p=None):
-        """Which folder this is (its file number), so that a new one at the same path is not taken for the old one."""
+        """Which folder this is, so that a new one at the same path is not taken for the old one: its file number and
+        the time of its last change. exFAT and FAT give a renamed folder another number, the time stays; the time
+        alone counts only when it is not of this moment, two folders made one after the other can have the same."""
         try:
-            return os.stat(p or self.path).st_ino or None
+            st = os.stat(p or self.path)
         except OSError:
             return None
+        return st.st_ino, st.st_mtime_ns
+
+    @staticmethod
+    def _same(a, b):
+        if a is None or b is None:
+            return a is b
+        return a[0] == b[0] != 0 or a[1] == b[1] and abs(time.time() - a[1] / 1e9) > QUIET_S
 
     def _fresh(self):
-        """Written in the last seconds: its program may be between its folder and its line."""
+        """Written in the last seconds: its program may be between its folder and its line. Gone since our look: a
+        program is changing it right now."""
         wrote = self._wrote()
-        return wrote is not None and abs(time.time() - wrote) < QUIET_S
+        return wrote is None or abs(time.time() - wrote) < QUIET_S
 
     def _look(self):
         """(kind, text). kind: none, mine, live, dead (its program is over), blank (names no program), unread."""
@@ -635,9 +651,12 @@ class AnalogLock:
         except OSError:         # review minor 3: TMP missing or read-only; a refusal, never an error out of main()
             raise TgRefused('B6t') from None
         try:
-            (self.path / 'owner').write_text(self.owner_line(version) + '\n', encoding='utf-8')
+            with open(self.path / 'owner', 'x', encoding='utf-8') as f:     # created, never over somebody's line
+                f.write(self.owner_line(version) + '\n')
+        except FileExistsError:
+            return False
         except OSError:
-            if self._id() != made:
+            if not self._same(self._id(), made):
                 return False        # another starter moved it away: look again, and touch nothing of theirs
             for undo in (lambda: (self.path / 'owner').unlink(), lambda: os.rmdir(self.path)):
                 try:
@@ -661,7 +680,7 @@ class AnalogLock:
         except OSError:
             return 'stuck'
         now, f = self._read(tomb)
-        if now != text or ident is not None and self._id(tomb) != ident:
+        if now != text or ident is not None and not self._same(self._id(tomb), ident):
             try:
                 os.rename(tomb, p)
             except OSError:
@@ -733,7 +752,7 @@ class AnalogLock:
                 continue
             ident = self._id()
             kind, text = self._look()
-            if (ident, text) != seen:   # another folder or another line: its time starts now
+            if seen is None or text != seen[1] or not self._same(ident, seen[0]):   # another folder or line: its time starts
                 seen, until, stuck = (ident, text), None, None
             if kind == 'none':
                 continue
@@ -764,7 +783,7 @@ class AnalogLock:
             if self._in_place(text, self.owner_line(version)):
                 if self._settled():
                     return True
-            elif self._look() == (kind, text) and self._id() == ident:
+            elif self._look() == (kind, text) and self._same(self._id(), ident):
                 return False
         raise TgRefused('B6')
 
@@ -775,7 +794,7 @@ class AnalogLock:
         self.held = False
         with one_at_a_time(self.path, 1.0):
             text = self._read(self.path)[0]
-            if self._mine(text) and self._clear_now(text, self._id()) == 'stuck':
+            if self._mine(text) and self._clear_now(text, None) == 'stuck':     # our own number in it is proof enough
                 self._end_line(text)
 
     def _clear_now(self, text, ident):
@@ -797,7 +816,7 @@ class AnalogLock:
                 if alone and (kind == 'dead' or kind == 'blank' and not self._fresh()
                               or kind == 'unread' and self._before_boot()) \
                         and self._clear_now(text, ident) == 'stuck' \
-                        and self._id() == ident and self._look() == (kind, text):
+                        and self._same(self._id(), ident) and self._look() == (kind, text):
                     self._end_line(text)
         except Exception:  # noqa: BLE001 - the command line then answers for itself, as before
             pass
