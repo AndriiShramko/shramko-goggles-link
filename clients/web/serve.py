@@ -174,7 +174,7 @@ def _handler_class(stream_dir: str, web_root: str, lan: bool = False):
 class _ViewerHTTPServer(http.server.ThreadingHTTPServer):
     # Python's HTTPServer sets allow_reuse_address = True (SO_REUSEADDR).
     # On Windows that lets a second process silently bind the same port.
-    allow_reuse_address = False
+    allow_reuse_address = (os.name != 'nt')
 
 
 def make_server(stream_dir: str, web_root: str, host: str = LOCAL_HOST, port: int = 0, lan: bool = False):
