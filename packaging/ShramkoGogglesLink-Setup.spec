@@ -89,6 +89,7 @@ hiddenimports += ['gui.sim', 'gui.community', 'gui.ecosystem']
 # answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).
 # tests/test_gui_spec_lane_modules.py: every lane_handler module and every gui/*.py file is listed.
 hiddenimports += ['gui.report', 'gui.update', 'gui.links']
+hiddenimports += ['gui.moves']   # 1.10.0: Million Moves (the card on Home, its screen)
 hiddenimports += ['gui.stats']   # 1.6.9: optional anonymous version statistics (started by gui.host)
 hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
 hiddenimports += ['gui.i18n']    # u161-i18n: the window's languages (a package; its tables are gui/ui/i18n/*.json)
