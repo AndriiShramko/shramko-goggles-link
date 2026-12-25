@@ -145,16 +145,18 @@ def test_the_links_are_exact_and_open_through_community_open(tmp_path):
 
 
 def test_the_n3_button_has_its_page_and_the_page_promises_nothing():
-    # 1.6.8 has no N3 support: the page the N3 button opens says so first, keeps the community's firmware notes and
+    # the page the N3 button opens says first that it is a beta on one firmware and that we have no N3 (owner 23.12:
+    # name the firmware, never "not supported"), keeps the community's firmware notes and
     # DJI's own update path, and tells nobody to run a flag, a command or anything that writes to the goggles
     rel = BUILDING['n3_firmware'].split('/blob/main/', 1)[1]
     page = Path(__file__).resolve().parents[1] / rel
     assert rel == 'docs/n3-firmware.md' and page.is_file(), rel
     text = page.read_text(encoding='utf-8')
     top = ' '.join(text[:700].split())
-    for must in ('The N3 is not supported in the released version of Shramko Goggles Link yet.',
-                 'The N3 work is experimental: the community is testing it. There are no dates.'):
+    for must in ('The PC screen on the N3 is in beta, on firmware `01.00.0900`.',
+                 'we have no N3 and have not checked it ourselves'):
         assert must in top, must
+    assert 'not supported' not in text
     for must in ('`01.00.0900` | Tested by the community', '`01.00.0500` and older | Does not start', '`01.00.1600`',
                  'DJI Fly', 'DJI Assistant 2', 'https://www.dji.com/goggles-n3/downloads',
                  'This program never changes your firmware.', 'This program cannot roll back firmware',

@@ -1495,7 +1495,8 @@ def refuse_service_mode(info, bridge_run=False):
                     f'{bridge_way_lines(bridge_run)}\n'
                     f'  Progress: {device_profiles.ROADMAP}')     # review 3 m2: the path is said once, above
     if info.get('refused') or not prof.service_mode_allowed:
-        raise Fatal(f'{prof.name} found on USB. It is not supported yet, so this program left it as it is:\n'
+        state = 'It has a start of its own (below), so' if prof.code == 'zv300' else 'It is not supported yet, so'
+        raise Fatal(f'{prof.name} found on USB. {state} this program left it as it is:\n'
                     f'  no service mode, nothing changed on the device. {device_profiles.SUPPORTED_TEXT}\n'
                     f'  {prof.why}' + n3_beta_tail(prof.code))
 

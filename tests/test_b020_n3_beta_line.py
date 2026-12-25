@@ -26,7 +26,7 @@ def test_both_n3_refusals_keep_the_refusal_and_add_the_line():
     assert device_profiles.SUPPORTED_TEXT in pnp and pnp.endswith(sl.N3_BETA_LINE)
     with pytest.raises(sl.Fatal) as e:
         sl.refuse_service_mode({'refused': True, 'device_id': 'e3t_zv300'})
-    assert 'It is not supported yet' in str(e.value) and str(e.value).endswith(sl.N3_BETA_LINE)
+    assert 'It has a start of its own (below)' in str(e.value) and 'not supported' not in str(e.value) and str(e.value).endswith(sl.N3_BETA_LINE)
 
 
 @pytest.mark.parametrize('code', ['zv900', 'zv901', 'zv902', None, 'wm170'])
