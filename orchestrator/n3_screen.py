@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -51,6 +52,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 # --- constants (OpenN3Display v0.6.3 config.py / device.py) -------------------
+FW_VERSION = re.compile(r"(\d{2}\.\d{2}\.\d{2})\.?(\d{2})(?!\d)")      # compat.py: XX.XX.XXXX or XX.XX.XX.XX
 
 VIDEO_PORT = 5572
 DEFAULT_WIDTH = 1920
@@ -340,17 +342,21 @@ class N3Screen:
         import n3_firmware
         rc, out = self.dev.shell(
             "echo DEV=$(getprop ro.product.device); "
-            "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
+            "echo FW0=$(getprop dji.prop.external_version); "
+            "echo FW1=$(getprop ro.dji.version); "
+            "echo FW2=$(getprop ro.build.display.id); "
+            "echo FW3=$(getprop ro.build.version.incremental); "
+            "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
             timeout=6.0)
         if rc != 0:
             return False, "Could not read the goggles' identity."
-        dev_id = fw = ""
-        for line in out.splitlines():
-            line = line.strip()
-            if line.startswith("DEV="):
-                dev_id = line[4:].strip()
-            elif line.startswith("FW="):
-                fw = line[3:].strip()
+        # OpenN3Display compat.py: five answers, each on its own line, the first one that carries a version counts.
+        # B-125: 1.8.7 to 1.9.1 asked for the version and the build as one string and took "01.00.09.00" + "29024"
+        # for an unknown firmware, so every real N3 on 01.00.0900 was refused.
+        said = dict(line.strip().split("=", 1) for line in out.splitlines() if "=" in line)
+        dev_id = said.get("DEV", "").strip()
+        found = [FW_VERSION.search(said.get("FW%d" % i, "")) for i in range(5)]
+        fw = next(("%s%s" % m.groups() for m in found if m), "")
         if dev_id and "zv300" not in dev_id:
             return False, "These are not DJI Goggles N3 (%s)." % dev_id
         key = n3_firmware.canonical(fw)

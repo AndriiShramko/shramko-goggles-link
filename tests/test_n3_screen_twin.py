@@ -8,8 +8,11 @@ driven through the same kind of fake does NOT match the v0.6.3 chain -- it never
 session ADB on and never sets up the driverless USB forward -- so it fails this twin.
 The whole file also fails on the lane base (n3_screen.py absent): neg_control.py proof.
 """
+import re
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -32,12 +35,16 @@ class FakeN3(n3_screen.DevicePort):
     deterministic. Records every call the chain makes, in order.
     """
 
-    def __init__(self, fw="01.00.0900"):
+    # What a real N3 on 01.00.0900 says (report A-20261225-0005): the version with dots, the build on its own.
+    PROPS = {"ro.product.device": "e3t_zv300", "dji.prop.external_version": "01.00.09.00",
+             "ro.build.version.incremental": "29024"}
+
+    def __init__(self, props=None):
         self.trace = []
         self._adb_on = False          # developer access starts off; enable_developer_access turns it on
         self._rx_pushed = False
         self._ui_stopped = False      # the DJI screen; setprop 0 stops it, setprop 1 brings it back
-        self._fw = fw
+        self._props = dict(self.PROPS, **(props or {}))
         self.clock = 0.0
 
     # -- recording helpers --
@@ -50,7 +57,10 @@ class FakeN3(n3_screen.DevicePort):
         if cmd == "id":
             return (0, "uid=0(root) gid=0(root)") if self._adb_on else (0, "uid=2000(shell)")
         if cmd.startswith("echo DEV="):
-            return (0, "DEV=e3t_zv300\nFW=%s" % self._fw)
+            # like the goggles' own shell: every $(getprop X) becomes its value, so a glued question gets a glued answer
+            said = re.sub(r"\$\(getprop ([\w.]+)\)", lambda m: self._props.get(m.group(1), ""), cmd)
+            said = re.sub(r"\$\(cat /etc/dji_version[^)]*\)", "", said)
+            return (0, "\n".join(part.strip()[len("echo "):] for part in said.split(";")))
         if cmd.startswith("pgrep -x s2_sdr_daemon"):
             return (0, "IDLE")
         if cmd.startswith("sha256sum %s" % RX):
@@ -155,7 +165,11 @@ EXPECTED_USB_ADB = [
     "enable_developer_access",
     "shell: id",
     "shell: echo DEV=$(getprop ro.product.device); "
-    "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
+    "echo FW0=$(getprop dji.prop.external_version); "
+    "echo FW1=$(getprop ro.dji.version); "
+    "echo FW2=$(getprop ro.build.display.id); "
+    "echo FW3=$(getprop ro.build.version.incremental); "
+    "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
     "shell: pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE",
     "detect_encoder: only=''",
     # sync_receiver: SHA before push, push, SHA after (D3 folder: our own shramko-n3)
@@ -205,7 +219,11 @@ EXPECTED_RNDIS = [
     "enable_developer_access",
     "shell: id",
     "shell: echo DEV=$(getprop ro.product.device); "
-    "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
+    "echo FW0=$(getprop dji.prop.external_version); "
+    "echo FW1=$(getprop ro.dji.version); "
+    "echo FW2=$(getprop ro.build.display.id); "
+    "echo FW3=$(getprop ro.build.version.incremental); "
+    "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
     "shell: pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE",
     "detect_encoder: only=''",
     "ensure_host_ip",
@@ -293,13 +311,41 @@ def test_disallowed_firmware_stops_at_compat_before_any_display_change():
     """Coord pt 3: the firmware check protects the goggles. A firmware with no confirmed picture
     stops the chain at the compat check, before the DJI screen is touched, and names 01.00.0900
     (never 'not supported')."""
-    fake = FakeN3(fw="01.00.1100")
+    fake = FakeN3({"dji.prop.external_version": "01.00.11.00", "ro.build.version.incremental": "35105"})
     screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None)
     ok, msg = screen.start_receiver()
     assert not ok
     assert "01.00.0900" in msg and "not supported" not in msg.lower()
     assert "shell: setprop dji.glasses_service 0" not in fake.trace
     assert not any(e.startswith("push:") for e in fake.trace)
+
+
+def _compat(props):
+    return n3_screen.N3Screen(FakeN3(props), n3_screen.N3ScreenConfig(transport="usb-adb"),
+                              log=lambda *_: None).check_compat()
+
+
+@pytest.mark.parametrize("props, want", [
+    ({}, "01.00.0900"),                                                             # the real answer (B-125)
+    ({"dji.prop.external_version": "01.00.0900"}, "01.00.0900"),
+    ({"dji.prop.external_version": "", "ro.dji.version": "01.00.0900"}, "01.00.0900"),
+    ({"dji.prop.external_version": "", "ro.build.display.id": "zv300-user 10 V01.00.09.00_29024"}, "01.00.0900"),
+    ({"dji.prop.external_version": "01.00.04.00", "ro.build.version.incremental": "20001"}, "01.00.0400"),
+])
+def test_b125_a_real_n3_passes_the_firmware_check(props, want):
+    assert _compat(props) == (True, want)
+
+
+@pytest.mark.parametrize("version", ["01.00.05.00", "01.00.10.00", "01.00.11.00", "01.00.1300", "01.00.90.00"])
+def test_b125_another_firmware_is_still_refused_and_named(version):
+    ok, msg = _compat({"dji.prop.external_version": version, "ro.build.version.incremental": "35105"})
+    shown = version if version.count(".") == 2 else version[:8] + version[9:]
+    assert not ok and "runs firmware %s." % shown in msg and "35105" not in msg
+
+
+def test_b125_other_goggles_are_refused_by_their_name():
+    ok, msg = _compat({"ro.product.device": "e3t_zv902"})
+    assert not ok and "e3t_zv902" in msg
 
 
 def test_wire_framing_is_u32le_length_prefixed_and_idr_detected():
