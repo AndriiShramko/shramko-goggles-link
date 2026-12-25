@@ -1,6 +1,14 @@
-{"schema": 1, "serial": 30, "latest": "1.9.1", "date": "2026-12-25", "safety": true,
- "fixed": ["If you have 1.8.4 or older: Goggles 3 could stay in relaxed security mode after Stop, fixed in 1.8.5",
-           "1.9.1 fixes \"Another program is working on the goggles\" at every start when nothing was running",
-           "Goggles N3 on firmware 01.00.0900: one-button Analog FPV over the goggles' own USB (experimental)",
-           "Goggles N3: the earlier analog path opened a port on the goggles' network; 1.9.0 removed it"],
- "rollout_percent": 100}
+{
+ "schema": 1,
+ "serial": 31,
+ "latest": "1.10.0",
+ "date": "2026-12-25",
+ "safety": true,
+ "fixed": [
+  "If you have 1.8.4 or older: Goggles 3 could stay in relaxed security mode after Stop, fixed in 1.8.5",
+  "New: Million Moves, a game only for people who have an AI agent. Your agent builds, you fly",
+  "Goggles N3 on firmware 01.00.0900: the PC screen starts again, 1.8.7 to 1.9.1 refused it by mistake",
+  "Goggles 3 with Analog FPV installed or once tried: the PC screen is no longer refused"
+ ],
+ "rollout_percent": 100
+}
