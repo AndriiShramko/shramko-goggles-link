@@ -272,7 +272,7 @@ KEYS = ('analog.row.model_no_shell', 'analog.model_note', 'analog.needs.root_adb
 def test_the_texts_are_in_all_14_languages_with_their_values():
     folder = Path(an.__file__).parent / 'ui' / 'i18n'
     files = sorted(folder.glob('*.json'))
-    assert len(files) == 15
+    assert len(files) == 16
     en = json.loads((folder / 'en.json').read_text(encoding='utf-8'))
     assert 'not checked live by us' in en['analog.model_note']
     for f in files:
@@ -680,7 +680,7 @@ def test_review39_the_no_analog_text_is_in_all_14_languages_and_inline():
     en = json.loads((folder / 'en.json').read_text(encoding='utf-8'))
     assert 'no Analog FPV for this goggles model yet' in en[k] and '{' not in en[k]
     files = sorted(folder.glob('*.json'))
-    assert len(files) == 15
+    assert len(files) == 16
     for f in files:
         t = json.loads(f.read_text(encoding='utf-8'))
         assert t.get(k) and (f.stem == 'en' or t[k] != en[k]) and '{' not in t[k], f.name

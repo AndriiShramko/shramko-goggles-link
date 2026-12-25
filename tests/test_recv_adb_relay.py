@@ -553,12 +553,13 @@ AFTER_EACH_POWER_ON = {
     'it': 'dopo ogni accensione', 'nl': 'na elke keer aanzetten', 'pl': 'po każdym włączeniu',
     'pt-BR': 'cada vez que ligar', 'ru': 'после каждого включения', 'tr': 'her açılıştan sonra',
     'uk': 'після кожного ввімкнення', 'zh-Hans': '每次开机后',
+    'hi': 'हर बार गॉगल्स चालू करने के बाद',
 }
 
 
 @pytest.mark.parametrize('lang', LANGS)
 def test_every_language_has_the_tile_message_the_album_line_and_the_power_on_step(lang):
-    assert sorted(AFTER_EACH_POWER_ON) == LANGS and len(LANGS) == 15
+    assert sorted(AFTER_EACH_POWER_ON) == LANGS and len(LANGS) == 16
     table = json.loads((I18N / (lang + '.json')).read_text(encoding='utf-8'))
     tile, album = table['shell.rx_msg_tile_off'], table['shell.rx_help_album']
     step = table['shell.rx_help_steps'].split('\n')[2]

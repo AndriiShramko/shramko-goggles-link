@@ -103,7 +103,7 @@ def test_capped_string_in_every_language(lang):
 
 
 def test_fourteen_languages():
-    assert len(LANGS) == 15, LANGS
+    assert len(LANGS) == 16, LANGS
 
 
 def test_screens_show_the_encoders_bitrate():

@@ -74,7 +74,7 @@ def test_the_end_after_a_refused_session_is_in_every_language():
         text = table['py.texts.session_held_end']
         assert table['home.start'] in text and text.count('\n  ') == 1, path.name
         said.add(text)
-    assert len(said) == len(list(LANGS.glob('*.json'))) == 15
+    assert len(said) == len(list(LANGS.glob('*.json'))) == 16
 
 
 def test_the_forms_are_these_keys():

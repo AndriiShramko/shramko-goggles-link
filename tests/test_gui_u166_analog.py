@@ -22,7 +22,7 @@ from test_gui_ui_rules import SHELL, STATES, UI, parse, scripts, shown_in
 ANALOG = 'https://github.com/AndriiShramko/shramko-analog-fpv-link'
 EN = json.loads((UI / 'i18n' / 'en.json').read_text(encoding='utf-8'))
 # the window languages whose analog texts this file checks; a new gui/ui/i18n/<code>.json is added here on purpose
-WINDOW_LANGS = {'en', 'fr', 'hu', 'pl', 'ru', 'tr', 'uk', 'zh-Hans', 'es', 'id', 'de', 'it', 'pt-BR', 'nl', 'cs'}
+WINDOW_LANGS = {'en', 'fr', 'hu', 'pl', 'ru', 'tr', 'uk', 'zh-Hans', 'es', 'id', 'de', 'it', 'pt-BR', 'nl', 'cs', 'hi'}
 EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 FAKE = Path(__file__).resolve().parent / 'u166_analog_fake_api.js'
 MONTHS = 'january|february|march|april|june|july|august|september|october|november|december'

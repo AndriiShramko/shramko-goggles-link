@@ -89,7 +89,7 @@ def test_the_panel_is_the_honest_beta_tab_with_three_doors():
             and '"Share Liveview to Mobile Device via Wi-Fi"' in steps[2]), steps
 
 
-RECV_LANGS = ['ru', 'uk', 'pl', 'tr', 'hu', 'zh-Hans', 'fr', 'es', 'id', 'de', 'it', 'pt-BR', 'nl', 'cs']
+RECV_LANGS = ['ru', 'uk', 'pl', 'tr', 'hu', 'zh-Hans', 'fr', 'es', 'id', 'de', 'it', 'pt-BR', 'nl', 'cs', 'hi']
 
 
 def test_every_window_language_is_in_the_recv_list():

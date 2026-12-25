@@ -3,7 +3,7 @@
 
 test_gui_i18n checks that what a language file has is valid; this one checks that nothing is missing, so a new key
 cannot ship in English only. The analog panel's texts must also be translated, not English copied in. Community
-files (de it pt-BR nl cs es id) may lack keys (the window falls back to English), but never carry a key en.json does
+files (de it pt-BR nl cs es id hi) may lack keys (the window falls back to English), but never carry a key en.json does
 not have, and every key they do have keeps the English {placeholders}.
 """
 import json
@@ -16,7 +16,7 @@ from gui import i18n
 
 I18N = Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n'
 LANGS = ('en', 'fr', 'hu', 'pl', 'ru', 'tr', 'uk', 'zh-Hans')            # maintained: every en key
-COMMUNITY = ('de', 'it', 'pt-BR', 'nl', 'cs', 'es', 'id')                 # may lack keys (English fallback)
+COMMUNITY = ('de', 'it', 'pt-BR', 'nl', 'cs', 'es', 'id', 'hi')             # may lack keys (English fallback)
 PRESENT_COMMUNITY = tuple(lang for lang in COMMUNITY if (I18N / f'{lang}.json').is_file())
 EN = json.loads((I18N / 'en.json').read_text(encoding='utf-8'))
 # a value that may equal the English one in some languages (only model names, a number and a placeholder)

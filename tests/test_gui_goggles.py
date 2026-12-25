@@ -296,7 +296,7 @@ def test_every_window_language_has_the_firmware_gate_texts():
     import json
     from pathlib import Path
     files = sorted((Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n').glob('*.json'))
-    assert len(files) == 15
+    assert len(files) == 16
     en = json.loads(files[[p.stem for p in files].index('en')].read_text(encoding='utf-8'))
     for p in files:
         t = json.loads(p.read_text(encoding='utf-8'))
@@ -321,7 +321,7 @@ def test_the_n3_risk_note_tells_the_truth_in_every_language():
     import json
     from pathlib import Path
     files = sorted((Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n').glob('*.json'))
-    assert len(files) == 15
+    assert len(files) == 16
     for p in files:
         note = json.loads(p.read_text(encoding='utf-8'))[RISK_KEY]
         assert 'root' in note.lower(), p.stem          # the root channel is named, not hidden

@@ -39,7 +39,7 @@ def _by_id(root, ident):
 # ---- the files -----------------------------------------------------------------------------------------------------
 
 def test_every_backend_message_and_every_rx_key_is_in_all_14_languages_in_its_own_words():
-    assert len(LANGS) == 15 and 'en' in LANGS, LANGS
+    assert len(LANGS) == 16 and 'en' in LANGS, LANGS
     assert set(MSG_KEYS) <= set(RX_KEYS) and 'shell.rx_admin_note' in RX_KEYS and 'shell.rx_help_steps' in RX_KEYS
     for lang in LANGS:
         t = json.loads((I18N / (lang + '.json')).read_text(encoding='utf-8'))
