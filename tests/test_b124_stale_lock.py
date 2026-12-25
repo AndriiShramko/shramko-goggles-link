@@ -270,6 +270,12 @@ def old_marker(p, text=DEAD):
     os.utime(p, (old, old))
 
 
+def one_number(lk, monkeypatch):
+    """A disk that gives a new folder the number of the one just deleted."""
+    real = lk._id
+    monkeypatch.setattr(lk, '_id', lambda p=None: (lambda i: i and (7, i[1]))(real(p)))
+
+
 def before(monkeypatch, name, nth, do):
     """Run `do` right before the nth os.<name> of the code under test: the other program's moment."""
     real, n = getattr(os, name), [0]
@@ -325,10 +331,13 @@ def test_the_package_deletes_our_new_line_because_it_had_read_the_old_one(tmp_pa
     assert e.value.code == 'B6a' and not lk.held and (p / 'owner').read_text(encoding='utf-8') == LIVE
 
 
-def test_a_folder_made_after_we_cleared_an_old_one_gets_its_own_quiet_time(tmp_path, monkeypatch):
+@pytest.mark.parametrize('reused', [False, True], ids=['its own number', 'the number of the deleted folder'])
+def test_a_folder_made_after_we_cleared_an_old_one_gets_its_own_quiet_time(tmp_path, monkeypatch, reused):
     p = tmp_path / tc.LOCK_NAME
     old_marker(p, None)
     lk = lock(p, alive=lambda pid: pid == 88)
+    if reused:                                              # FAT and Linux do that, NTFS does not
+        one_number(lk, monkeypatch)
     lk.test_clock.on_sleep = lambda t: t >= 1 and (p / 'owner').write_text(LIVE, encoding='utf-8')
     mk = os.mkdir
     before(monkeypatch, 'mkdir', 2, lambda: mk(p))          # the package's folder, a second before its line
@@ -522,3 +531,16 @@ def test_our_line_is_never_written_over_another(tmp_path, monkeypatch):
     with pytest.raises(tc.TgRefused) as e:
         lk.take('1.9.1')
     assert e.value.code == 'B6a' and not lk.held and (p / 'owner').read_bytes() == LIVE.encode()
+
+
+def test_a_new_folder_with_the_number_of_the_old_one_is_not_cleared_for_it(tmp_path, monkeypatch):
+    """Between our look at an old empty folder and our rename the package deleted it and made its own."""
+    p = tmp_path / tc.LOCK_NAME
+    old_marker(p, None)
+    lk = lock(p)
+    one_number(lk, monkeypatch)
+    old = lk._id()
+    os.rmdir(p)
+    os.mkdir(p)
+    assert lk._clear(None, old) == 'changed' and p.exists()
+    assert lk._clear(None, lk._id()) == 'gone' and not p.exists()       # control: the same folder goes

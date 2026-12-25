@@ -606,7 +606,8 @@ class AnalogLock:
     def _id(self, p=None):
         """Which folder this is, so that a new one at the same path is not taken for the old one: its file number and
         the time of its last change. exFAT and FAT give a renamed folder another number, the time stays; the time
-        alone counts only when it is not of this moment, two folders made one after the other can have the same."""
+        alone counts only when it is not of this moment, two folders made one after the other can have the same. Nor
+        is the number alone enough: FAT and Linux give a new folder the number of one just deleted."""
         try:
             st = os.stat(p or self.path)
         except OSError:
@@ -679,8 +680,9 @@ class AnalogLock:
             return 'gone'
         except OSError:
             return 'stuck'
+        was = self._id(tomb)
         now, f = self._read(tomb)
-        if now != text or ident is not None and not self._same(self._id(tomb), ident):
+        if now != text or ident is not None and not (self._same(was, ident) and was[1] == ident[1]):
             try:
                 os.rename(tomb, p)
             except OSError:
@@ -752,7 +754,7 @@ class AnalogLock:
                 continue
             ident = self._id()
             kind, text = self._look()
-            if seen is None or text != seen[1] or not self._same(ident, seen[0]):   # another folder or line: its time starts
+            if (ident, text) != seen:   # another folder, a changed one or another line: its time starts now
                 seen, until, stuck = (ident, text), None, None
             if kind == 'none':
                 continue
