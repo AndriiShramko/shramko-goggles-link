@@ -1,6 +1,6 @@
-{"schema": 1, "serial": 29, "latest": "1.9.0", "date": "2026-12-25", "safety": true,
+{"schema": 1, "serial": 30, "latest": "1.9.1", "date": "2026-12-25", "safety": true,
  "fixed": ["If you have 1.8.4 or older: Goggles 3 could stay in relaxed security mode after Stop, fixed in 1.8.5",
+           "1.9.1 fixes \"Another program is working on the goggles\" at every start when nothing was running",
            "Goggles N3 on firmware 01.00.0900: one-button Analog FPV over the goggles' own USB (experimental)",
-           "Goggles N3: the earlier analog path opened a port on the goggles' network; 1.9.0 removes it",
-           "Integra and Goggles 2: the program sets up the USB driver itself, without DJI Assistant 2"],
+           "Goggles N3: the earlier analog path opened a port on the goggles' network; 1.9.0 removed it"],
  "rollout_percent": 100}
