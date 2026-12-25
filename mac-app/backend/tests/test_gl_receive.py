@@ -2,8 +2,10 @@
 gives on a Mac). The units reach the app framed and unchanged, the status lines carry the measured numbers, a slow
 app never holds up the receiver, recording is a copy, and a running sender blocks receiving. No USB, no goggles."""
 import hashlib
+import importlib
 import io
 import json
+import os
 import queue
 import re
 import socket
@@ -26,7 +28,9 @@ import gl_events  # noqa: E402
 import gl_receive  # noqa: E402
 import gl_session  # noqa: E402
 from gui.recv import h264, share_switch  # noqa: E402
+from gui.recv import usbnet  # noqa: E402
 from gui.recv.live_protocol import LiveProtocol  # noqa: E402
+from gui.recv.session import ReceiveSession  # noqa: E402
 from gui.recv.source import RELAY_REMOTE, AdbLiveSource, ServiceGoggles, UdpLiveSource  # noqa: E402
 
 PART = 1200
@@ -738,6 +742,115 @@ class ServiceMode(unittest.TestCase):
     def test_the_session_sees_the_sources_own_wait_reasons(self):
         tee = gl_receive.tee_source(types.SimpleNamespace(name='adb', dropped=0, stopped_key='share_paused'), None)
         self.assertEqual(tee.stopped_key, 'share_paused')
+
+
+def on_port(bus, ports):
+    """A stand-in for a pyusb device at a physical position: the finder reads bus/port_numbers and nothing else."""
+    return types.SimpleNamespace(bus=bus, port_numbers=tuple(ports))
+
+
+class WaitingLinkReasons(unittest.TestCase):
+    """#437: the waiting-link status lines of the wrapped backend, through the real usbnet enumeration
+    against a fake pyusb module (no libusb, no USB, nothing opened). Only a real ambiguity reads as 'several';
+    a malformed or stale SHRAMKO_USB_PORT choice stays 'no_adapter' but its reason reaches the app as the line's
+    detail; an empty bus keeps the base's empty detail; a recovered route clears both reason fields."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def enumerate_as(self, devices, env_port=None):
+        """Point the real gui.recv.usbnet at a fake pyusb whose usb.core.find enumerates `devices`."""
+        usb = types.ModuleType('usb')
+        core = types.ModuleType('usb.core')
+        util = types.ModuleType('usb.util')
+        core.NoBackendError = type('NoBackendError', (Exception,), {})
+        core.find = lambda **kw: list(devices)
+        usb.core, usb.util = core, util
+        modules = mock.patch.dict(sys.modules, {'usb': usb, 'usb.core': core, 'usb.util': util})
+        modules.start()
+        env = mock.patch.dict(os.environ, {} if env_port is None else {'SHRAMKO_USB_PORT': env_port})
+        env.start()
+        if env_port is None:
+            os.environ.pop('SHRAMKO_USB_PORT', None)      # inside patch.dict: restored at the stop below
+        self.addCleanup(lambda: (env.stop(), modules.stop(), importlib.reload(usbnet)))
+        importlib.reload(usbnet)                          # binds the fake pyusb (a real one is not here)
+
+    def waiting_line(self, devices, env_port=None):
+        """One waiting-link `receive` line of a real gl_receive.run (in a thread, as the app starts it)."""
+        self.enumerate_as(devices, env_port)
+        source = UdpLiveSource(platform='darwin')         # the real _open_usb -> the real usbnet chain
+        out, err = Output(), io.StringIO()
+        events = gl_events.Emitter(stream=err)
+        controls = gl_receive.Controls()
+        args = gl_receive.parse_cli(['--folder', self.tmp.name])
+        with mock.patch('gui.recv.source.link_address', return_value=None):
+            thread = threading.Thread(target=gl_receive.run, daemon=True,
+                                      args=(args, out, events, source, None, controls),
+                                      kwargs={'tick_s': 0.05, 'stop_wait_s': 20})
+            thread.start()
+            line, deadline = None, time.monotonic() + 15
+            while line is None and time.monotonic() < deadline:
+                for raw in err.getvalue().splitlines():
+                    try:
+                        event = json.loads(raw)
+                    except ValueError:
+                        continue                          # a line the emitter is still writing
+                    if event.get('event') == 'receive' and event.get('phase') == 'waiting_link':
+                        line = event
+                if line is None:
+                    time.sleep(0.05)
+            controls.request_stop()
+            thread.join(30)
+        self.assertIsNotNone(line, 'no waiting-link status line arrived')
+        return line, source
+
+    def test_two_matching_devices_read_as_several_with_the_reason(self):
+        line, source = self.waiting_line([on_port(3, (1, 4)), on_port(3, (1, 5))])
+        self.assertEqual(line['message'], 'several')
+        self.assertEqual(source.net, 'several')
+        self.assertIn('bus 3 port 1.4', line['detail'])
+        self.assertIn('bus 3 port 1.5', line['detail'])
+        self.assertIn('SHRAMKO_USB_PORT', line['detail'])
+        self.assertFalse(line['detail'].startswith('[Errno'))            # the reason, without the errno prefix
+        self.assertTrue(line['usb_problem'].startswith('[Errno 22]'))    # the raw diagnostic keeps it (as the base)
+
+    def test_a_malformed_port_is_no_adapter_with_an_actionable_reason(self):
+        line, source = self.waiting_line([], env_port='bad')             # zero devices: the parse fails first
+        self.assertEqual(line['message'], 'no_adapter')                  # never 'several' (#437)
+        self.assertEqual(source.net, 'no_adapter')
+        self.assertIn('Not a USB port', line['detail'])                  # actionable: it shows the wanted form
+        self.assertIn("'bad'", line['detail'])
+        self.assertFalse(line['detail'].startswith('[Errno'))
+
+    def test_a_stale_port_names_both_positions(self):
+        line, _ = self.waiting_line([on_port(3, (1, 4))], env_port='bus 9 port 1')
+        self.assertEqual(line['message'], 'no_adapter')                  # a stale choice is not 'several'
+        self.assertIn('bus 9 port 1', line['detail'])                    # the choice...
+        self.assertIn('bus 3 port 1.4', line['detail'])                  # ...and where the id is now
+
+    def test_an_empty_bus_keeps_the_base_message_and_empty_detail(self):
+        line, _ = self.waiting_line([])
+        self.assertEqual(line['message'], 'no_adapter')
+        self.assertEqual(line['detail'], '')                             # nothing is appended to the message
+        self.assertIn('No DJI Goggles 3 network link on USB', line['usb_problem'])   # the diagnostic stays raw
+
+    def test_a_recovered_route_clears_both_reason_fields_including_the_wire_one(self):
+        self.enumerate_as([on_port(3, (1, 4)), on_port(3, (1, 5))])
+        source = UdpLiveSource(platform='darwin')
+        with mock.patch('gui.recv.source.link_address', return_value=None):
+            self.assertFalse(source.ready())
+        self.assertEqual(source.net, 'several')
+        self.assertTrue(source.usb_problem)
+        session = ReceiveSession(source, folder=self.tmp.name, net=lambda: source.net or 'no_adapter')
+        pipe = types.SimpleNamespace(dropped=0)
+        self.assertEqual(gl_receive.status(session, source, pipe)['usb_problem'], source.usb_problem)
+        with mock.patch('gui.recv.source.link_address', return_value='192.168.60.1'):   # the OS network is back
+            self.assertTrue(source.ready())
+        self.assertEqual(source.net, 'ready')
+        self.assertEqual(source.usb_problem, '')                         # #437: both fields...
+        self.assertEqual(getattr(source, 'usb_notice', '<absent>'), '')  # ...on every ready path
+        self.assertEqual(gl_receive.status(session, source, pipe)['usb_problem'], '')    # the raw wire field too
 
 
 if __name__ == '__main__':

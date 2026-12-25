@@ -35,7 +35,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
-__version__ = '1.8.6'
+__version__ = '1.9.0'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -1778,6 +1778,27 @@ def bridge_import_stop():
         raise Fatal(BRIDGE_UNAVAILABLE_TEXT) from None
 
 
+def bridge_setup_driver(dev):
+    """One-button law for the Integra / Goggles 2 path: if the goggles' control interface (MI_04) has no
+    driver yet, bind Microsoft's own WinUSB (one Windows permission prompt), exactly as the Goggles 3 path
+    does. A driver the person set up themselves - DJI's own, or any other - is never replaced. Returns the
+    device entry to use (re-read after a bind, so the run opens through the driver that is there now)."""
+    import bridge_goggles2 as bridge
+    import winpnp
+    if not dev.get('code'):
+        # A device whose USB name does not name the model (e3t: a Goggles 3 or an Integra) is never given a
+        # driver before it is asked who it is (hand_over, device-safety rule 2). Only a confirmed Integra /
+        # Goggles 2 gets WinUSB bound here.
+        return dev
+    node = bridge.control_node(dev)
+    if node is None or bridge.driver_state(node) != 'none' or not node.get('id'):
+        return dev
+    log_only('bridge path: the control interface has no driver; setting up WinUSB (one-button)')
+    setup_winusb(node['id'], 'WinUsb Device', 'bridge control interface (no driver)')
+    picked = winpnp.pick_device(winpnp.usb_nodes(), dev.get('bus_name') or None, dev.get('port') or None)
+    return picked or dev
+
+
 def bridge_path(argv):
     """--experimental-bridge (t4-a): choose the path from PnP data before any packet, then run the bridge.
 
@@ -1819,6 +1840,7 @@ def bridge_path(argv):
             remember_device(device_profiles.lookup(dev['code']).name)       # contract 6, hook 2
         raise Fatal(not_goggles3_text(dev['bus_name'], dev['code'], bridge_run_of(argv)))
     assistant_gate()           # opened while this waited for the goggles: nothing more is sent to them
+    dev = bridge_setup_driver(dev)   # one-button: bind WinUSB on MI_04 if it has no driver (never replaces one)
     ffmpeg = None
     try:
         import eyepiece_pc
@@ -2023,10 +2045,9 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
             if driver_tries <= 2 and setup_winusb(e.instance_id, 'WinUsb Device', str(e)):
                 unsettled = 0
                 continue
-            raise Fatal('Windows has no working USB driver for the goggles and it could not be set up.\n'
-                        '  Either run this program again and choose Yes in the Windows confirmation,\n'
-                        '  or install DJI Assistant 2 (Consumer Drones Series) and run this program again:\n'
-                        '  %s' % DJI_ASSISTANT)
+            raise Fatal('Windows could not set up the goggles\' USB connection this time.\n'
+                        '  Run this program again and choose Yes when Windows asks for permission.\n'
+                        '  No driver was changed on this PC.')
         unsettled = 0
         nodrv_since = None
         if g.adb_mode:
@@ -2567,9 +2588,11 @@ def main(argv=None, hooks=None):
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
     stream_args += options
     args = eyepiece_pc.parse_args(stream_args)
+    args.goggles_model = 'goggles3'      # the deploy below serves only goggles identified as Goggles 3 (zv902)
     args.play360_info = play360_info     # contract 15: the sender does not probe the file again
     FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}
+    MODS_SEEN.update(state=None, tries=0)
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
                  % (probe[0], probe[1], os.environ.get(LATPROBE_SESSION_ENV) or '(none: %s not set)'
@@ -2595,6 +2618,9 @@ def main(argv=None, hooks=None):
             say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
+        if not tg_mode:                  # lane 190: other programs' mods on the goggles; read-only, in its own thread
+            import foreign_mods
+            foreign_mods.beside(adb, say, log_only, MODS_SEEN)
         if SIM_CAP_FLAG in argv and not state.get('sim_cap') and os.name == 'nt':
             state['sim_cap'] = sim_cap_start(fps, say, log_only)
         if probe and not state.get('probe_clock'):
@@ -2930,6 +2956,7 @@ LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped
 DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)
 # what the report file says about this run's reconnects (feedback group 2, technical; no names, no paths)
 RECONNECT = {'count': 0, 'in_row': 0, 'last_code': None}
+MODS_SEEN = {'state': None, 'tries': 0}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
 # B-001 (lead): after a stream the goggles may stay on their home screen (stock USB mode) and reach_service_mode sent
 # 0x64 for ever. stream_rounds sets the limit 's' (deploy_goggles3.REACH_AGAIN_S) around the reach of a round after a
 # stream; None = no limit (every other caller, and the stop round after LINK_DROP_LAST).
@@ -3258,6 +3285,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 # I5: this round lost the goggles too; its error only says what they did not answer
                 log_only('the last setup round ended with: %s' % e)
                 raise Fatal('%s\n%s' % (SETUP_LINK_LOST_TEXT, SETUP_LOST_LINE % lost)) from e
+            import foreign_mods          # lane 190: the setup failed, so another program's mod is worth naming (5 s at most)
+            foreign_mods.now(adb, say, log_only, MODS_SEEN)
             again = ('' if str(e) == getattr(deploy, 'GOGGLES_SILENT_TEXT', None) else  # C5: says the power cycle
                      '  Switch the goggles off and on, connect them again and run this program again.\n')
             also = SETUP_LOST_LINE % lost + '\n' if lost else ''    # I5: the goggles stayed this time, not before
@@ -3989,66 +4018,74 @@ def n3_analog_kept(shell):
 
 
 def n3_stream_mode(argv):
-    """--experimental-n3-stream (lane n3-c): one command for the N3 picture, as the user-confirmed
-    OpenN3Display project does it (nitinbngowda/OpenN3Display, GPL-3.0). Refused before any USB
-    activity unless --n3-firmware is one where a user got the picture (bug B-063). n3_adb.run opens the
-    root command channel over the STOCK RNDIS composition (the USB composition is never changed -- that
-    gadget teardown/rebuild was the Windows RNDIS bluescreen). n3_video0.run then follows OpenN3Display's
-    path over that stock RNDIS link: push a small receiver (n3_video0_rx) to our own folder
-    /data/local/tmp/shramko-n3 with zero /vendor writes, stop the DJI screen, launch the receiver on
-    TCP 5572, and stream the PC screen to it as [u32 LE len][Annex-B AU]. Ctrl+C / Stop / a window close
-    brings the DJI screen back, removes our folder and closes the root command channel; the receiver also
-    restores the DJI screen itself if the PC link drops."""
+    """--experimental-n3-stream: one command for the N3 picture, running the WHOLE OpenN3Display
+    v0.6.3 chain the user confirmed works (nitinbngowda/OpenN3Display, GPL-3.0-or-later). Refused
+    before any USB activity unless --n3-firmware is one where a user got the picture (bug B-063);
+    n3_screen.check_compat verifies the live firmware again over the session, before the first
+    display change. The chain itself is orchestrator/n3_screen.py (the faithful port, proven step
+    for step by tests/test_n3_screen_twin.py) driven over orchestrator/n3_transport.py (real
+    hardware): the in-box WinUSB driver is bound by us, developer access is turned on over the
+    proven analog bring-up (the USB composition is never changed, so bug B-063 cannot recur), the
+    v0.6.3 receiver is pushed to our own folder /data/local/tmp/shramko-n3, the DJI screen is
+    stopped, the receiver is launched on TCP 5572, and the PC screen is streamed to it as
+    [u32 LE len][Annex-B AU]. Ctrl+C / Stop / a window close brings the DJI screen back, removes
+    our folder and closes the channel; the receiver also restores the DJI screen itself if the PC
+    link drops. The old n3_video0/n3_adb picture path is no longer reached from this button."""
     import n3_adb
     import n3_firmware
-    import n3_video0
+    import n3_screen
+    import n3_transport
+    import n3_video0            # the dead-man emergency restore only (same folder, same channel)
     if '--stop' in argv:
         return n3_adb.run(log=say, stop=True)
-    # The firmware gate runs before ANY USB activity (bug B-063).
+    # The firmware gate runs before ANY USB activity (bug B-063). n3_screen.check_compat verifies
+    # the live firmware again over the session, before the first display change (coord pt 3).
     firmware = n3_firmware_arg(argv)
     refusal = n3_firmware.gate_refusal(firmware)
     if refusal:
         say('[n3] %s' % refusal)
         return 1
     encoder = n3_encoder_arg(argv)
-    if encoder is not None and encoder not in n3_video0.SUPPORTED_ENCODERS:
+    if encoder is not None and encoder not in n3_screen.SUPPORTED_ENCODERS:
         say('[n3] unsupported N3 encoder %s; choose one of: %s'
-            % (encoder, ', '.join(n3_video0.SUPPORTED_ENCODERS)))
+            % (encoder, ', '.join(n3_screen.SUPPORTED_ENCODERS)))
         return 1
-    code = n3_adb.run(log=say, firmware=firmware)   # the root command channel over the stock RNDIS composition
-    if code:
-        return code
-    # 1.8.1 (models lane, kept on the receiver path): Analog FPV (Keep) on this N3, from this PC or another, is
-    # never run over. The same read-only query as before (getprop + one `ls -d`), now over the root command
-    # channel, after the firmware gate and before ANY change on the goggles: no receiver push, the DJI screen
-    # untouched. The channel this start opened is closed again, as every other end of this path does.
-    kept = n3_analog_kept(lambda cmd: n3_adb.one_shot(cmd))
+    fw = n3_firmware.canonical(firmware) or firmware
+    dev = n3_transport.RealN3Device(firmware=fw, log=say)
+    # Bind WinUSB ourselves (one Windows "Yes", never Zadig) and bring developer access up BEFORE
+    # anything opens MI_04. This is what the Keep pre-flight needs; the chain reuses the same device
+    # (enable is idempotent). No path here ends in a Zadig / libusb0 / "set an address by hand" message.
+    ok, msg = dev.enable_developer_access()
+    if not ok:
+        say('[n3] ' + msg)
+        dev.on_stop()
+        return 1
+    # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run
+    # over an installed Analog FPV (Keep) on this N3. Read-only (getprop + one `ls -d`), over the adb
+    # just brought up, before ANY change on the goggles.
+    try:
+        kept = n3_analog_kept(lambda cmd: dev.shell(cmd)[1])
+    except Exception:  # noqa: BLE001 - a check that cannot run finds nothing (the 1.8.0 behaviour)
+        kept = []
     if kept:
         say('[n3] ' + N3_ANALOG_KEPT_TEXT + ' (found: %s)' % ', '.join(kept))
-        n3_adb.stop_and_revert(log=say)
+        dev.on_stop()
         return 1
-    # Lead decision 3 (review 39): bring back train-181's console-close safety net. Closing the console
-    # window (or Windows log-off / shutdown) kills the process and skips the finally below, so the dead
-    # man sends one emergency restore over the channel within its short budget: DJI screen back, our
-    # receiver killed by full path, our folder removed, the root command channel closed.
+    # The N3 picture runs the whole OpenN3Display v0.6.3 chain: orchestrator/n3_screen.py (the faithful
+    # port, proven step-for-step by tests/test_n3_screen_twin.py) over orchestrator/n3_transport.py
+    # (real hardware: WinUSB bound by us, the proven developer-access bring-up, the v0.6.3 receiver,
+    # stop/launch/restore). The old n3_video0/n3_adb picture path is no longer reached from here (lead
+    # removes those files at train merge). n3_screen brings the DJI screen back on every exit; whether
+    # Analog is *running* is the v0.6.3 check_analog (running-check).
     import deadman
     session = {'streaming': True}
     deadman.install(None, active=lambda: session['streaming'], log=say,
                     request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say, timeout=timeout),
                     keep_alive=lambda _adb: None)
     try:
-        return n3_video0.run(log=say, encoder=encoder or 'd3d11-nvenc')
+        return n3_transport.run_screen(firmware=fw, encoder=encoder, log=say, dev=dev)
     finally:
-        # Lead decision 1 (review 39): Stop, a dropped PC link and a window close must ALSO close the
-        # root command channel the stream path opened, exactly as --stop does, so nothing of ours is
-        # left running on the goggles afterwards. n3_adb.stop_and_revert kills the nc listener and, as a
-        # belt-and-braces, restores the screen and removes our folder again.
         session['streaming'] = False
-        try:
-            n3_adb.stop_and_revert(log=say)
-        except OSError as exc:
-            say('[n3] could not close the command channel on stop (%s); '
-                'switch the goggles off and on to be sure.' % type(exc).__name__)
 
 
 def n3_analog_arg(argv, flag=None):
@@ -4118,9 +4155,9 @@ def n3_analog_mode(argv):
     """--experimental-n3-analog (181-n3-onebutton): ONE start for the N3 analog Try, as the Goggles 3 runs it:
     the firmware preflight (01.00.0900 only; 1000+ is told the DJI Assistant 2 downgrade is the user's own step),
     DJI Assistant 2 closed (main()'s assistant_gate, as for every N3 mode since 2d7f0895), the temp-root channel
-    over the stock RNDIS composition (n3_adb, E420Z), the identity + Keep checks, root adb over TCP on that link,
+    over the stock RNDIS composition (n3_adb, E420Z), the identity + Keep checks, root adb over the USB transport
+    (the USB-direct trigger; no network adb),
     then the analog package's `try` and on every end its `end` and the full rollback (n3_onebutton)."""
-    import subprocess
     import deploy_goggles3
     import n3_adb
     import n3_onebutton
@@ -4138,39 +4175,87 @@ def n3_analog_mode(argv):
         return 1
     adb = deploy_goggles3.find_adb(log=lambda *_a, **_k: None)
     writes = n3_analog_writes(argv)      # the channel's list the Try's real writes are judged against
-
-    def adb_connect(serial):
-        for _ in range(5):
-            r = subprocess.run([adb, 'connect', serial], capture_output=True, text=True, timeout=20)
-            if 'connected to' in (r.stdout or ''):
-                return True
-            time.sleep(1.0)
-        return False
+    adb_up = _n3_adb_up(adb)             # waits for the USB adb device the USB-direct trigger brings up
+    usb_restore = _n3_usb_restore(adb)   # puts the stock USB composition back over adb
 
     # Review F1 (as n3_stream_mode, lead decision 3 of review 39): closing the console or the window, or Windows
     # logging off or shutting down, ends the process and skips run()'s finally. The dead man then runs the same
-    # rollback within its short budget (n3_onebutton.emergency_stop): the analog package's `end`, the adb settings
-    # put back, the command channel closed (n3_adb.stop_and_revert). Installed only after the preflight and the
-    # package check, so a refused start installs nothing.
+    # rollback within its short budget (n3_onebutton.emergency_stop): the analog package's `end`, the stock USB
+    # composition put back over adb, the command channel closed (n3_adb.stop_and_revert). Installed only after the
+    # preflight and the package check, so a refused start installs nothing.
     import deadman
     state = n3_onebutton.new_state()
     session = {'active': True}
     deadman.install(None, active=lambda: session['active'], log=say,
                     request_stop=lambda _adb, timeout: n3_onebutton.emergency_stop(
-                        state, timeout, log=say, shot=lambda cmd: n3_adb.one_shot(cmd),
+                        state, timeout, log=say, usb_restore=usb_restore,
                         analog_end=lambda serial, inc, limit: _n3_analog_verb(adb, package, 'end', serial, inc,
                                                                               writes, timeout=limit),
                         close_channel=lambda: n3_adb.stop_and_revert(log=say)),
                     keep_alive=lambda _adb: None)
     try:
-        return _n3_onebutton_run(firmware, adb, package, writes, adb_connect, state)
+        return _n3_onebutton_run(firmware, adb, package, writes, adb_up, usb_restore, state)
     finally:
         session['active'] = False
 
 
-def _n3_onebutton_run(firmware, adb, package, writes, adb_connect, state):
+def _n3_adb_getprop(adb, serial, name):
+    """One `adb -s serial shell getprop name` over USB, a single word, '' when it gives nothing."""
+    try:
+        r = subprocess.run([adb, '-s', serial, 'shell', 'getprop', name], capture_output=True, text=True,
+                           timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    out = [l.strip() for l in (r.stdout or '').splitlines() if l.strip()]
+    return out[0] if out else ''
+
+
+def _n3_adb_up(adb, wait_s=60, sleeper=None):
+    """Return adb_up(incremental): wait for the USB adb device the USB-direct trigger brings up and confirm it is
+    our N3 at this build; its USB serial, or '' on timeout. A TCP serial (one with ':') is NEVER accepted, so no
+    network adb is ever used even in discovery."""
+    import n3_onebutton
+    sleeper = sleeper or time.sleep
+
+    def adb_up(incremental):
+        deadline = time.monotonic() + wait_s
+        while True:
+            try:
+                r = subprocess.run([adb, 'devices'], capture_output=True, text=True, timeout=20)
+                rows = (r.stdout or '').splitlines()[1:]
+            except (OSError, subprocess.SubprocessError):
+                rows = []
+            for row in rows:
+                parts = row.split('\t')
+                if len(parts) < 2 or parts[1].strip() != 'device':
+                    continue
+                serial = parts[0].strip()
+                if not serial or ':' in serial:        # a TCP adb serial: never used here (no network adb)
+                    continue
+                if (_n3_adb_getprop(adb, serial, 'ro.build.product') == n3_onebutton.PRODUCT
+                        and _n3_adb_getprop(adb, serial, 'ro.build.version.incremental') == incremental):
+                    return serial
+            if time.monotonic() >= deadline:
+                return ''
+            sleeper(2.0)
+    return adb_up
+
+
+def _n3_usb_restore(adb):
+    """Return usb_restore(serial): put the stock USB composition back over adb (the toggle is detached on the
+    goggles, so the adb link dropping mid-command does not stop it). A power-cycle does the same. Best effort."""
+    import n3_onebutton
+
+    def usb_restore(serial):
+        try:
+            subprocess.run([adb, '-s', serial, 'shell', n3_onebutton.USB_ADB_OFF], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return usb_restore
+
+
+def _n3_onebutton_run(firmware, adb, package, writes, adb_up, usb_restore, state):
     """n3_analog_mode's chain with the real steps (n3_onebutton.run with this program's adb, package and writes)."""
-    import subprocess
     import n3_adb
     import n3_onebutton
     return n3_onebutton.run(
@@ -4178,8 +4263,8 @@ def _n3_onebutton_run(firmware, adb, package, writes, adb_connect, state):
         activate=lambda fw: n3_adb.run(log=say, firmware=fw),   # main() ran assistant_gate first (2d7f0895)
         shot=lambda cmd: n3_adb.one_shot(cmd),
         kept=n3_analog_kept,
-        adb_connect=adb_connect,
-        adb_disconnect=lambda serial: subprocess.run([adb, 'disconnect', serial], capture_output=True, timeout=20),
+        adb_up=adb_up,
+        usb_restore=usb_restore,
         analog_try=lambda serial, inc: _n3_analog_verb(adb, package, 'try', serial, inc, writes),
         analog_end=lambda serial, inc: _n3_analog_verb(adb, package, 'end', serial, inc, writes),
         close_channel=lambda: n3_adb.stop_and_revert(log=say))

@@ -11,7 +11,9 @@ What is checked here, no device, no USB, no adb:
   encoder command has no B-frames and a buffer at most 56 000 * 8 bits, and the identity gate sends
   no simulator mode to a ZV902 / ZV300 identity.
 """
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -214,7 +216,10 @@ def test_parse_options_checks_values():
     assert o == dict(fps=60, bitrate_mbps=16, seconds=60, capture='gfxcapture', encoder='nvenc', once=True, probe=False)
     assert bridge.parse_options([]) == dict(fps=None, bitrate_mbps=None, seconds=0, capture=None, encoder=None, once=False,
                                             probe=False)
-    for bad in ('--fps=50', '--bridge-bitrate-mbps=64', '--bridge-seconds=-1', '--encoder=libx264', '--capture=gdigrab'):
+    # lane 187-small (finding 1): --encoder=libx264 / x264 is accepted (the processor by hand, the way back from Intel)
+    assert bridge.parse_options(['--encoder=libx264'])['encoder'] == 'libx264'
+    assert bridge.parse_options(['--encoder=x264'])['encoder'] == 'libx264'
+    for bad in ('--fps=50', '--bridge-bitrate-mbps=64', '--bridge-seconds=-1', '--encoder=hevc_nvenc', '--capture=gdigrab'):
         with pytest.raises(bridge.BridgeError):
             bridge.parse_options([bad])
 
@@ -323,14 +328,30 @@ def test_bridge_path_dispatches_from_pnp_data(monkeypatch, bridge_rig):
         assert ('run', code, verdict) not in bridge_rig
 
 
-def test_driver_problem_never_binds_and_names_the_dji_driver(tmp_path):
-    _m, dev = fake_pnp('zv900', 'not_zv902', service='WinUSB')
-    text = bridge.driver_problem(dev, dll=tmp_path / 'libusb0_device.dll')
-    assert 'WinUSB' in text and 'libusb0_device' in text and 'No driver was changed' in text
-    _m, dev = fake_pnp('zv900', 'not_zv902')
-    assert 'missing' in bridge.driver_problem(dev, dll=tmp_path / 'libusb0_device.dll')
-    (tmp_path / 'libusb0_device.dll').write_bytes(b'x')
-    assert bridge.driver_problem(dev, dll=tmp_path / 'libusb0_device.dll') is None
+def test_driver_problem_accepts_every_driver_and_never_asks_to_install(tmp_path):
+    # One-button law: the picture must work on whatever driver MI_04 has, and the program never asks to
+    # install DJI Assistant 2 (or anything). WinUSB, DJI 5.x, DJI 4.x and no-driver all pass (the launcher
+    # binds WinUSB when there is none); only a driver the person set up themselves is left alone, named.
+    for service in ('WinUSB', 'libusb0_device', 'libusb0_dji', '', None):
+        _m, dev = fake_pnp('zv900', 'not_zv902', service=service)
+        problem = bridge.driver_problem(dev, dll=tmp_path / 'libusb0_device.dll')
+        assert problem is None, (service, problem)
+    _m, dev = fake_pnp('zv900', 'not_zv902', service='libusbK')
+    text = bridge.driver_problem(dev)
+    assert text and 'libusbK' in text
+    for banned in ('Assistant', 'install', 'Zadig', 'administrator'):
+        assert banned.lower() not in text.lower(), banned
+
+
+def test_driver_state_routes_by_mi04_service():
+    def node(service):
+        return {'mi': 4, 'service': service, 'problem': 0}
+    assert bridge.driver_state(node('libusb0_device')) == 'dji5'
+    assert bridge.driver_state(node('libusb0_dji')) == 'libusb'
+    assert bridge.driver_state(node('WinUSB')) == 'winusb'
+    assert bridge.driver_state(node('')) == 'none'
+    assert bridge.driver_state({'mi': 4, 'service': 'libusb0_device', 'problem': 28}) == 'dji5'
+    assert bridge.driver_state(node('libusbK')) == 'other'
 
 
 def test_wait_for_device_polls_pnp_and_hints(monkeypatch):
@@ -481,3 +502,70 @@ def test_identity_gate_sends_simulator_mode_only_to_zv900_zv901():
         assert state == 'refused' and session.state == 'failed', identity
         assert [p.command for p in sent] == [bridge.HEARTBEAT, bridge.IDENTITY], identity
         assert all(isinstance(p, V1Packet) and p.command in bridge.ALLOWED for p in sent)
+
+
+# ---- lane 187 blocker 1: an encoder-test ffmpeg must die with a hard parent exit --------------------------
+# PrewarmProcs keeps the test ffmpeg's handle and kills it on a graceful stop (D1), but a crash or taskkill
+# partway through a test encode left no job to take it down, so its ffmpeg was orphaned; four leftovers block all
+# screen capture ("Too many open duplication sessions"). It now puts each test ffmpeg in a kill-on-exit job too.
+
+def _pid_running(pid):
+    out = subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid, '/NH', '/FO', 'CSV'], capture_output=True, text=True).stdout
+    return str(pid) in out
+
+
+_ENCTEST_CHILD = r'''
+import os, subprocess, sys
+kind, pidfile, root = sys.argv[1], sys.argv[2], sys.argv[3]
+for sub in ('orchestrator', 'eyepiece-pc', ''):
+    sys.path.insert(0, os.path.join(root, sub) if sub else root)
+import bridge_goggles2 as bridge
+import capture_pace
+if kind == 'control':                                     # negative control: the bug, no kill-on-exit job
+    capture_pace.kill_on_exit = lambda proc: None
+leaker = [sys.executable, '-c',
+          "import os,sys,time;open(sys.argv[1],'w').write(str(os.getpid()));time.sleep(120)", pidfile]
+runner = bridge.PrewarmProcs(popen=lambda cmd, **kw: subprocess.Popen(leaker, **kw))
+print('go', flush=True)
+try:
+    runner(['ffmpeg', 'test-encode'], capture_output=True, input=b'x' * 64, timeout=60)
+except BaseException:
+    pass
+'''
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows job objects')
+@pytest.mark.parametrize('kind,survives', [('session', False), ('control', True)])
+def test_the_encoder_test_ffmpeg_dies_when_the_parent_dies(kind, survives, tmp_path):
+    """A hard exit partway through a PrewarmProcs test encode takes its ffmpeg with it. The negative control
+    ('control', kill_on_exit stripped) proves the test catches a regression: its leaker is left behind."""
+    pidfile = str(tmp_path / ('%s.pid' % kind))
+    child = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', _ENCTEST_CHILD, kind, pidfile, str(ROOT)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    pid = 0
+    try:
+        line = child.stdout.readline().strip()
+        if line != 'go':
+            child.wait(5)
+            raise AssertionError('child did not start: %r / %s' % (line, child.stderr.read()))
+        end = time.perf_counter() + 6
+        while time.perf_counter() < end and not pid:
+            time.sleep(0.05)
+            try:
+                pid = int(Path(pidfile).read_text().strip())
+            except (OSError, ValueError):
+                pid = 0
+        assert pid and _pid_running(pid), 'the leaker never started'
+        child.kill()                                      # a hard parent death: TerminateProcess drops the job handle
+        child.wait()
+        gone_by = time.perf_counter() + 6
+        while _pid_running(pid) and time.perf_counter() < gone_by:
+            time.sleep(0.1)
+        left = _pid_running(pid)
+        assert left == survives, (kind, 'left behind' if left else 'gone')
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        if pid and _pid_running(pid):
+            subprocess.run(['taskkill', '/F', '/PID', str(pid)], capture_output=True)

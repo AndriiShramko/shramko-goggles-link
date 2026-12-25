@@ -29,6 +29,17 @@
 extern "C" {
 #endif
 
+/* ----------------------------------------------------------- AU size limits
+ * V0_MAX_AU_BYTES is the largest AU the receiver can decode: one vdec stream
+ * buffer (STRM_BUF_BYTES in n3_video0_rx.c). The sender never sends a larger AU.
+ * A length in (V0_MAX_AU_BYTES, V0_HARD_CAP_AU_BYTES] is drained by the receiver
+ * without closing the link and answered with an IDR request. A length above the
+ * hard cap is not a plausible H.264 AU: the stream is desynchronised and the
+ * receiver closes the connection. */
+
+#define V0_MAX_AU_BYTES       (1024u * 1024u)
+#define V0_HARD_CAP_AU_BYTES  (16u * 1024u * 1024u)
+
 /* ------------------------------------------------------- back-channel codec */
 
 #define V0_BC_LEN       4
@@ -42,7 +53,8 @@ enum {
     V0_IDR_REASON_CONNECT    = 1, /* new session and no IDR arrived in time      */
     V0_IDR_REASON_DROP       = 2, /* receiver discarded an AU (reference broken) */
     V0_IDR_REASON_DECODE_ERR = 3, /* decoder reported an error                   */
-    V0_IDR_REASON_SUBMIT     = 4  /* decoder refused an AU                       */
+    V0_IDR_REASON_SUBMIT     = 4, /* decoder refused an AU                       */
+    V0_IDR_REASON_OVERSIZE   = 5  /* AU larger than V0_MAX_AU_BYTES was drained  */
 };
 
 static inline void v0_bc_encode(uint8_t out[V0_BC_LEN], uint8_t type, uint8_t arg)
@@ -232,6 +244,15 @@ static inline int v0_present_room(int in_flight, int max_queued)
     return max_queued <= 0 || in_flight < max_queued;
 }
 
+/* --max-queued: 0 (no cap) or 2..max_bufs. 1 freezes the picture: the frame on
+ * screen leaves the display queue only when the next one replaces it, so with a
+ * single slot nothing is ever pushed again (the host's StreamConfig has the same
+ * rule). */
+static inline int v0_max_queued_ok(int max_queued, int max_bufs)
+{
+    return max_queued == 0 || (max_queued >= 2 && max_queued <= max_bufs);
+}
+
 /* ------------------------------------------ receiver: session / reconnect
  * The receiver keeps its display and decoder for the life of the process (DUSS
  * HAL teardown is not safe to run in-process), keeps the listening socket open,
@@ -292,7 +313,17 @@ static inline int v0_sess_next(const v0_sess_t *s, uint64_t now_us, int stop, in
 /* ------------------------------------------------ sender: frame pacer
  * Caps the encode rate (e.g. 60 fps on a 144 Hz desktop) without adding a queue:
  * a frame captured too early is held and replaced by any newer capture, and is
- * encoded as soon as the minimum interval has elapsed. */
+ * encoded as soon as the minimum interval has elapsed.
+ *
+ * A capture may come up to 1/V0_PACE_SLACK_DIV of an interval early. A "60 Hz"
+ * panel often runs a little fast (60.02 Hz); against the default cap of 60 each
+ * of its captures then lands a few microseconds before its slot and was held.
+ * The hold grew by the rate difference on every frame, up to a whole frame
+ * (16.7 ms) before encoding, and started again. With the slack such a desktop is
+ * encoded as it arrives, at its own rate (at most 0.8 % above the cap). A clearly
+ * faster one (75, 144 Hz) is still held to the cap. */
+
+#define V0_PACE_SLACK_DIV 128u
 
 typedef struct {
     uint64_t min_interval_us; /* 0 = uncapped */
@@ -307,16 +338,22 @@ static inline void v0_pace_init(v0_pace_t *p, int max_fps)
     p->has_last = 0;
 }
 
+/* Time after the last encode from which the next capture may be encoded. */
+static inline uint64_t v0_pace_due_us(const v0_pace_t *p)
+{
+    return p->min_interval_us - p->min_interval_us / V0_PACE_SLACK_DIV;
+}
+
 static inline int v0_pace_ready(const v0_pace_t *p, uint64_t now_us)
 {
-    return !p->has_last || p->min_interval_us == 0 || now_us - p->last_us >= p->min_interval_us;
+    return !p->has_last || p->min_interval_us == 0 || now_us - p->last_us >= v0_pace_due_us(p);
 }
 
 /* Milliseconds to wait before the pacer allows the next encode (0 = now). */
 static inline uint32_t v0_pace_wait_ms(const v0_pace_t *p, uint64_t now_us)
 {
     if (v0_pace_ready(p, now_us)) return 0;
-    uint64_t left = p->min_interval_us - (now_us - p->last_us);
+    uint64_t left = v0_pace_due_us(p) - (now_us - p->last_us);
     return (uint32_t)((left + 999ULL) / 1000ULL);
 }
 
@@ -324,7 +361,9 @@ static inline uint32_t v0_pace_wait_ms(const v0_pace_t *p, uint64_t now_us)
  * the desktop's refresh grid, so an encode is normally up to one refresh period
  * late; the cadence must survive that or the rate falls to a whole divisor of the
  * refresh (144 Hz at a cap of 60 gave 50 fps, and 72 at 120). Only a real gap, two
- * intervals or more behind, restarts it, so nothing bursts after a stall. */
+ * intervals or more behind, restarts it, so nothing bursts after a stall. An early
+ * encode (inside the slack) moves the cadence to it, so a desktop slightly faster
+ * than the cap keeps being encoded on arrival. */
 static inline void v0_pace_mark(v0_pace_t *p, uint64_t now_us)
 {
     if (p->has_last && p->min_interval_us && now_us - p->last_us < 3 * p->min_interval_us) {
@@ -383,6 +422,85 @@ static inline void v0_idr_on_encoded(v0_idr_policy_t *p, int forced, int is_idr)
     } else {
         p->frames_since_idr++;
     }
+}
+
+/* ------------------------------------------- sender: oversize AU policy
+ * An AU above V0_MAX_AU_BYTES is never sent (the receiver could only drain it).
+ * The receiver's reference chain then misses that frame, so the caller forces an
+ * IDR next. Each oversize AU also raises the encoder's QP floor by one step, so
+ * the recovery IDR is smaller and the skip cannot repeat forever: at the top
+ * floor (QP 51) no 4K picture comes near 1 MiB. After V0_QP_RELAX_FRAMES frames
+ * that all fit, the floor drops back one step towards the normal minimum. */
+
+#define V0_QP_FLOOR_BASE    12  /* the encoder's normal minQP */
+#define V0_QP_FLOOR_STEP    6
+#define V0_QP_FLOOR_MAX     51
+#define V0_QP_RELAX_FRAMES  600 /* ~10 s at 60 fps */
+
+typedef struct {
+    int qp_floor;           /* current minimum QP; V0_QP_FLOOR_BASE = normal */
+    uint32_t clean_frames;  /* AUs that fit since the last floor change */
+    unsigned skipped;       /* oversize AUs never sent */
+} v0_oversize_t;
+
+static inline void v0_oversize_init(v0_oversize_t *o)
+{
+    o->qp_floor = V0_QP_FLOOR_BASE;
+    o->clean_frames = 0;
+    o->skipped = 0;
+}
+
+/* Returns 1 to send the AU, 0 to skip it (the caller must then force an IDR on
+ * the next frame). *floor_changed is set when the caller must apply o->qp_floor
+ * to the encoder. */
+static inline int v0_oversize_check(v0_oversize_t *o, size_t au_bytes, int *floor_changed)
+{
+    *floor_changed = 0;
+    if (au_bytes <= V0_MAX_AU_BYTES) {
+        if (o->qp_floor > V0_QP_FLOOR_BASE && ++o->clean_frames >= V0_QP_RELAX_FRAMES) {
+            o->qp_floor -= V0_QP_FLOOR_STEP;
+            if (o->qp_floor < V0_QP_FLOOR_BASE) o->qp_floor = V0_QP_FLOOR_BASE;
+            o->clean_frames = 0;
+            *floor_changed = 1;
+        }
+        return 1;
+    }
+    o->skipped++;
+    o->clean_frames = 0;
+    if (o->qp_floor < V0_QP_FLOOR_MAX) {
+        o->qp_floor += V0_QP_FLOOR_STEP;
+        if (o->qp_floor > V0_QP_FLOOR_MAX) o->qp_floor = V0_QP_FLOOR_MAX;
+        *floor_changed = 1;
+    }
+    return 0;
+}
+
+/* --------------------------------------------- rate-limited warning helper
+ * Returns 1 when a warning may be printed now (first event, then at most once
+ * per interval); events in between are only counted in *suppressed. */
+
+typedef struct {
+    uint64_t last_us;
+    int has_last;
+    unsigned suppressed;
+} v0_ratelog_t;
+
+static inline void v0_ratelog_init(v0_ratelog_t *r)
+{
+    r->last_us = 0;
+    r->has_last = 0;
+    r->suppressed = 0;
+}
+
+static inline int v0_ratelog_ok(v0_ratelog_t *r, uint64_t now_us, uint64_t interval_us)
+{
+    if (r->has_last && now_us - r->last_us < interval_us) {
+        r->suppressed++;
+        return 0;
+    }
+    r->last_us = now_us;
+    r->has_last = 1;
+    return 1;
 }
 
 #ifdef __cplusplus

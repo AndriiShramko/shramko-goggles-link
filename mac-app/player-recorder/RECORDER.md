@@ -50,7 +50,11 @@ keeps waiting for a real producer and stays cancellable instead of
 finalising an empty recording.
 
 SIGINT and SIGTERM while waiting are the same deliberate interruption as
-mid-recording: exit 1, nothing published, no staging file left behind.
+mid-recording: exit 1, nothing published, and no staging file left behind —
+with one bounded exception: the cleanup join waits at most 2 s for the writer
+queue, and against an append still wedged at that bound the hidden partial is
+removed only when the append returns. A process that exits before then leaves
+it, like any abrupt death.
 
 ## Recording and verification
 
@@ -64,6 +68,20 @@ The first accepted picture starts the writer. A single serial writer queue
 drains compressed samples within the count and byte limits, including the
 sample currently being appended. Refusals retry with a bounded wait. The
 writer uses exact rate-derived media and movie timescales.
+
+The count bound caps *queued* work, not what one `feed` may carry. A chunk
+that yields more pictures than the bound is offered in runs that fit and the
+caller waits (bounded by `maxBackpressureWait`, never a busy spin) for the
+writer to make room in between, so one oversized batch can no longer be
+mistaken for writer backpressure. The wait budget is per batch: one `feed`
+gets one `maxBackpressureWait` for its whole batch. A writer that makes no
+room within the batch's budget latches the loss through the normal overflow
+bucket — and so does a single feed whose batch cannot drain inside one
+budget, even against a writer that keeps making room; the same bytes in
+bounded chunks (for example `gl-record`'s 64 KiB reads) do complete. Both
+sides are pinned by `WriterTests`, and this is
+why library callers should supply bounded chunks. The byte bound stays a hard
+limit (a single sample larger than it can never be waited for).
 
 A known loss closes the selection at the last provable continuous prefix.
 A picture-ID hole blocks all later pictures. If the parser reports a loss
@@ -96,10 +114,13 @@ redirected from a file. A verification failure labels the retained staging
 file unvalidated. A post-commit directory flush or staging-unlink failure is
 reported separately from the successful publication.
 
-SIGINT and SIGTERM observed before publication cancel the run and clean its
-staging file. An abrupt process death can leave a hidden partial file. Later
-runs leave it alone and use their own staging path. There is no automatic
-salvage after an abrupt termination.
+SIGINT and SIGTERM observed before publication cancel the run and clean the
+staging file as soon as the writer queue is free; the cleanup join is bounded
+(2 s), and an append still wedged at the bound is abandoned with a warning —
+the staging file is then removed when that append returns. An abrupt process
+death (or an exit before the abandoned cleanup ran) can leave a hidden partial
+file. Later runs leave it alone and use their own staging path. There is no
+automatic salvage after an abrupt termination.
 
 ## Tests
 

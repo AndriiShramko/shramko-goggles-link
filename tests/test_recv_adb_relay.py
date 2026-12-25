@@ -548,7 +548,7 @@ def test_the_build_is_dynamic_android24_and_checks_the_pin():
 
 # -- the texts ------------------------------------------------------------------------------------------------------
 AFTER_EACH_POWER_ON = {
-    'en': 'after each power-on', 'cs': 'po každém zapnutí', 'de': 'nach jedem Einschalten',
+    'en': 'after each power-on', 'es': 'después de cada encendido', 'cs': 'po každém zapnutí', 'de': 'nach jedem Einschalten',
     'fr': 'après chaque mise sous tension', 'hu': 'minden bekapcsolás után', 'id': 'setiap kali goggles dinyalakan',
     'it': 'dopo ogni accensione', 'nl': 'na elke keer aanzetten', 'pl': 'po każdym włączeniu',
     'pt-BR': 'cada vez que ligar', 'ru': 'после каждого включения', 'tr': 'her açılıştan sonra',
@@ -558,7 +558,7 @@ AFTER_EACH_POWER_ON = {
 
 @pytest.mark.parametrize('lang', LANGS)
 def test_every_language_has_the_tile_message_the_album_line_and_the_power_on_step(lang):
-    assert sorted(AFTER_EACH_POWER_ON) == LANGS and len(LANGS) == 14
+    assert sorted(AFTER_EACH_POWER_ON) == LANGS and len(LANGS) == 15
     table = json.loads((I18N / (lang + '.json')).read_text(encoding='utf-8'))
     tile, album = table['shell.rx_msg_tile_off'], table['shell.rx_help_album']
     step = table['shell.rx_help_steps'].split('\n')[2]

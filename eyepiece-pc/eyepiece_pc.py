@@ -42,6 +42,7 @@ import ep_protocol as ep  # noqa: E402
 TRANSPORTS = ('eyepiece', 'tinkerglass')      # = goggles_link.TRANSPORTS (tests/test_tinkerglass_flag_off.py)
 from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, strip_filler  # noqa: E402
 from flvdemux import FlvDemuxer, NativeDemuxer  # noqa: E402
+import capture_pace  # noqa: E402
 import native_sender  # noqa: E402
 import latency  # noqa: E402
 from capture_base import ProbeContext  # noqa: E402
@@ -209,18 +210,26 @@ def find_ffmpeg(explicit=None):
     raise SystemExit('ffmpeg not found; set SHRAMKO_FFMPEG')
 
 
+# Lane 187-small, item 11: the -usage of h264_amf in this run. A Radeon RX 580 refuses to open the encoder with
+# ultralowlatency ("Encoder initialization failed with error 3") and encodes with lowlatency (nitinbngowda/OpenN3Display
+# issue #13, tests by Duocervisia on a PC: 59 pictures a second; also GPUOpen AMF issue #410). probe() tries the second word
+# when the first one is refused. An idea, no code of theirs; not measured here (no AMD card).
+AMF_USAGES = ('ultralowlatency', 'lowlatency')
+AMF_USAGE = [AMF_USAGES[0]]
+
+
 def encoder_words(encoder, preset=''):
     """The encoder's speed/latency words `_encoder_args` really passes for the plan's `preset` (u161-quality M1, lead
     29: the window shows these, never the plan's raw words). h264_nvenc 'PRESET TUNE' ('' -> 'p1 ull', 'p4' ->
     'p4 ull'), h264_qsv 'PRESET low_delay_brc' ('' -> 'veryfast low_delay_brc'), h264_amf 'ultralowlatency speed'
-    (usage, quality), libx264 'ultrafast zerolatency'; '' for an encoder without such words."""
+    (usage, quality; AMF_USAGE: 'lowlatency speed' on a card that refused the first word), libx264 'ultrafast zerolatency'; '' for an encoder without such words."""
     words = str(preset or '').split()
     if encoder == 'h264_nvenc':
         return '%s %s' % (words[0] if words else 'p1', words[1] if len(words) > 1 else 'ull')
     if encoder == 'h264_qsv':
         return '%s low_delay_brc' % next((w for w in words if w != 'low_delay_brc'), 'veryfast')
     if encoder == 'h264_amf':
-        return 'ultralowlatency speed'
+        return '%s speed' % AMF_USAGE[0]
     if encoder == 'libx264':
         return 'ultrafast zerolatency'
     return ''
@@ -720,6 +729,64 @@ BT709_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc',
 # marks only the matrix and the range, so the SPS said primaries and transfer "unspecified" (intake of #202,
 # libx264 and NVENC; the 2024 build N-113238 took the tags). setparams marks the frames; nothing is converted.
 FRAME_BT709 = ',setparams=color_primaries=bt709:color_trc=bt709'
+# Goggles 3 draw the colour of a 4:2:0 picture 2.25 px left of and 0.5 px above its brightness (#199,
+# native_sender.CHROMA_SHIFTS). The native helper takes each colour sample from where it will be drawn (its
+# --chroma-shift); the copy chains, where swscale converts the RGB, do the same with sws_chroma_shift().
+
+
+def sws_chroma_shift(shift):
+    """(swscale options, filters after format=nv12) that take each colour sample X px left of and Y px above H.264's
+    place for it; ('', '') for '' (no shift). `shift`: 'X,Y' in luma pixels, as native_sender.chroma_shift() gives it.
+
+    swscale puts the 4:2:0 colour sample of its output where out_h_chr_pos / out_v_chr_pos say, in 1/256 luma pixel
+    (-512..512; H.264's left-sited place is 0 and 128; unset, swscale centres it, 128 and 128). A shift beyond that
+    range goes in whole colour pixels (2 luma pixels each) to the chromashift filter, which moves the colour planes
+    after the conversion; the rest stays with swscale. Goggles 3's 2.25,0.5: out_h_chr_pos=-64, out_v_chr_pos=0 and
+    one colour pixel to the right (measured with ffmpeg 9.1 in tests/test_ffmpeg_chroma_shift.py: sampled at
+    -2.29 and -0.54 luma px)."""
+    if not shift:
+        return '', ''
+    x, y = (float(v) for v in shift.split(','))
+
+    def place(want, ref):
+        steps = int(round((want - ref) / 512.0))       # whole colour pixels for chromashift
+        return int(round(want - steps * 512)), -steps    # chromashift takes from the left/top for a positive amount
+    h, ch = place(-x * 256.0, 0.0)
+    v, cv = place(128.0 - y * 256.0, 128.0)
+    post = ''
+    if ch or cv:
+        post = ',chromashift=cbh=%d:cbv=%d:crh=%d:crv=%d:edge=smear,format=nv12' % (ch, cv, ch, cv)
+    return ':out_h_chr_pos=%d:out_v_chr_pos=%d' % (h, v), post
+
+
+_CHROMA_SHIFT_WHY_NOT = {}          # (ffmpeg, shift) -> '' = its filters run, else why they do not
+
+
+def runnable_chroma_shift(ffmpeg, shift, log=print):
+    """`shift` when this ffmpeg runs the filters of sws_chroma_shift(), else '': the picture then goes out as before,
+    with one log line. probe() tries the chains without a shift, so an ffmpeg that lacks an option would pass there and
+    end at the start of the picture. One 64x64 picture through the filters, once per ffmpeg and shift (50 ms with the
+    bundled 9.1). An ffmpeg of one's own can be any build (SHRAMKO_FFMPEG)"""
+    if not shift:
+        return ''
+    key = (ffmpeg, shift)
+    if key not in _CHROMA_SHIFT_WHY_NOT:
+        sws, post = sws_chroma_shift(shift)
+        graph = 'format=bgra,scale=64:64:flags=bicubic%s%s,format=nv12%s%s' % (SWS_BT709, sws, post, FRAME_BT709)
+        try:
+            r = subprocess.run([ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                                'color=red:size=64x64:rate=30', '-vf', graph, '-frames:v', '1', '-f', 'null', '-'],
+                               capture_output=True, timeout=15, creationflags=NO_WINDOW)
+            err = ' | '.join(error_lines((r.stderr or b'').decode('utf-8', 'replace').strip()))
+            why = '' if r.returncode == 0 else err or 'exit code %s' % r.returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            why = type(e).__name__
+        _CHROMA_SHIFT_WHY_NOT[key] = why
+        if why:
+            log('colour position: this ffmpeg cannot move the colour (%s); the picture is sent without it' % why)
+    return '' if _CHROMA_SHIFT_WHY_NOT[key] else shift
+
+
 # Default framing: annexb. Stage 5d (G9 fake, test laptop, NVENC copy path, idle, 3 runs each): FLV with the
 # wall-clock stamp gave A p95 131.7-133.8 ms against Annex-B 49.5-54.5 ms, so FLV stays opt-in (--framing flv).
 DEFAULT_FRAMING = 'annexb'
@@ -729,7 +796,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
                     encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False, native_opts=None,
-                    qsv_low_power=None, vbv_ms=0, cap_steps=0):
+                    qsv_low_power=None, vbv_ms=0, cap_steps=0, chroma_shift=''):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     qsv_low_power (h264_qsv off the zero-copy path): add `-low_power 1` (VDEnc). None = what probe()
@@ -749,7 +816,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
 
     gpu_path=True (ddagrab only): scale and encode on the GPU that owns the screen (see GPU_SCALE).
     owner_scale='intel'|'nvidia'|'amd' (ddagrab only): the screen's owner scales, only 1080p nv12 is
-    downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE)."""
+    downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE).
+
+    chroma_shift='X,Y': the copy chains (gdigrab, ddagrab with hwdownload) take each colour sample X px left and
+    Y px above its place, for a display that draws the colour there (sws_chroma_shift); '' = none. The chains that
+    convert on the GPU or in the encoder cannot do it and stay as they are."""
     if capture == native_sender.NATIVE:
         # keyframe_s does not apply: key pictures on request and one by time (native_sender.NATIVE_KEY_SAFETY_MS),
         # none every second; with a one-picture buffer a key picture gets its own budget
@@ -771,9 +842,10 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     upload = ',hwupload' if encoder == 'h264_vaapi' else ''
     fit += upload
     # the same fit for a grabber that hands over RGB on Windows: swscale is told the matrix (see SWS_BT709)
-    fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s,'
-                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s' % (WIDTH, HEIGHT, SWS_BT709, WIDTH, HEIGHT,
-                                                                   FRAME_BT709))
+    shift_sws, shift_post = sws_chroma_shift(chroma_shift)
+    fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s%s,'
+                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s%s' % (WIDTH, HEIGHT, SWS_BT709, shift_sws, WIDTH,
+                                                                     HEIGHT, shift_post, FRAME_BT709))
     colour = []                  # BT709_TAGS on the chains that convert with BT.709
     flv = framing == 'flv'
     # wall-clock stamp as the first filter after the grabber (ms in the FLV tag); 7.1's ddagrab
@@ -1037,9 +1109,34 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
             return ok, err
         # a failed or timed-out -low_power run says nothing about the plain command (a VDEnc/HuC init
         # can hang where the plain encoder works): try it before h264_qsv is given up (#159 F2)
+    if encoder == 'h264_amf':
+        return probe_amf(lambda: _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
+                                                            capture=capture, out='null')))
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
                           out='null', qsv_low_power=False)
     return _probe_run(cmd)
+
+
+def probe_amf(attempt):
+    """`attempt()` with ultralowlatency, then with lowlatency when the card refused it (AMF_USAGE keeps the word that
+    encoded for the session). Not after a timeout or without AMD's encoder file: another word changes nothing there.
+
+    Lane 187-small (finding 2): the word a probe of this run already settled on is sticky. When AMF_USAGE is already
+    lowlatency (this card refused ultralowlatency and encodes with lowlatency), a later background re-test on a grabber
+    that fails altogether must not write ultralowlatency back over it: it starts from lowlatency and leaves it there, so
+    a capture restart goes straight to the working path, not through the refused ultralowlatency and a ~4 s fall-back."""
+    was = AMF_USAGE[0]
+    AMF_USAGE[0] = was if was == AMF_USAGES[1] else AMF_USAGES[0]
+    ok, err = attempt()
+    if ok or err == PROBE_TIMEOUT_MSG or 'amfrt64' in err.lower():
+        return ok, err
+    if AMF_USAGE[0] != AMF_USAGES[1]:
+        AMF_USAGE[0] = AMF_USAGES[1]
+        ok2, err2 = attempt()
+        if ok2:
+            return ok2, err2
+    AMF_USAGE[0] = was if was == AMF_USAGES[1] else AMF_USAGES[0]
+    return ok, err
 
 
 PROBE_TIMEOUT_MSG = 'no frames within 25 s'
@@ -3443,6 +3540,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         if said and said != buffer_said[0]:
             buffer_said[0] = said
             args.on_stats(said)
+        # the goggles' colour offset (#199), in the copy chains only; '' for goggles not measured
+        shift = '' if gpu_path or is_native else runnable_chroma_shift(
+            ffmpeg, native_sender.chroma_shift(getattr(args, 'goggles_model', None) or ''), args.on_stats)
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
                                encoder_preset=preset, vbv_frames=vbv_frames,
                                vbv_ms=getattr(args, 'vbv_ms', None) or 0,
@@ -3453,7 +3553,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                region=getattr(args, 'region', None), pan_port=pan_port,
                                gpu_path=gpu_path, native=native,
                                framing=framing, stamp_epoch=epoch, pipe_input=pipe_input, size_lines=sized,
-                               native_opts=native_opts())
+                               native_opts=native_opts(), chroma_shift=shift)
 
     def start_pipeline(fps):
         """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""
@@ -3477,11 +3577,15 @@ def session(args, ffmpeg, capture, encoder, fps):
                       portal.input_args() if portal is not None else ())
         if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
             cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
+        pace = 0
+        if capture == 'ddagrab' and player is None and portal is None:
+            # lane 187: ffmpeg's own pace gave 71 pictures at 100 asked (capture_pace); this process says when to grab
+            cmd, pace = capture_pace.session_command(cmd, log=args.on_stats, creationflags=NO_WINDOW)
         capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
         try:
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                  stdin=portal.stdout if portal is not None else
-                                 subprocess.PIPE if (player is not None or is_native) else None,
+                                 subprocess.PIPE if (player is not None or is_native or pace) else None,
                                  creationflags=NO_WINDOW)
         except BaseException:
             if portal is not None:
@@ -3490,6 +3594,10 @@ def session(args, ffmpeg, capture, encoder, fps):
         if portal is not None:
             portal.handed_over()
             holder['portal'] = portal
+        if pace:
+            capture_pace.kill_on_exit(p)                 # lane 187 blocker 1: a hard exit of this process takes ffmpeg with it
+            holder['pacer'] = capture_pace.Pacer(p.stdin, capture_pace.panel_safe(pace))   # blocker 2: hold below the panel rate
+            holder['pacer'].start()
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         sizes = SizeLines() if sized else None
         # the native helper's start, STAT and RESULT lines: the log (log_helper) and the step policy's busy share
@@ -3566,6 +3674,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         control = holder.pop('control', None)
         lines = holder.pop('helper_lines', None)
         native_sender.quit_helper(p, control, lines)     # the native helper writes its RESULT line; then the kill
+        pacer = holder.pop('pacer', None)
+        if pacer is not None:
+            pacer.stop()
         p.kill()
         if control is not None:
             control.close()                  # after the kill: a write blocked on a full pipe ends with it

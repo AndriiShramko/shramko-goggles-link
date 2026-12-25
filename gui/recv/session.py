@@ -328,9 +328,15 @@ class ReceiveSession:
             if wait:                    # the source knows why it waits (gui/recv/screencast.py: no goggles found)
                 return _key(wait), ''
             net = self._net()
+            # #437: the source's own user-facing reason for waiting (macOS RNDIS over libusb: two matching devices
+            # refused as ambiguous, a malformed or stale SHRAMKO_USB_PORT choice; usb_notice, gui/recv/source.py)
+            # reaches the window as the message's detail. Ordinary open diagnostics stay on the wire only
+            # (usb_problem), so an absent device -- and every source without a notice (Windows, Linux, adb,
+            # screencast) -- keeps the empty detail it had on the base.
+            detail = str(getattr(self.source, 'usb_notice', '') or '')
             if net in ('several', 'needs_setup'):
-                return _key(net), ''
-            return _key('no_adapter'), ''
+                return _key(net), detail
+            return _key('no_adapter'), detail
         if phase in ('preparing', 'waiting_picture'):
             hint = getattr(self.source, 'waiting_key', None)
             key = hint() if callable(hint) else ''

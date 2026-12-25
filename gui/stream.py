@@ -91,6 +91,11 @@ ANALOG_KEEP_MODEL_TEXT = ('Analog FPV (Keep) is installed on these goggles, and 
                           'Analog FPV panel first; you can Keep it again later.')
 ANALOG_GATE_TEXTS = {'after_try': ANALOG_AFTER_TRY_TEXT, 'keep': ANALOG_KEEP_TEXT, 'keep_model': ANALOG_KEEP_MODEL_TEXT,
                      'power_cycle': ANALOG_POWER_CYCLE_TEXT}   # gui/analog.py pc_screen_gate(); else ANALOG_BUSY_TEXT
+# Lane 190 H1: Raven (its own copy of tinkerglass' daemon) runs on the goggles. = orchestrator/foreign_mods.py RAVEN_TEXT,
+# the refusal deploy raises (pinned equal by tests/test_190_foreign_mods.py). The 13 translations are machine made.
+RAVEN_RUNNING_TEXT = ('Raven is running on these goggles, and only one program can use their screen, so the PC screen did not '
+                      'start. Remove Raven first: on the goggles press "More > Uninstall Raven", or in its web flasher press '
+                      '"Remove RAVEN". Then switch the goggles off and on and start again.')
 # 172-keep-screen: a PC screen start on goggles with Analog FPV (Keep) asks P1 (orchestrator/tg_coexist.py TEXTS['P1'],
 # the same words; tests/test_gui_keep_screen_172.py pins them) instead of the Remove text. The page (shell.html
 # analogPause) shows it with Continue / Cancel; Continue = home.pause_analog(True), then the same start again.
@@ -294,6 +299,7 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           ANALOG_BUSY_TEXT: 'analog_busy', ANALOG_AFTER_TRY_TEXT: 'analog_after_try',
           ANALOG_KEEP_TEXT: 'analog_keep', ANALOG_KEEP_MODEL_TEXT: 'analog_keep_model',
           ANALOG_POWER_CYCLE_TEXT: 'analog_power_cycle',   # lane 171-analog 6a item 1
+          RAVEN_RUNNING_TEXT: 'raven_running',                                                # lane 190 H1
           ANALOG_PAUSE_TEXT: 'analog_pause',                                                  # 172-keep-screen
           ANALOG_PAUSE_END_TEXT: 'analog_pause_end',                                          # 172-c m5
           RECEIVING_TEXT: 'receiving'}                                                        # lane 181-recv
@@ -483,6 +489,7 @@ class Events:
         self._driver_said = False    # 1.6.7 F2: the NVIDIA driver notice went out (once per session)
         self._mode_said = False      # 1.6.9 C1: the exclusive-fullscreen mode change notice went out (once per session)
         self._noticed = set()        # 1.7.0 lane 3: the ids of notice_line's notices that went out (once per session)
+        self._foreign = {}           # lane 190: the other programs' mods named in this session, by their id
         self._hint = None            # the hint of the last status (a hint line re-sends the same step with its hint)
 
     def _emit(self, name, payload):
@@ -557,6 +564,7 @@ class Events:
             except Exception:  # noqa: BLE001
                 pass
             self.notice_line(s)                        # 1.7.0 lane 3: a notice only; the line's own step still follows
+            self.foreign_line(s)
             if (self.slow_draw_line(s) or self.heavy_film_line(s) or self.nvenc_driver_line(s)
                     or self.mode_change_line(s)):
                 return
@@ -686,6 +694,27 @@ class Events:
                 self._noticed.add(found[0])
             self._emit('notice', dict({'kind': self.kind, 'id': found[0], 'gpu': None, 'text': s}, **found[1]))
             return found[0]
+        except Exception:  # noqa: BLE001
+            return None
+
+    def foreign_line(self, s):
+        """Lane 190: a note of orchestrator/foreign_mods.py (another program's mod on the goggles) -> 'notice' {id
+        'foreign_mod', n = how many, mods = every one named so far [{mod, name, state, how}]}; Home builds the sentence
+        in the window's language. Returns the mod's id or None; never raises."""
+        try:
+            if ' on these goggles. It and the PC screen can disturb each other' not in s:
+                return None
+            import foreign_mods
+            found = foreign_mods.note_of(s)
+            if found is None:
+                return None
+            with self._slock:
+                if self._closed or found['mod'] in self._foreign:
+                    return found['mod']
+                self._foreign[found['mod']] = found
+                mods = list(self._foreign.values())
+            self._emit('notice', {'kind': self.kind, 'id': 'foreign_mod', 'n': len(mods), 'gpu': None, 'text': s, 'mods': mods})
+            return found['mod']
         except Exception:  # noqa: BLE001
             return None
 

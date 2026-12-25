@@ -90,6 +90,118 @@ def test_accept_does_not_emit_incomplete_units_when_the_cache_has_to_evict_them(
     assert r.accept(packet(1, 2, 8, bytes([2]))).video is None
 
 
+# --- abandon_unfinished: units preceding a completed one are counted provisionally ---
+
+def test_abandon_unfinished_keeps_units_while_nothing_has_completed():
+    r = LiveProtocol(SESSION)
+    assert r.accept(packet(0, 2, 0x1000, b'A0')).video is None
+    assert r.accept(packet(0, 2, 0x1020, b'C0')).video is None
+    assert r.abandon_unfinished() == 0, 'no unit completed: both may still be in flight'
+    assert r.dropped_units == 0
+    assert r.accept(packet(1, 2, 0x1008, b'A1')).video == b'A0A1'   # the unfinished one was kept
+
+
+def test_abandon_unfinished_counts_the_gap_before_a_completed_unit_and_keeps_the_tail():
+    r = LiveProtocol(SESSION)
+    assert r.accept(packet(0, 2, 0x1000, b'A0')).video is None      # A: part 0 of 2, stuck
+    assert r.accept(packet(0, 2, 0x1010, b'B0')).video is None
+    assert r.accept(packet(1, 2, 0x1018, b'B1')).video == b'B0B1'   # B: complete
+    assert r.accept(packet(0, 2, 0x1020, b'C0')).video is None      # C: after the last complete
+    assert r.dropped_units == 0, 'nothing was evicted: the cache holds three units'
+    assert r.abandon_unfinished() == 1, 'A alone: C may still be in flight'
+    assert r.dropped_units == 1
+    assert r.abandon_unfinished() == 0, 'a counted unit stays marked: never counted twice'
+    assert r.accept(packet(1, 2, 0x1028, b'C1')).video == b'C0C1'   # the kept tail still completes
+
+
+def test_abandon_unfinished_orders_by_arrival_so_a_wrapped_gap_is_counted():
+    r = LiveProtocol(SESSION)
+    # A begins at 0xFFF8; its missing part 1 would carry sequence 0 (past the wrap). B follows.
+    assert r.accept(packet(0, 2, 0xFFF8, b'A0')).video is None
+    assert r.accept(packet(0, 2, 0x0010, b'B0')).video is None
+    assert r.accept(packet(1, 2, 0x0018, b'B1')).video == b'B0B1'
+    # A's numeric key (0xFFF8) is above B's (0x0010); arrival order is what counts: A is the gap.
+    assert r.abandon_unfinished() == 1
+    assert r.dropped_units == 1
+
+
+def test_a_late_part_joins_an_abandoned_unit_and_a_completion_is_not_lost():
+    """One count for one logical unit: the late part joins what had arrived, the unit is
+    delivered when it completes, and it does not stay counted as dropped."""
+    r = LiveProtocol(SESSION)
+    assert r.accept(packet(0, 2, 0x1000, b'A0')).video is None
+    assert r.accept(packet(0, 1, 0x1010, b'B0')).video == b'B0'
+    assert r.abandon_unfinished() == 1                              # A counted, kept where it stands
+    assert r.accept(packet(1, 2, 0x1008, b'A1')).video == b'A0A1'   # the late part joins A0: delivered
+    assert r.accept(packet(0, 1, 0x1018, b'C0')).video == b'C0'     # a completed unit behind it
+    assert r.abandon_unfinished() == 0, 'the same logical A is never counted a second time'
+    assert r.dropped_units == 0, 'A completed after all: it must not stay counted as lost'
+    assert r.accept(packet(0, 1, 0x1010, b'B0')).video is None, 'B: a retransmit is still deduplicated'
+
+
+def test_an_abandoned_unit_that_never_completes_is_counted_once_even_when_evicted():
+    r = LiveProtocol(SESSION)
+    assert r.accept(packet(0, 3, 0x1000, b'A0')).video is None      # A: two of three parts missing
+    assert r.accept(packet(0, 1, 0x1010, b'B0')).video == b'B0'
+    assert r.abandon_unfinished() == 1
+    assert r.accept(packet(1, 3, 0x1008, b'A1')).video is None      # still one part short
+    for i in range(40):                                             # enough units to evict A
+        assert r.accept(packet(0, 1, 0x2000 + 16 * i, bytes([i]))).video is not None
+    assert r.dropped_units == 1, 'evicting a counted unit adds no second count'
+    assert len(r._units) <= LiveProtocol._MAX_UNITS, 'the cache stays bounded as before'
+
+
+def test_a_counted_unit_that_straddles_the_wrap_completes_as_without_the_method():
+    r = LiveProtocol(SESSION)                                       # A spans 0xFFF8 and 0x0000
+    assert r.accept(packet(0, 2, 0xFFF8, b'A0')).video is None
+    assert r.accept(packet(0, 1, 0x0010, b'B0')).video == b'B0'
+    assert r.abandon_unfinished() == 1
+    assert r.accept(packet(1, 2, 0x0000, b'A1')).video == b'A0A1'   # (0 - 8) & 0xffff = 0xFFF8: joins A
+    assert r.dropped_units == 0
+    control = LiveProtocol(SESSION)                                      # control: this code, method never called
+    assert control.accept(packet(0, 2, 0xFFF8, b'A0')).video is None
+    assert control.accept(packet(0, 1, 0x0010, b'B0')).video == b'B0'
+    assert control.accept(packet(1, 2, 0x0000, b'A1')).video == b'A0A1'
+    assert control.dropped_units == r.dropped_units and control.video_bytes == r.video_bytes
+
+
+def test_a_later_unit_reusing_an_abandoned_key_behaves_as_without_the_method():
+    # The reusing unit has the abandoned one's part count (its part 1 comes first), or another
+    # (a single-part packet whose key is the abandoned unit's). Without the call, both are merged into
+    # the cached unit: the first completes it (count comes back), the second is ignored for the
+    # count mismatch (the unit stays counted, once).
+    for count, want, left in ((2, b'A0D1', 0), (1, None, 1)):
+        r, control = LiveProtocol(SESSION), LiveProtocol(SESSION)
+        assert r.accept(packet(0, 2, 0x1000, b'A0')).video is None
+        assert r.accept(packet(0, 1, 0x1010, b'B0')).video == b'B0'
+        assert r.abandon_unfinished() == 1
+        reused = packet(1, 2, 0x1008, b'D1') if count == 2 else packet(0, 1, 0x1000, b'D0')
+        assert control.accept(packet(0, 2, 0x1000, b'A0')).video is None
+        assert control.accept(packet(0, 1, 0x1010, b'B0')).video == b'B0'
+        assert r.accept(reused).video == want
+        assert control.accept(reused).video == want                      # the same as the control instance
+        assert r.dropped_units == left, 'a delivered late unit uncounts; an ignored one stays counted'
+        assert r.abandon_unfinished() == 0, 'a kept counted unit is never counted a second time'
+
+
+def test_a_late_completion_is_delivered_in_completion_order_as_without_the_method():
+    seq = [packet(0, 2, 0x1000, b'A0'), packet(0, 1, 0x1010, b'B0'),
+           packet(0, 1, 0x1020, b'C0'), packet(1, 2, 0x1008, b'A1')]
+    got, plain = [], []
+    r, control = LiveProtocol(SESSION), LiveProtocol(SESSION)
+    for k, p in enumerate(seq):
+        v = r.accept(p).video
+        if v is not None:
+            got.append(v)
+        if k == 2:
+            assert r.abandon_unfinished() == 1     # A counted between C and A's own late part
+        v = control.accept(p).video
+        if v is not None:
+            plain.append(v)
+    assert got == [b'B0', b'C0', b'A0A1'] == plain, 'no reordering: A comes last, when it completes'
+    assert r.dropped_units == 0 == control.dropped_units
+
+
 def _confirmation(session):
     """The 8-byte type-0 packet the goggles send to confirm a subscription."""
     conf = bytearray(8)

@@ -2,6 +2,7 @@
 Fake USB devices behind the real Goggles.open() and detect(), and a copy of /sys as a real Integra shows it (Kubuntu);
 no goggles, no adb."""
 import importlib.util
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,6 +32,8 @@ class Interface(list):
 
 def plug(root, place, product, layout, pid='0020'):
     """One device as Linux shows it in /sys/bus/usb/devices."""
+    if os.name == 'nt':
+        pytest.skip('Linux names an interface 1-1:1.0; Windows allows no colon in a directory name')
     dev = root / place
     dev.mkdir()
     for name, value in (('idVendor', '2ca3'), ('idProduct', pid), ('product', product)):

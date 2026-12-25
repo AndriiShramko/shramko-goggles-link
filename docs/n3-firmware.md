@@ -113,6 +113,11 @@ This program cannot roll back firmware and does not try.
 
 - If DJI Assistant 2 offers an older version for your N3 in its firmware list, choosing it there is DJI's own way
   back. We have not checked which versions it offers for the N3.
+- From 01.00.1000 and newer to 01.00.0900: an
+  [analysis of the firmware files by LAP87](https://github.com/LAP87/OpenDJI/blob/main/findings/firmware/zv300-firmware-matrix.md)
+  (OpenDJI) found that the protection against older versions is switched off in every version up to 01.00.1300, and names
+  DJI Assistant 2 as the way back. That comes from reading the files. We know of nobody who has reported doing it, and we
+  have no N3 to check it on: this is information, not a promise.
 - If DJI's tools offer no older version, there is no safe way back. Do not force an older version with unofficial
   tools: that can leave the goggles unusable.
 - A new DJI update can change anything on this page.

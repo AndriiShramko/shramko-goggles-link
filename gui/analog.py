@@ -46,7 +46,7 @@ from gui import analog_runner as ar
 GOGGLES3_DEVICE = 'e3t_zv902'
 GOGGLES3_CODE = 'zv902'             # the model code of its USB identity answer "E3T ZV902" (item 6)
 DJI_VID = 0x2CA3
-TINKERGLASS_REV = 'REV_0540'
+TINKERGLASS_REVS = ('REV_0540', 'REV_0541', 'REV_0542')     # = tinkerglass_guard.MODE_BCDS (a test keeps them equal)
 GETPROP_TIMEOUT_S = 10
 LABEL_PREFIX = 'gl-'
 MODEL_NAMES = {'zv901': 'DJI Goggles Integra', 'zv900': 'DJI Goggles 2', 'zv300': 'DJI Goggles N3'}
@@ -389,7 +389,7 @@ def usb_census(nodes):
     out = []
     for key, d in devs.items():
         code, verdict = device_profiles.classify_usb(d['bus_name'], {})
-        tg = any(TINKERGLASS_REV in h for h in d['hwids'])
+        tg = any(rev in h for h in d['hwids'] for rev in TINKERGLASS_REVS)
         adb = winpnp.mode(d['nodes']) == 'adb'
         out.append({'key': key, 'bus_name': d['bus_name'], 'code': code, 'verdict': verdict, 'tinkerglass': tg,
                     'g3': tg or verdict == 'zv902', 'adb': adb,

@@ -120,6 +120,15 @@ public struct ReceiveStatus: Equatable, Sendable {
     public init() {}
 }
 
+extension ReceiveStatus {
+    /// The helper's own reason while it waits for the link (#437: two matching devices refused as ambiguous, a
+    /// malformed or stale SHRAMKO_USB_PORT choice -- the `detail` of the waiting_link `receive` line); nil when
+    /// the helper reports none, and the tab keeps its own cable advice.
+    public var waitingLinkNotice: String? {
+        phase == .waitingLink && !detail.isEmpty ? detail : nil
+    }
+}
+
 /// A line the receiving helper wrote to its stderr.
 public enum ReceiveLine: Equatable, Sendable {
     case status(ReceiveStatus)

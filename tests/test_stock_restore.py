@@ -136,7 +136,7 @@ def test_uninstall_brings_stock_dji_glasses_back_before_rm_and_drops_pid(monkeyp
     i_loop = c.index(f'kill -9 26511 2>/dev/null; rm -f {PID}')
     i_ui = c.index('kill 27002')
     i_start = c.index('start dji_glasses')
-    assert i_loop < i_ui < i_start < c.index('mount -o remount,rw /vendor') < c.index('rm -rf /vendor/natartos')
+    assert i_loop < i_ui < i_start < c.index('mount -o remount,rw /vendor') < [x.startswith('rm -f /vendor/natartos/') for x in c].index(True)
     assert adb.ui['ours'] == [] and adb.ui['loop'] == [] and adb.ui['svc'] == 'running'
     assert PID not in adb.files                       # D5
     assert 'own dji_glasses again' in '\n'.join(lines)
@@ -162,7 +162,7 @@ def test_stock_not_back_prints_recovery_and_uninstall_still_removes(monkeypatch)
     assert any('RECOVERY-TEXT' in s for s in said)
     adb = left_permissive(ui=dict(G8_UI, no_start=True))
     err, lines = run_uninstall(adb, monkeypatch, permissive=lambda adb, log=print: True)
-    assert err is None and 'rm -rf /vendor/natartos' in adb.calls
+    assert err is None and any(c.startswith('rm -f /vendor/natartos/') for c in adb.calls)
     assert any('RECOVERY-TEXT' in s for s in lines)
 
 
