@@ -150,7 +150,9 @@ def test_goggles3_and_n3_paths_never_read_it():
                   if '_upstream' not in p.parts and 'tests' not in p.parts and 'integra-measure' not in p.parts
                   and (FLAG in p.read_text(encoding='utf-8', errors='replace')
                        or 'import integra_native' in p.read_text(encoding='utf-8', errors='replace')))
-    assert hits == ['orchestrator/bridge_goggles2.py', 'orchestrator/integra_native.py', 'shramko_goggles_link.py']
+    # screen_region (#41) names the flag only to refuse it next to --region
+    assert hits == ['orchestrator/bridge_goggles2.py', 'orchestrator/integra_native.py',
+                    'orchestrator/screen_region.py', 'shramko_goggles_link.py']
 
 
 # ---- the Integra only, by its USB bus name -----------------------------------------------------------------------
