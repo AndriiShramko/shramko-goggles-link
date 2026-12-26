@@ -280,11 +280,18 @@ def test_scripts_are_plain_readable_shell():
     # namespace), so the stop scripts kill it by command line like the DUML stop command does.
     assert "pkill -9 -f 'nc -l'" in n3_adb.STOP_ROOT_SH and 'netstat' not in n3_adb.STOP_ROOT_SH
     assert '%s/stop_root.sh' % n3_adb.TMP in n3_adb.STOP_ROOT_SH
-    # --stop kills the listener (nc + its respawn wrapper); it does NOT touch sys.usb.config (B-063)
+    # rows 1/2/5: STOP_ROOT_SH (the close-listener script) removes itself and every file its push
+    # created (.b64, .out), so nothing of ours is left behind.
+    assert '%s/stop_root.sh.b64' % n3_adb.TMP in n3_adb.STOP_ROOT_SH
+    assert '%s/stop_root.sh.out' % n3_adb.TMP in n3_adb.STOP_ROOT_SH
+    # --stop stage 1 (STOP_REVERT_SH) reverts the screen but does NOT kill the listener: the PC must
+    # still read the verdict (SCREEN_OK / SCREEN_FAIL) over the channel; stage 2 closes it. It does NOT
+    # touch sys.usb.config (B-063).
     assert n3_adb.STOP_REVERT_SH.startswith('#!/system/bin/sh')
-    assert "pkill -9 -f 'nc -l'" in n3_adb.STOP_REVERT_SH and 'netstat' not in n3_adb.STOP_REVERT_SH
+    assert "pkill -9 -f 'nc -l'" not in n3_adb.STOP_REVERT_SH
+    assert 'netstat' not in n3_adb.STOP_REVERT_SH
     assert 'setprop sys.usb.config' not in n3_adb.STOP_REVERT_SH  # decision 3: no composition rebuild
-    assert 'rm -f $D/stop_revert.sh' in n3_adb.STOP_REVERT_SH
+    assert 'echo SCREEN_OK' in n3_adb.STOP_REVERT_SH and 'echo SCREEN_FAIL' in n3_adb.STOP_REVERT_SH
     # review of #235: --stop must also restore the DJI screen the video path took over. The video path
     # is now our OpenN3Display-style receiver (n3_video0_rx), restored its way (setprop dji.glasses_service 1).
     # Lead decision 4 (review 39): the receiver is killed BY ITS FULL PATH, never a bare name and never a PID,
@@ -309,26 +316,155 @@ def test_stop_listener_runs_its_script():
     assert any(c.startswith('setsid sh %s' % path) for c in cmds)
 
 
-def test_stop_and_revert_kills_listener_and_restores_stock():
-    cmds = []
-    want = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
-
+def _stop_shot(size, verdict='SCREEN_OK', leftover='', cmds=None):
+    """A scripted one_shot for stop_and_revert: the real size for push_script's wc -c, the screen
+    verdict for the `cat` read, `leftover` for the `ls` that confirms cleanup, 'started' for the
+    detached run, and 'uid=0(root)' for id."""
     def shot(cmd):
-        cmds.append(cmd)
-        return want if 'wc -c <' in cmd else 'started'
+        if cmds is not None:
+            cmds.append(cmd)
+        if 'wc -c <' in cmd:
+            return size
+        if 'cat ' in cmd:
+            return verdict
+        if 'ls ' in cmd:
+            return leftover
+        if cmd == 'id':
+            return 'uid=0(root)'
+        if 'setsid sh ' in cmd:
+            return 'started'
+        return ''
+    return shot
 
-    assert n3_adb.stop_and_revert(log=_log, one_shot=shot) == 0
-    assert cmds[0] == 'id'                      # it checked the command channel first
-    path = '%s/stop_revert.sh' % n3_adb.TMP
-    assert any(path in c for c in cmds)
-    assert any(c.startswith('setsid sh %s' % path) for c in cmds)
+
+def test_stop_and_revert_confirms_screen_cleanup_and_close():
+    # The full happy path: id answers, the revert runs, the screen comes back (SCREEN_OK), the helper
+    # files are gone, and after the close the port stops answering -> 0.
+    cmds = []
+    size = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
+
+    def connector(addr, timeout=None):
+        raise OSError(10061, 'refused')          # after the close the port no longer answers
+
+    assert n3_adb.stop_and_revert(log=_log, one_shot=_stop_shot(size, cmds=cmds),
+                                  connector=connector) == 0
+    joined = '\n'.join(cmds)
+    assert cmds[0] == 'id'                       # it checked the command channel first
+    assert 'setsid sh %s/stop_revert.sh' % n3_adb.TMP in joined
+    assert any('cat %s/stop_revert.sh.out' % n3_adb.TMP in c for c in cmds)
+    assert any('rm -f' in c and 'stop_revert.sh' in c for c in cmds)
+    assert any(c.startswith('ls ') for c in cmds)
+    assert any('pkill -9 -f "nc -l"' in c for c in cmds)   # the detached close command
 
 
 def test_stop_and_revert_reports_an_unreachable_listener():
+    said = []
+
     def shot(cmd):
         raise OSError(10061, 'refused')
 
+    assert n3_adb.stop_and_revert(log=said.append, one_shot=shot) == 1
+    assert any('did not answer' in m and 'off and on' in m for m in said)
+
+
+def test_stop_and_revert_reports_a_failed_screen(monkeypatch):
+    size = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
+    monkeypatch.setattr(n3_adb.time, 'sleep', _noop)
+    assert n3_adb.stop_and_revert(log=_log, one_shot=_stop_shot(size, verdict='SCREEN_FAIL')) == 1
+
+
+def test_stop_and_revert_returns_1_when_no_screen_verdict(monkeypatch):
+    size = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
+    monkeypatch.setattr(n3_adb.time, 'sleep', _noop)
+    assert n3_adb.stop_and_revert(log=_log, one_shot=_stop_shot(size, verdict='')) == 1
+
+
+def test_stop_and_revert_returns_1_when_push_script_fails():
+    def shot(cmd):
+        return 'wrong-size' if 'wc -c <' in cmd else ('uid=0(root)' if cmd == 'id' else '')
+
     assert n3_adb.stop_and_revert(log=_log, one_shot=shot) == 1
+
+
+def test_stop_and_revert_returns_1_when_revert_does_not_start():
+    size = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
+
+    def shot(cmd):
+        if 'wc -c <' in cmd:
+            return size
+        if cmd == 'id':
+            return 'uid=0(root)'
+        return ''                                # run_detached never sees 'started'
+
+    assert n3_adb.stop_and_revert(log=_log, one_shot=shot) == 1
+
+
+def test_stop_and_revert_returns_1_when_cleanup_is_not_confirmed(monkeypatch):
+    size = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
+    monkeypatch.setattr(n3_adb.time, 'sleep', _noop)
+    assert n3_adb.stop_and_revert(log=_log, one_shot=_stop_shot(size, leftover='stop_revert.sh')) == 1
+
+
+def test_stop_and_revert_returns_1_when_the_port_stays_open(monkeypatch):
+    size = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
+    monkeypatch.setattr(n3_adb.time, 'sleep', _noop)
+
+    def connector(addr, timeout=None):
+        return FakeConn('')                      # still answers: the channel never closed
+
+    assert n3_adb.stop_and_revert(log=_log, one_shot=_stop_shot(size), connector=connector) == 1
+
+
+def test_stop_and_revert_returns_1_on_an_always_started_shot(monkeypatch):
+    # The old "convenient" shot that answers 'started' to everything must no longer give 0: it never
+    # produces a SCREEN_OK verdict.
+    size = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
+    monkeypatch.setattr(n3_adb.time, 'sleep', _noop)
+
+    def shot(cmd):
+        return size if 'wc -c <' in cmd else 'started'
+
+    assert n3_adb.stop_and_revert(log=_log, one_shot=shot) == 1
+
+
+def test_clean_helpers_removes_every_helper_file():
+    # rows 1/2/5: the cleanup command names every helper file STOP_HELPER_FILES lists, and confirms
+    # with `ls` that none is left.
+    cmds = []
+
+    def shot(cmd):
+        cmds.append(cmd)
+        return ''
+
+    assert n3_adb._clean_helpers(shot) is True
+    assert len(cmds) == 2
+    for name in n3_adb.STOP_HELPER_FILES:
+        assert ('%s/%s' % (n3_adb.TMP, name)) in cmds[0]
+        assert ('%s/%s' % (n3_adb.TMP, name)) in cmds[1]
+
+
+def test_clean_helpers_reports_a_leftover():
+    def shot(cmd):
+        return 'stop_revert.sh' if cmd.startswith('ls ') else ''
+
+    assert n3_adb._clean_helpers(shot) is False
+
+
+def test_activation_clears_stale_helper_files(monkeypatch):
+    # rows 1/2/5: once the channel is up, a successful activation clears helper files a previous,
+    # cut-short run left behind (best effort: it must not fail the activation).
+    monkeypatch.setattr(n3_adb, 'spawn_shell', lambda *a, **k: True)
+    monkeypatch.setattr(n3_adb, 'ensure_host_ip', lambda log=None: 'OK')
+    monkeypatch.setattr(n3_adb, 'wait_for_shell', lambda **k: True)
+    cmds = []
+
+    def shot(cmd):
+        cmds.append(cmd)
+        return 'uid=0(root)'
+
+    assert n3_adb.activate(FakeLink(), log=_log, one_shot=shot, sleeper=_noop) == 0
+    assert any('rm -f' in c and 'stop_root.sh' in c for c in cmds)
+    assert any(c.startswith('ls ') for c in cmds)
 
 
 def test_stop_device_script_stops_the_openn3display_receiver():
