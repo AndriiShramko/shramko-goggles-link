@@ -328,3 +328,19 @@ def test_an_edited_film_and_a_wrong_film_are_refused(film):
     with pytest.raises(light_delay.Refuse) as e:
         film_read.read_film(frames[:3000] // 50 + 500, [TRUE_FPS], dict(doc, runs=doc['runs'][3:]))
     assert e.value.code == 'no_pattern'
+
+
+def test_the_reader_names_a_missing_empty_or_broken_log(tmp_path, capsys):
+    """A mistyped path or a cut log gives one line with the file, not a traceback."""
+    import film_read
+    log = tmp_path / 'film-log.json'
+    for text in (None, '', '{"format":'):
+        if text is None:
+            log.unlink(missing_ok=True)
+        else:
+            log.write_text(text, encoding='utf-8')
+        assert film_read.main(['--film', 'unused.mov', '--log', str(log), '--out', str(tmp_path / 'out')]) == 2
+        captured = capsys.readouterr()
+        lines = captured.out.strip().splitlines()
+        assert len(lines) == 1 and lines[0].startswith('film_read: %s: ' % log)
+        assert 'Traceback' not in captured.err
