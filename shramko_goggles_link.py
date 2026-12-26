@@ -1780,25 +1780,81 @@ def bridge_import_stop():
         raise Fatal(BRIDGE_UNAVAILABLE_TEXT) from None
 
 
-def bridge_setup_driver(dev):
+# B-009: before a driver setup Windows gets the time reach_service_mode gives it (a DJI driver this PC has is attached some
+# seconds after the first plug-in and must win), longer while it has not finished looking (every code but 28, "no driver
+# found"); after the setup the interface gets BRIDGE_BACK_ROUNDS seconds to come back.
+BRIDGE_SETTLE_ROUNDS, BRIDGE_PENDING_ROUNDS, BRIDGE_SETTLE_S = 4, 20, 1.5
+BRIDGE_BACK_ROUNDS = 20
+NO_DRIVER_FOUND = (0, 28)      # Device Manager codes of an interface Windows is done with
+
+
+def bridge_setup_driver(dev, chosen=False, choice=''):
     """One-button law for the Integra / Goggles 2 path: if the goggles' control interface (MI_04) has no
-    driver yet, bind Microsoft's own WinUSB (one Windows permission prompt), exactly as the Goggles 3 path
-    does. A driver the person set up themselves - DJI's own, or any other - is never replaced. Returns the
-    device entry to use (re-read after a bind, so the run opens through the driver that is there now)."""
+    driver at all, bind Microsoft's own WinUSB (one Windows permission prompt), exactly as the Goggles 3 path
+    does. A driver that is there - DJI's own, or any other, working or not - is never replaced. Returns the
+    device entry to use (re-read after a bind, so the run opens through the driver that is there now).
+
+    B-009: goggles whose USB name says no model (e3t: an Integra, a Goggles 2 or a Goggles 3) cannot be asked who they
+    are without a driver. They get one only when the person chose this path (`chosen`); the first packet is still
+    the identity request, and goggles that answer as a Goggles 3 are handed over (hand_over.py), whose path uses the same
+    WinUSB on the same interface. `choice`: bridge_goggles2.goggles_choice. With several DJI devices on USB nothing is
+    set up unless it names exactly this one; run_bridge then says which question is open."""
     import bridge_goggles2 as bridge
+    import device_profiles
     import winpnp
-    if not dev.get('code'):
-        # A device whose USB name does not name the model (e3t: a Goggles 3 or an Integra) is never given a
-        # driver before it is asked who it is (hand_over, device-safety rule 2). Only a confirmed Integra /
-        # Goggles 2 gets WinUSB bound here.
-        return dev
     node = bridge.control_node(dev)
-    if node is None or bridge.driver_state(node) != 'none' or not node.get('id'):
+    if not bridge.no_driver(node) or not node.get('id'):
         return dev
+    if not dev.get('code') and not (chosen and device_profiles.named_e3t(dev)):
+        return dev
+    settled = _bridge_settled(bridge, winpnp, dev, node, choice)
+    if settled is not None:
+        return settled
     log_only('bridge path: the control interface has no driver; setting up WinUSB (one-button)')
-    setup_winusb(node['id'], 'WinUsb Device', 'bridge control interface (no driver)')
-    picked = winpnp.pick_device(winpnp.usb_nodes(), dev.get('bus_name') or None, dev.get('port') or None)
-    return picked or dev
+    done = setup_winusb(node['id'], 'WinUsb Device', 'bridge control interface (no driver)')
+    for n in range(BRIDGE_BACK_ROUNDS if done else 1):
+        if n:
+            time.sleep(1.0)
+        picked = winpnp.pick_device(winpnp.usb_nodes(), dev.get('bus_name') or None, dev.get('port') or None)
+        if picked and _bridge_link_there(winpnp, bridge.control_node(picked)):
+            return picked
+    log_only('bridge path: %s' % ('the control interface did not come back after the setup' if done
+                                  else 'no driver was set up'))
+    raise Fatal(bridge.USB_BACK_LATE_TEXT if done else
+                '%s\n  %s' % (bridge.NO_USB_DRIVER_TEXT, bridge.NOTHING_CHANGED_TEXT))
+
+
+def _bridge_settled(bridge, winpnp, dev, node, choice):
+    """None when Windows is done with `node` (MI_04 of `dev`) and it still has no driver. Otherwise the device entry to go
+    on with and no driver is set up: Windows attached one by itself, the goggles left, or the device rule refuses."""
+    bus, port, want = dev.get('bus_name') or '', dev.get('port') or '', node['id'].upper()
+    for n in range(1, BRIDGE_PENDING_ROUNDS + 1):
+        nodes = winpnp.usb_nodes()
+        try:
+            if bridge.check_one_device(lambda: winpnp.dji_devices(nodes), bus, port, choice) is False:
+                return dev
+        except bridge.DeviceRefused:       # run_bridge checks the same before it opens anything, and says it
+            return dev
+        now = next((x for x in nodes if x['id'].upper() == want), None)
+        if now is None:
+            return dev
+        if not bridge.no_driver(now):
+            log_only('bridge path: Windows attached the driver %s by itself' % now['service'])
+            return winpnp.pick_device(nodes, bus or None, port or None) or dev
+        if n >= BRIDGE_SETTLE_ROUNDS and now.get('problem') in NO_DRIVER_FOUND:
+            break
+        if n == 6:
+            say('Windows is still setting up the goggles\' USB connection. Waiting...')
+        time.sleep(BRIDGE_SETTLE_S)
+    return None
+
+
+def _bridge_link_there(winpnp, node):
+    """True when MI_04 has a working driver and, on WinUSB, Windows shows the interface the link opens."""
+    service = ((node or {}).get('service') or '').strip().lower()
+    if not service or node.get('problem'):
+        return False
+    return service != 'winusb' or any(winpnp.interface_path(g, node['id']) for g in winpnp.interface_guids(node['id']))
 
 
 def bridge_path(argv):
@@ -1809,7 +1865,8 @@ def bridge_path(argv):
     classify): the caller continues with the 1.3.1 path, which stays as it is. False as well for a device whose
     name says no model and that answered "E3T ZV902" (1.6.7 F3): hand_over keeps it, and that path asks it again
     before anything else. Without the flag this is never
-    called. The bridge path never binds a driver and sends only heartbeat, identity, simulator mode, video.
+    called. The bridge path sets up a driver only where MI_04 has none (bridge_setup_driver) and sends only heartbeat,
+    identity, simulator mode, video.
     A running DJI Assistant 2 stops the run before anything more is sent (assistant_gate); a busy claim stops it too
     (D17)."""
     bridge_import_stop()                 # module missing or broken: the "not available" text at once
@@ -1842,7 +1899,9 @@ def bridge_path(argv):
             remember_device(device_profiles.lookup(dev['code']).name)       # contract 6, hook 2
         raise Fatal(not_goggles3_text(dev['bus_name'], dev['code'], bridge_run_of(argv)))
     assistant_gate()           # opened while this waited for the goggles: nothing more is sent to them
-    dev = bridge_setup_driver(dev)   # one-button: bind WinUSB on MI_04 if it has no driver (never replaces one)
+    # one-button: bind WinUSB on MI_04 if it has no driver (never replaces one); the flag that leads here is the
+    # person's choice of this path (B-009)
+    dev = bridge_setup_driver(dev, chosen=True, choice=bridge.goggles_choice(argv))
     ffmpeg = None
     try:
         import eyepiece_pc

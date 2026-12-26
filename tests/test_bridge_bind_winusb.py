@@ -1,7 +1,7 @@
 """One-button law: on the Integra / Goggles 2 path the launcher binds Microsoft's WinUSB on MI_04 when it
 has no driver (as the Goggles 3 path does), never replaces a driver the person set up, and never binds on
-the ambiguous e3t device (no model in its USB name). bridge_setup_driver does only that; nothing is opened
-or sent here."""
+the ambiguous e3t device (no model in its USB name) unless the person chose this path (B-009:
+tests/test_b009_integra_no_driver.py). bridge_setup_driver does only that; nothing is opened or sent here."""
 import os
 import sys
 
@@ -24,7 +24,16 @@ def rig(monkeypatch):
     monkeypatch.setattr(sl, 'log_only', lambda *a, **k: None)
     monkeypatch.setattr(sl, 'setup_winusb', lambda inst, model, why: setups.append((inst, model)) or True)
     import winpnp
-    monkeypatch.setattr(winpnp, 'usb_nodes', lambda present=True: [])
+    # Windows as it lists these goggles (B-009: the launcher looks again before and after the setup)
+    parent = 'USB\\VID_2CA3&PID_0020\\SIM'
+    monkeypatch.setattr(winpnp, 'usb_nodes', lambda present=True: [
+        dict(id=parent, mi=None, service='usbccgp', cls='USB', name='', bus_name='GogglesIntegra-1', problem=0,
+             parent='', location='Port_#0003'),
+        dict(id='USB\\VID_2CA3&PID_0020&MI_04\\SIM', mi=4, service='', cls='', name='', bus_name='', problem=28,
+             parent=parent, location='')])
+    monkeypatch.setattr(winpnp, 'interface_guids', lambda inst: ['{SIM}'])
+    monkeypatch.setattr(winpnp, 'interface_path', lambda guid, inst: '\\\\?\\sim')
+    monkeypatch.setattr(sl.time, 'sleep', lambda s: None)
     return setups, monkeypatch, winpnp
 
 

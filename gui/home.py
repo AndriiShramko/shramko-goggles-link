@@ -50,7 +50,9 @@ E3T_TEXT = ('DJI goggles connected ({name}): a Goggles 3 or a Goggles Integra, t
 E3T_NODRIVER_TEXT = ('DJI goggles found ({name}): a Goggles 3 or a Goggles Integra, their USB name does not say which. '
                      'Windows has no working USB driver for them, so their model cannot be read; nothing was sent to '
                      'them. DJI Goggles 3 that were switched on by charging can show like this: switch them on with the '
-                     'power button and connect them again. A Goggles Integra needs the USB driver of DJI Assistant 2.')
+                     'power button and connect them again. For a Goggles Integra open the Goggles screen and press Start '
+                     'there: if Windows has no USB driver for them, the program sets it up by itself (Windows asks once, '
+                     'click Yes).')
 # 172-n3 (Andrey 14.12: "В программе я вижу только Google 3 и Integra… Почему там нету упоминаний, что N3 тоже
 # работает?"). An N3 (code zv300) is its own Home state: never the Goggles-3 "ready + Start" path (the launcher
 # refuses zv300 for the receiver anyway, but Home must not look like it would stream to it). It gets a truthful
@@ -115,7 +117,8 @@ def goggles_on_usb(bus_name=None):
 
 def e3t_on_usb(nodes):
     """1.7.1 field finding: Home for the one e3t device with the layout Goggles 3 and Integra share, as the console
-    treats it (device_profiles.asks_model). No usable driver: the console refuses, so no Start here either. DJI's driver
+    treats it (device_profiles.asks_model). No usable driver: the console refuses, so no Start here either (B-009: the
+    Goggles screen's Start, the chosen Integra path, sets the driver up). DJI's driver
     (libusb0_device): Start runs the bridge session, which asks the model first (Integra: its picture; Goggles 3: handed
     over to the Goggles 3 path). Another usable driver (WinUSB): Start runs the Goggles 3 session, which asks the model
     first and refuses anything but a Goggles 3, as the console does. None: not that device (two DJI devices, ...)."""
