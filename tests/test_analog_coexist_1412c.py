@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import deploy_goggles3 as dg
+import foreign_mods
 import test_analog_read as trd
 import tg_coexist as tc
 from gui import analog, stream
@@ -111,7 +112,9 @@ def test_folder_gone_with_the_analog_in_memory_refuses_with_the_power_cycle_text
     got, calls = gate(base(**dict(GONE, **IN_MEMORY[name])), monkeypatch)
     assert isinstance(got, tc.TgRefused), got
     assert got.text == dg.ANALOG_IN_MEMORY_TEXT
-    assert calls == [tc.TG_STATE]                       # read-only: no write, no kill, no `tgd status`
+    # read-only: no write, no kill, no `tgd status`. Lane 190 H1: the refusal then asks one more read, whether it is
+    # Raven's tgd; this StateAdb does not answer it, so the text stays (tests/test_190_foreign_mods.py has the answers)
+    assert calls == [tc.TG_STATE, foreign_mods.probe_command(foreign_mods.load())]
     assert session['tg_refused'] is True                # zero writes in this run: its stop hook sends nothing
 
 

@@ -1,6 +1,6 @@
 # Call for N3 owners: a 10-minute USB test
 
-The N3 is not supported. Owners can help the research with the experimental tools (off by default).
+The N3 is in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; we have no N3 and did not check it ourselves. Owners can help the research with the experimental tools (off by default).
 If you own **DJI Goggles N3** and a Windows PC, you can help us with one short test.
 Nothing needs to work perfectly — a report that says "it did not work, here is the log" is just
 as valuable, because the log tells us what to fix next.
@@ -26,7 +26,7 @@ What it changes, and how to undo it:
   small text script in `/data/local/tmp`, and only when you run `--stop`.
 
 The new option is opt-in only. Normal GGL behavior (window, video, head tracking) does not change
-at all, and the N3 stays not supported.
+at all, and nothing changes for the N3.
 
 ## What you need
 
@@ -142,4 +142,4 @@ Do not edit or refactor any files — this is a test run and a report, not a dev
 ## What happens with your reports
 
 Reports go into the same queue as everything else for the N3. They show on which firmware the
-command shell opens. The N3 stays not supported, and we promise nothing about it.
+command shell opens. We promise nothing about it.

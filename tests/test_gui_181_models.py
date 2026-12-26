@@ -272,7 +272,7 @@ KEYS = ('analog.row.model_no_shell', 'analog.model_note', 'analog.needs.root_adb
 def test_the_texts_are_in_all_14_languages_with_their_values():
     folder = Path(an.__file__).parent / 'ui' / 'i18n'
     files = sorted(folder.glob('*.json'))
-    assert len(files) == 14
+    assert len(files) == 15
     en = json.loads((folder / 'en.json').read_text(encoding='utf-8'))
     assert 'not checked live by us' in en['analog.model_note']
     for f in files:
@@ -361,21 +361,43 @@ def test_a_keep_from_another_pc_is_found_on_the_n3_by_the_record_paths_read_only
 
 
 def n3_receiver_path(monkeypatch, present):
-    """181-n3 merge: the N3 PC screen's receiver path with only the USB part (n3_adb.run) and the receiver
-    (n3_video0.run) replaced; the firmware gate and the Keep check run for real, and every goggles command goes
-    through a fake root command channel (n3_adb.one_shot) that answers like an N3 with `present` on it."""
+    """187-n3-whole: the N3 PC screen's path with the device bring-up and the v0.6.3 chain replaced by
+    fakes; the firmware gate and the Keep check run for real. The launcher hands the Keep check to the device, the chain
+    asks it (before_change) when its own checks passed and adb answers; its read-only queries go through device.shell,
+    which answers like an N3 with `present` on it."""
     import deadman
-    import n3_adb
+    import n3_transport
     import n3_video0
     import shramko_goggles_link as sl
     monkeypatch.setattr(ch.ChannelStore, 'cached', lambda self, problem=None: trd.view(doc_with_models()))
     sh, events, said = ShellFake(N3, present), [], []
-    monkeypatch.setattr(n3_adb, 'one_shot', lambda cmd, **k: (events.append(('channel', cmd)), sh(cmd))[1])
-    monkeypatch.setattr(n3_adb, 'run', lambda **k: (events.append(('n3_adb.run', k.get('stop', False))), 0)[1])
-    monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda **k: (events.append(('stop_and_revert',)), 0)[1])
+
+    class FakeDev:
+        def __init__(self, firmware=None, log=None):
+            events.append(('dev',))
+
+        def enable_developer_access(self):
+            raise AssertionError('the chain does it, and only when adb has no root yet')
+
+        def shell(self, cmd, timeout=20.0):
+            events.append(('channel', cmd))
+            return 0, sh(cmd)
+
+        def on_stop(self):
+            events.append(('on_stop',))
+
+    monkeypatch.setattr(n3_transport, 'RealN3Device', FakeDev)
+
+    def chain(dev=None, **k):
+        events.append(('checks',))
+        why = dev.kept()
+        if why:
+            said.append('[n3] ' + why)
+            return 1
+        events.append(('receiver',))
+        return 0
+    monkeypatch.setattr(n3_transport, 'run_screen', chain)
     monkeypatch.setattr(n3_video0, 'run', lambda **k: (events.append(('receiver',)), 0)[1])
-    monkeypatch.setattr(n3_video0, 'push_receiver', lambda *a, **k: events.append(('push',)) or True)
-    monkeypatch.setattr(n3_video0, 'stop_stock_ui', lambda *a, **k: events.append(('stop_dji_screen',)) or True)
     monkeypatch.setattr(deadman, 'install', lambda *a, **k: events.append(('deadman',)))
     monkeypatch.setattr(sl, 'say', said.append)
     rc = sl.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900'])
@@ -389,19 +411,17 @@ def test_the_n3_pc_screen_stops_before_its_receiver_when_analog_is_kept_there(mo
     assert said[-1] == '[n3] ' + sl.N3_ANALOG_KEPT_TEXT + ' (found: /data/shramko-analog)', said
     assert 'cannot pause it on this model' in sl.N3_ANALOG_KEPT_TEXT
     assert 'Nothing was changed on the goggles' in sl.N3_ANALOG_KEPT_TEXT
-    # the same read-only query the models check makes, over the root command channel, after the channel opened
+    # the same read-only query the models check makes, over the device adb, after developer access is up
     assert sh.calls == ['getprop ro.build.product', 'ls -d /data/shramko-analog /vendor/tinkerglass 2>/dev/null']
-    assert events[0] == ('n3_adb.run', False)
-    # the refusal closes the channel this start opened, as every end of the path does
-    assert events[-1] == ('stop_and_revert',), events
+    # asked inside the chain, after its checks: before them the goggles are still coming back on USB (review 25.12)
+    assert [e[0] for e in events] == ['dev', 'deadman', 'checks', 'channel', 'channel'], events
 
 
 def test_a_keep_on_the_n3_pushes_nothing_and_leaves_the_dji_screen_alone(monkeypatch):
     rc, events, said, sh = n3_receiver_path(monkeypatch, ['/vendor/tinkerglass'])
     assert rc == 1
     kinds = [e[0] for e in events]
-    for step in ('receiver', 'push', 'stop_dji_screen', 'deadman'):
-        assert step not in kinds, events
+    assert 'receiver' not in kinds, events          # and the dead man does nothing before the first change (emergency_restore)
     sent = [e[1] for e in events if e[0] == 'channel']
     assert sent == sh.calls and len(sent) == 2, sent            # only the read-only query went to the goggles
     for cmd in sent:
@@ -413,7 +433,9 @@ def test_with_no_keep_on_the_n3_the_receiver_path_goes_on_after_the_check(monkey
     rc, events, said, sh = n3_receiver_path(monkeypatch, [])
     assert rc == 0
     kinds = [e[0] for e in events]
-    assert kinds == ['n3_adb.run', 'channel', 'channel', 'deadman', 'receiver', 'stop_and_revert'], events
+    # the v0.6.3 chain (n3_transport.run_screen) checks first, then the two read-only queries of the Keep question, then
+    # with no Keep the receiver
+    assert kinds == ['dev', 'deadman', 'checks', 'channel', 'channel', 'receiver'], events
 
 
 # -- gap 2: Update per model ----------------------------------------------------------------------------------------------
@@ -662,7 +684,7 @@ def test_review39_the_no_analog_text_is_in_all_14_languages_and_inline():
     en = json.loads((folder / 'en.json').read_text(encoding='utf-8'))
     assert 'no Analog FPV for this goggles model yet' in en[k] and '{' not in en[k]
     files = sorted(folder.glob('*.json'))
-    assert len(files) == 14
+    assert len(files) == 15
     for f in files:
         t = json.loads(f.read_text(encoding='utf-8'))
         assert t.get(k) and (f.stem == 'en' or t[k] != en[k]) and '{' not in t[k], f.name

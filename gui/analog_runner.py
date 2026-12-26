@@ -121,6 +121,13 @@ def default_lock_path():
     return tg_coexist.lock_path()
 
 
+def sweep_lock(path, alive=None):
+    """B-124: the package's command line refuses for good on a marker without a readable line, so one a run left
+    behind is cleared before it starts. A live program's marker stays as it is."""
+    import tg_coexist
+    tg_coexist.AnalogLock(path, alive=alive).sweep()
+
+
 def program_command():
     """The start of the child's command line: this program's own exe in the hidden mode, or (from a checkout) this
     Python with the launcher. Tests give their own fake program instead."""
@@ -707,6 +714,7 @@ class Runner:
                 run.outcome, run.code = 'not_restored', 'status_disagrees'
 
     def _spawn(self, argv, run_dir):
+        sweep_lock(self.lock_path)
         env = child_env(self.lock_path)
         with open(run_dir / RUN_LOG, 'ab') as log:
             kw = dict(stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=str(run_dir), env=env, close_fds=True)

@@ -66,7 +66,11 @@ To keep the app handy, drag `Goggles.app` to your Applications folder or Dock.
 .venv/bin/python mac/goggles_link_mac.py --detect         # read-only check, changes nothing
 .venv/bin/python mac/goggles_link_mac.py --stop-receiver  # checked full cleanup without starting a stream
 .venv/bin/python mac/goggles_link_mac.py --source test --zoom 1.5
+.venv/bin/python mac/goggles_link_mac.py --uninstall      # remove the receiver files from the goggles, no stream
 ```
+
+`--uninstall` needs the goggles on and connected. When it has finished, switch them off and on: that ends service mode.
+Up to 1.8.6 this launcher did not know the option and set the goggles up for a picture instead (#436).
 
 ## Troubleshooting
 

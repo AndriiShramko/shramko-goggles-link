@@ -26,7 +26,7 @@ What it does to the goggles, in plain words: to stream, the program puts Goggles
 | Analog | Goggles 3 on firmware 01.00.1600. On 01.00.1400 the panel shows the version and its notes, but no Start yet. An analog camera and video transmitter on the bench, props off |
 | Your own scan | A phone or a 360 camera, a free SuperSplat account |
 
-Goggles Integra: the PC screen works, **no head tracking**. It needs an NVIDIA or AMD graphics card and DJI's own USB driver: install DJI Assistant 2 once for the driver, close it before Start, and open More > DJI Virtual Flight on the goggles. Goggles 2: experimental, not tested by us. Goggles N3: not supported yet. Mac: a community beta (1.6.5, Goggles 3, no analog panel), tested by our users, not by us (we build and test on Windows). Linux: experimental, from source, Goggles 3 only, not run on goggles by us.
+Goggles Integra: the PC screen works, **no head tracking**. It needs an NVIDIA or AMD graphics card and DJI's own USB driver: install DJI Assistant 2 once for the driver, close it before Start, and open More > DJI Virtual Flight on the goggles. Goggles 2: experimental, not tested by us. Goggles N3: in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; we have no N3 and did not check it ourselves. Mac: a community beta (1.6.5, Goggles 3, no analog panel), tested by our users, not by us (we build and test on Windows). Linux: experimental, from source, Goggles 3 only, not run on goggles by us.
 
 ## Six scenes you can film
 

@@ -46,8 +46,8 @@ BOX_START_TEXT = ('DJI Goggles 2 start only on the Goggles screen: read the risk
 
 # item 4: before Start, per detected model (diag-a.md section 9, "Minimal steps that really matter")
 BEFORE_START_G3 = 'Before Start: switch the goggles on (screen lit) and connect the cable.'
-BEFORE_START_BRIDGE = ('Before Start: switch the goggles on, connect a data cable (DJI Assistant 2 installed for its '
-                       'USB driver, and closed), then on the goggles open More > DJI Virtual Flight.')
+BEFORE_START_BRIDGE = ('Before Start: switch the goggles on, connect a data cable, then on the goggles open '
+                       'More > DJI Virtual Flight. If DJI Assistant 2 is running, close it first.')
 SWITCH_ON_HINT = 'Switch the goggles on (screen lit). The program goes on by itself once they answer.'
 BRIDGE_PICTURE_HINT = 'If the goggles still show the Virtual Flight screen, press Stop and Start again.'
 # the launcher's own sentences that end a session (F5 and F7 of lead 37): the same words as shramko_goggles_link's

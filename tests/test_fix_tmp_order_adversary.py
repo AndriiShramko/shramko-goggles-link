@@ -125,7 +125,7 @@ class LeftoverUnit(Unit):
         if cmd.startswith('ls -d /vendor/natartos '):
             self.calls.append(cmd)
             out = '/vendor/natartos\n' if self.vendor_files else ''
-            return out + ('' if self.shut() else self.LEFT + '\n')
+            return out + ('' if self.shut() else self.LEFT + '\n') + 'left=done\n'
         return super().shell(cmd, check=check, timeout=timeout)
 
 

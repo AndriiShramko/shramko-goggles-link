@@ -197,6 +197,9 @@ struct ReceiveTab: View {
         case .preparing:
             return status.message == "goggles_off" ? gogglesOffText : Text("Starting…")
         case .waitingLink:
+            if let notice = status.waitingLinkNotice {
+                return Text(verbatim: notice)     // the helper's own reason (#437), e.g. two devices refused as
+            }                                     // ambiguous or a stale SHRAMKO_USB_PORT; else the cable advice:
             return Text("""
                 Looking for the goggles on USB. Use a data cable. Is “OTG Wired Connection to Computer” on? \
                 DJI lets you change it only with the cable out.

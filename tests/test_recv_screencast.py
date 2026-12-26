@@ -399,7 +399,7 @@ NEW_KEYS = ['shell.rx_src_h', 'shell.rx_src_live', 'shell.rx_src_sc', 'shell.rx_
 
 def test_the_new_texts_are_in_all_14_languages_in_their_own_words_and_credit_the_author():
     files = sorted((ROOT / 'gui' / 'ui' / 'i18n').glob('*.json'))
-    assert len(files) == 14
+    assert len(files) == 15
     en = json.loads((ROOT / 'gui' / 'ui' / 'i18n' / 'en.json').read_text(encoding='utf-8'))
     for f in files:
         t = json.loads(f.read_text(encoding='utf-8'))

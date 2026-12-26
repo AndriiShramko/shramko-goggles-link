@@ -18,7 +18,11 @@ public final class StreamRecorder: @unchecked Sendable {
         public var fileType: AVFileType = .mp4
         /// Byte bound of the pending queue (the writer's own backpressure buffer).
         public var maxPendingBytes: Int = 32 << 20
-        /// Picture-count bound of the pending queue.
+        /// Picture-count bound of the pending queue. A batch larger than the bound is
+        /// offered in runs that fit and the caller waits (bounded) for the writer to make
+        /// room, so the bound caps queued work. The wait budget is per batch (one
+        /// `maxBackpressureWait` per `feed`), so the outcome is chunking-independent only
+        /// while each batch drains inside one budget; supply bounded chunks.
         public var maxPendingPictures: Int = 512
         /// How long a refused append may keep being retried before the run is
         /// latched as lost: bounded, never a busy spin, never unbounded retries.
@@ -75,9 +79,12 @@ public final class StreamRecorder: @unchecked Sendable {
         public var samplesQueued = 0
         /// Queued successors discarded when a loss/build failure was latched.
         public var samplesDiscardedOnLoss = 0
-        /// Queued but never attempted because the run was cancelled or timed out.
+        /// Queued but never attempted because the run was cancelled or timed out,
+        /// including an append the bounded discard gave up on: its late result is
+        /// not recorded, so it is counted here once and not as an append attempt.
         public var samplesCancelled = 0
         // Append accounting: attempts are counted separately from their outcomes.
+        // An attempt is counted when its result is recorded.
         public var appendAttempts = 0
         /// Refused appends that were re-queued and retried (never dropped).
         public var appendRefusals = 0
@@ -121,6 +128,10 @@ public final class StreamRecorder: @unchecked Sendable {
 
     private let session: ReceiveSession
     private let lock = NSLock()
+    /// Held while one batch is parsed and offered. `feed` releases `lock` while it waits for
+    /// room, so this keeps another `feed`, or `finish`'s tail, from overtaking the rest of
+    /// the batch. Always taken before `lock`; `abort` never takes it, so it can interrupt.
+    private let ingestLock = NSLock()
     /// Every append runs here, serially; never a lock is held across an append.
     private let queue = DispatchQueue(label: "GogglesLinkRecorder.writer")
     private let engineFactory: @Sendable (URL, AVFileType) -> WriterEngine
@@ -250,13 +261,67 @@ public final class StreamRecorder: @unchecked Sendable {
     /// already recorded is preserved: call `finish()` afterwards to finalise it.
     /// The session's `samplesEmitted` is never treated as a delivery count when
     /// this throws: only `stateStats.picturesWritten` is writer acceptance.
+    ///
+    /// A chunk can carry more pictures than the pending bound (a local file read,
+    /// a burst over the transport, or a source whose pictures are small). The
+    /// bound is a bound on *queued* work, not on what one `feed` may contain, so
+    /// the batch is offered in runs that fit the room left and the caller waits —
+    /// bounded, never a busy spin — for the writer to make room in between. The
+    /// bound itself is unchanged: a writer that accepts no media for
+    /// `maxBackpressureWait` still latches a loss through the normal overflow
+    /// bucket. The wait budget is per batch: one `feed` whose batch needs longer
+    /// than one `maxBackpressureWait` to drain latches even against a writer
+    /// that keeps making room, where the same bytes in bounded feeds complete —
+    /// `WriterTests` pins both sides. Offering a whole batch atomically instead
+    /// would latch every oversized batch at once.
     public func feed(_ chunk: Data) throws {
+        ingestLock.lock(); defer { ingestLock.unlock() }
         lock.lock()
         guard started else { lock.unlock(); throw RecorderError.notStarted }
         defer { lock.unlock() }
         guard !finishRequested else { return }
         try receiveLocked { try session.feed(chunk) }
         schedulePumpLocked()
+    }
+
+    /// Waits (bounded, lock released) for room in the pending queue: picture room and byte
+    /// room. Called with the lock held and returns with it held. False when the wait is over —
+    /// the deadline passed, the run is stopping/finishing, or a loss or writer failure was
+    /// latched — so the caller offers the rest through the normal path and every sample still
+    /// lands in exactly one explicit bucket. Never a busy spin.
+    ///
+    /// Waiting for byte room gives the byte bound the picture bound's per-batch budget:
+    /// without it a cumulative byte-bound drop would latch an oversized batch at once,
+    /// however healthy the writer. A single sample larger than the whole byte bound can never
+    /// be waited for, so it is offered at once and dropped through the normal overflow bucket
+    /// (unchanged).
+    private func waitForRoomLocked(deadline: DispatchTime, nextBytes: Int) -> Bool {
+        // A degenerate picture bound cannot be waited for: the normal offer path drops and
+        // latches it at once, exactly as before.
+        guard options.maxPendingPictures > 0 else { return false }
+        while true {
+            let pictureFull = pending.count >= options.maxPendingPictures
+            let byteFull = options.maxPendingBytes > 0
+                && nextBytes <= options.maxPendingBytes
+                && pendingBytes + nextBytes > options.maxPendingBytes
+            guard pictureFull || byteFull else { return true }
+            // `finish`'s own tail (acceptingFinishTail) still waits: it is a batch like any other.
+            if stopping || (finishRequested && !acceptingFinishTail)
+                || writerFailed != nil || latchedReason != nil {
+                return false
+            }
+            if DispatchTime.now() >= deadline { return false }
+            lock.unlock()
+            Thread.sleep(forTimeInterval: retryBackoff)
+            lock.lock()
+        }
+    }
+
+    /// The media bytes of one sample as the writer will account them (0 when it carries no
+    /// data buffer, which `offerLocked` refuses before the bound check).
+    private static func mediaBytes(_ sample: ReceiveSample) -> Int {
+        guard let buffer = CMSampleBufferGetDataBuffer(sample.sample) else { return 0 }
+        return CMBlockBufferGetDataLength(buffer)
     }
 
     /// The direct offer seam used by writer tests.
@@ -269,6 +334,13 @@ public final class StreamRecorder: @unchecked Sendable {
     /// Reconcile only arrays actually returned by the session. Parser losses can
     /// omit a picture ID entirely, and the batch counters cannot locate that
     /// boundary. Keep the previously established prefix in that case.
+    ///
+    /// The batch is offered in runs that fit the pending bound: a chunk larger than
+    /// the bound (a file read, a transport burst) is not itself an overflow.
+    /// Between runs the writer pump gets a bounded chance to drain — one
+    /// `maxBackpressureWait` budget for the whole batch. A writer that makes no
+    /// room within it latches the loss, and so does a batch too large to drain
+    /// inside one budget, even against a writer that keeps making room.
     private func receiveLocked(_ receive: () throws -> [ReceiveSample]) throws {
         let before = session.outcomes
         let samples: [ReceiveSample]
@@ -283,7 +355,36 @@ public final class StreamRecorder: @unchecked Sendable {
             || after.parser.abandonedGroups > before.parser.abandonedGroups {
             latch("the parser reported a loss within the input batch")
         }
-        for sample in samples { offerLocked(sample) }
+        let deadline = DispatchTime.now() + options.maxBackpressureWait
+        let sizes = samples.map(Self.mediaBytes)
+        var index = 0
+        while index < samples.count {
+            guard waitForRoomLocked(deadline: deadline, nextBytes: sizes[index]) else {
+                // No room within the bound, or the run is ending: the rest goes through the
+                // normal path so the overflow/loss/failure bucket explains it.
+                while index < samples.count {
+                    offerLocked(samples[index])
+                    index += 1
+                }
+                break
+            }
+            var take = min(max(1, options.maxPendingPictures - pending.count),
+                           samples.count - index)
+            if options.maxPendingBytes > 0 {
+                // Take only what fits the byte room (all samples are known to fit an empty
+                // queue here; a sample larger than the bound keeps the old drop behaviour).
+                var room = options.maxPendingBytes - pendingBytes
+                var fits = 0
+                while fits < take, sizes[index + fits] <= room {
+                    room -= sizes[index + fits]
+                    fits += 1
+                }
+                if fits > 0 { take = fits }
+            }
+            for sample in samples[index..<(index + take)] { offerLocked(sample) }
+            index += take
+            schedulePumpLocked()
+        }
         if let lastOfferedPictureID,
            after.picturesSeen - after.cutoffPicturesExcluded > lastOfferedPictureID + 1 {
             latch("the receive session withheld a picture after the recorded prefix")
@@ -304,7 +405,11 @@ public final class StreamRecorder: @unchecked Sendable {
 
     /// Cancels the recording outright (the deliberate-interruption path): the
     /// writer is cancelled, the owned staging file is removed, and the
-    /// destination is never touched — an abort leaves nothing behind.
+    /// destination is never touched. The cleanup join is bounded
+    /// (`discardTimeout`): against an append wedged past that bound `abort`
+    /// returns with a warning and the abandoned cleanup removes the staging once
+    /// the append returns — an abort leaves nothing behind once the writer queue
+    /// is free, and only a process that dies first can leave the partial.
     public func abort() {
         lock.lock()
         guard started, !finishRequested else { lock.unlock(); return }
@@ -318,11 +423,16 @@ public final class StreamRecorder: @unchecked Sendable {
     // MARK: finish, verify and publish
 
     /// The writer deadline bounds append retries and AVFoundation finish waiting.
-    /// Cleanup joins the owned queue before returning. The optional cancellation
-    /// check runs at the publication boundary, after the structural walk.
+    /// Cleanup joins the owned queue before returning, bounded by `discardTimeout`;
+    /// an append still wedged at that bound is abandoned with a warning instead of
+    /// blocking the caller indefinitely. The optional cancellation check runs at the
+    /// publication boundary, after the structural walk.
     public func finish(timeout: TimeInterval = 15,
                        isInterrupted: () -> Bool = { false },
                        checkDestination: () throws -> Void = {}) throws -> FinishOutcome {
+        ingestLock.lock()
+        var ingesting = true
+        defer { if ingesting { ingestLock.unlock() } }
         lock.lock()
         guard started else { lock.unlock(); throw RecorderError.notStarted }
         guard !finishRequested else { lock.unlock(); throw RecorderError.alreadyFinished }
@@ -341,6 +451,8 @@ public final class StreamRecorder: @unchecked Sendable {
         do { try receiveLocked { try session.finish() } }
         catch { /* receiveLocked latches the first construction failure. */ }
         acceptingFinishTail = false
+        ingestLock.unlock()
+        ingesting = false
 
         let deadline = DispatchTime.now() + timeout
         let signal = DispatchSemaphore(value: 0)
@@ -604,7 +716,9 @@ public final class StreamRecorder: @unchecked Sendable {
             lock.lock()
             if stopping || writerFailed != nil || pending.isEmpty {
                 if writerFailed != nil { sweepCancelledLocked() }
-                let shouldFinish = finishRequested && !stopping && !finishStarted
+                // Not while the tail is still being offered: the queue can be empty between its runs.
+                let shouldFinish = finishRequested && !acceptingFinishTail && !stopping
+                    && !finishStarted
                 if shouldFinish { finishStarted = true }
                 pumpScheduled = false
                 lock.unlock()
@@ -624,6 +738,11 @@ public final class StreamRecorder: @unchecked Sendable {
                 }
             } catch {
                 lock.lock()
+                if pending.isEmpty {
+                    // Swept by a discard that gave up on this append: already counted.
+                    lock.unlock()
+                    continue
+                }
                 stateStats.appendAttempts += 1
                 stateStats.samplesTerminalFailure += 1
                 removeHeadLocked()
@@ -634,6 +753,17 @@ public final class StreamRecorder: @unchecked Sendable {
             }
 
             lock.lock()
+            // The append ran without the lock. A discard whose bounded join gave up on it
+            // (`cancelAndDiscard`) sweeps the queue from another thread, so the head this
+            // append took may already be counted in `samplesCancelled` and gone from
+            // `pending`. Its late result changes nothing: removing the head again would trap
+            // on the empty queue, and counting it (as an attempt or an outcome) would count
+            // it twice. Only the sweep empties the queue off this queue, and no sample is
+            // queued after it.
+            if pending.isEmpty {
+                lock.unlock()
+                continue
+            }
             stateStats.appendAttempts += 1
             switch result {
             case .appended(let bytes):
@@ -705,17 +835,43 @@ public final class StreamRecorder: @unchecked Sendable {
         signal?.signal()
     }
 
+    /// Discards everything the run produced: the queue is swept, the writer cancelled and the
+    /// owned staging removed. The join is **bounded**: a writer pump wedged inside a
+    /// synchronous AVFoundation append must not make Cancel or a finish-timeout cleanup wait
+    /// for ever. On expiry the work is abandoned with an explicit warning; the abandoned block
+    /// still runs as soon as the writer queue is free and then cancels the writer and removes
+    /// the hidden staging file. Only an append that never returns — or the process dying
+    /// before the block runs — leaves the partial behind, and silently blocking instead would
+    /// be worse than saying so.
     private func cancelAndDiscard() {
-        queue.sync {
+        let done = DispatchSemaphore(value: 0)
+        // Strong on purpose: if the caller releases the recorder while an append is wedged, the
+        // cleanup must still run when that append returns.
+        queue.async { [self] in
+            self.lock.lock()
+            self.sweepCancelledLocked()
+            let writer = self.engine
+            self.engine = nil
+            self.lock.unlock()
+            writer?.cancel()
+            self.discardStaging()
+            done.signal()
+        }
+        if done.wait(timeout: .now() + Self.discardTimeout) == .timedOut {
+            // Account the work here instead (the abandoned block may run later and find an
+            // empty queue); the engine reference stays with the block so it is cancelled once.
+            recordWarnings(["the writer did not answer within \(Int(Self.discardTimeout)) s; "
+                + "the writer is abandoned and the hidden staging file (if any) is removed "
+                + "as soon as the wedged append returns"])
             lock.lock()
             sweepCancelledLocked()
-            let writer = engine
-            engine = nil
             lock.unlock()
-            writer?.cancel()
-            discardStaging()
         }
     }
+
+    /// Bound on the discard join. Long enough for a normal cancel, short enough that a
+    /// wedged writer cannot hold the owner past any reasonable shutdown budget.
+    private static let discardTimeout: TimeInterval = 2
 
     // MARK: owned-file helpers (R7 names, R7 semantics)
 

@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "about": "Other programs' mods on DJI goggles, for orchestrator/foreign_mods.py (read-only scan). A new vendor is one entry here; tests/test_190_foreign_mods.py then covers it by itself. installed = any of these paths means it runs or starts by itself; leftovers = files that start nothing (some removers leave them), so no note; processes = names only this program uses; maps = its library inside the goggles' screen program (then it runs); start = words in the power-on command, gps = words in DJI's boot library, unless = not named beside that entry; remove = that program's own way out, kind button, file (opened with a double click), page (its web page; never a command to type), own or power. Paths and buttons come from the sources named in each entry (commit read on 23.12.2026); those marked via come from another program's list. Nothing here was tried on goggles yet.",
+  "stock": {
+    "/vendor/lib64/gps.default.so": {
+      "checked_on_goggles": false,
+      "source": "OpenG3 d2660cd src/install.rs:302 and Second Sight 1501b41 autoboot.py:4 give the same value for 01.00.1600",
+      "sha256": {"01.00.1600": ["57a7043d91e83775ac792c641e122f5cfc61703ce01225d068bc6d34dda79cfe"]}
+    }
+  },
+  "start_command": "/cache/upgrade_test/UP_INFO_BLK_UP_TEST_SAVED_CMD",
+  "shared_processes": ["tgd", "analog_view", "s2_sdr_daemon"],
+  "shared_paths": {
+    "/data/local/tmp/odji": "written by AnalG3N, analog-n3, OpenDJI, OpenN3Display, goggles3-analog-sdr, free-visor and by our own analog package (N3 and Goggles 2 Try, Goggles 3 v0.1-v0.4.1): it names nobody"
+  },
+  "mods": [
+    {
+      "id": "tinkerglass", "name": "tinkerglass", "models": ["zv902"], "policy": "go",
+      "source": {"repo": "tinkerglass-org/tinkerglass", "commit": "dd24012", "licence": "AGPL-3.0-or-later"},
+      "installed": ["/vendor/tinkerglass/current/bin/tgd"],
+      "leftovers": ["/vendor/tinkerglass", "/data/tinkerglass", "/data/vendor/tinkerglass"],
+      "ours": ["/data/shramko-analog", "/data/local/tmp/shramko-analog-menu"],
+      "processes": [], "start": ["tinkerglass"], "gps": [],
+      "remove": [{"kind": "button", "program": "tinkerglass", "button": "Uninstall…"}]
+    },
+    {
+      "id": "raven", "name": "Raven", "models": ["zv902"], "policy": "note",
+      "source": {"repo": "raven-analog/raven", "commit": "549c4bd", "licence": "no licence file"},
+      "installed": ["/vendor/raven"],
+      "leftovers": ["/data/raven"],
+      "processes": ["rk_analogd"], "start": ["raven"], "gps": [],
+      "remove": [{"kind": "button", "program": "Raven", "button": "More > Uninstall Raven"},
+                 {"kind": "button", "program": "the Raven web flasher", "button": "Remove RAVEN"}]
+    },
+    {
+      "id": "analg3n", "name": "AnalG3N / djAI / OpenGoggles", "models": ["zv902"], "policy": "note",
+      "source": {"repo": "0x796935/AnalG3N", "commit": "7122be1", "licence": "GPL-3.0-or-later",
+                 "also": "SkinyShark/djAI 82a186d (MIT), morrob955/OpenGoggles 938a80d (MIT)"},
+      "installed": ["/vendor/odji"],
+      "leftovers": ["/vendor/lib64/libodji_boot.so", "/data/local/tmp/odji_backup", "/data/local/tmp/odji_v71_bak"],
+      "processes": [], "start": [], "gps": ["libodji_boot.so", "/vendor/odji"],
+      "remove": [{"kind": "file", "program": "AnalG3N", "button": "uninstall.bat / Uninstall_Analog_FPV.command"},
+                 {"kind": "button", "program": "djAI", "button": "Uninstall (100% stock)"},
+                 {"kind": "own", "program": "OpenGoggles"}]
+    },
+    {
+      "id": "openg3", "name": "OpenG3", "models": ["zv902"], "policy": "note",
+      "source": {"repo": "LeZed97/OpenG3", "commit": "d2660cd", "licence": "AGPL-3.0"},
+      "installed": ["/vendor/openg3"],
+      "leftovers": ["/data/openg3", "/data/.openg3_disabled"],
+      "processes": [], "start": [], "gps": ["openg3"],
+      "remove": [{"kind": "button", "program": "OpenG3", "button": "Uninstall, clean & reboot"}]
+    },
+    {
+      "id": "natartos", "name": "natartos (toolya)", "models": ["zv902"], "policy": "note",
+      "source": {"repo": "grom-labs/natartos", "commit": "82f1a7d", "licence": "AGPL-3.0",
+                 "also": "grom-labs/toolya 62ad6ab (AGPL-3.0), g3-console 47f5871; /data/natartos via tinkerglass other-mods.ts"},
+      "installed": ["/vendor/natartos/manifest.json", "/vendor/natartos/installed.json"],
+      "own_mods": "/vendor/natartos/mods",
+      "maps": ["/vendor/lib64/natartos_loader.so"],
+      "leftovers": ["/vendor/lib64/natartos_loader.so", "/vendor/natartos/stock", "/data/natartos", "/vendor/etc/init/persist_adb.rc"],
+      "processes": ["fb_receiver"], "start": [], "gps": ["natartos"],
+      "remove": [{"kind": "button", "program": "toolya", "button": "Uninstall"}]
+    },
+    {
+      "id": "persist_sh", "name": "goggles3-analog-sdr / OpenGoggles", "models": ["zv902"], "policy": "note",
+      "source": {"repo": "pdrohm/goggles3-analog-sdr", "commit": "b47ab3c", "licence": "AGPL-3.0",
+                 "also": "older versions of morrob955/OpenGoggles 938a80d (MIT)"},
+      "installed": ["/cache/upgrade_test/persist.sh"],
+      "leftovers": ["/cache/upgrade_test/persist.log"],
+      "processes": ["s2_sdr_fpvd"], "start": ["persist.sh"], "gps": [],
+      "remove": [{"kind": "page", "program": "goggles3-analog-sdr"},
+                 {"kind": "own", "program": "OpenGoggles"}]
+    },
+    {
+      "id": "second_sight", "name": "Second Sight", "models": ["zv902"], "policy": "note",
+      "source": {"repo": "earlynerd/second-sight", "commit": "1501b41", "licence": "MIT"},
+      "installed": ["/vendor/g3_sd_boot", "/vendor/lib64/gps.default.stock.so"],
+      "leftovers": ["/data/.g3_sd_boot_disabled"],
+      "processes": [], "start": [], "gps": ["g3_sd_boot"],
+      "remove": [{"kind": "page", "program": "Second Sight"}]
+    },
+    {
+      "id": "opendji", "name": "OpenDJI", "models": ["zv902", "zv300"], "policy": "note",
+      "source": {"repo": "LAP87/OpenDJI", "commit": "cd3c3d1", "licence": "MIT",
+                 "also": "/data/opendji via tinkerglass other-mods.ts; nothing of it starts at power-on on Goggles 3, and its own remover leaves the loader (mods/host/odji_ctl.py:1055-1078)"},
+      "installed": [],
+      "unless": ["analg3n", "analog_n3"],
+      "maps": ["/vendor/libodji_loader.so"],
+      "leftovers": ["/vendor/libodji_loader.so", "/data/opendji"],
+      "processes": [], "start": [], "gps": ["opendji"],
+      "remove": [{"kind": "page", "program": "OpenDJI"}]
+    },
+    {
+      "id": "g3ar", "name": "g3ar", "models": ["zv902"], "policy": "note",
+      "source": {"repo": "hambats/g3ar", "commit": "fafe9e5", "licence": "MIT"},
+      "installed": [],
+      "leftovers": ["/data/local/tmp/g3ar"],
+      "processes": ["g3ar"], "start": [], "gps": [],
+      "remove": [{"kind": "power", "program": "g3ar"}]
+    },
+    {
+      "id": "free_visor", "name": "free-visor", "models": ["zv902"], "policy": "note",
+      "source": {"repo": "mojavemesa-lgtm/fuck-visor", "commit": "8ec6c49", "licence": "GPL-3.0"},
+      "installed": [],
+      "leftovers": ["/data/local/tmp/odji_canvas_tx"],
+      "processes": ["odji_canvas_tx"], "start": [], "gps": [],
+      "remove": [{"kind": "power", "program": "free-visor"}]
+    },
+    {
+      "id": "helmi", "name": "helmi-mod", "models": ["zv902"], "policy": "note",
+      "source": {"via": "tinkerglass-org/tinkerglass dd24012 host/core/src/other-mods.ts", "licence": "AGPL-3.0-or-later"},
+      "installed": ["/data/helmi/helmi-boot.sh", "/data/helmi/current", "/data/helmi/releases", "/vendor/helmi"],
+      "leftovers": ["/data/helmi"],
+      "processes": ["helmid"], "start": ["helmi"], "gps": ["helmi"],
+      "remove": [{"kind": "own", "program": "helmi-mod"}]
+    },
+    {
+      "id": "wtfosg3", "name": "wtfosG3 / ThirdParty", "models": ["zv902"], "policy": "note",
+      "source": {"via": "tinkerglass-org/tinkerglass dd24012 host/core/src/other-mods.ts", "licence": "AGPL-3.0-or-later"},
+      "installed": ["/vendor/thirdparty", "/vendor/wtfos", "/data/thirdparty", "/data/wtfos"],
+      "leftovers": [],
+      "processes": ["pluginloaderd"], "start": ["thirdparty", "wtfos"], "gps": ["thirdparty", "wtfos", "pluginloader"],
+      "remove": [{"kind": "own", "program": "wtfosG3"}]
+    },
+    {
+      "id": "analog_n3", "name": "analog-n3", "models": ["zv300"], "policy": "note",
+      "source": {"repo": "TamairNV/analog-n3", "commit": "1a701a8", "licence": "GPL-3.0",
+                 "also": "files as the analog lead's note of 23.12.2026 lists them; /data/analog_n3 via tinkerglass other-mods.ts"},
+      "installed": ["/vendor/b.so", "/vendor/odji_boot.sh", "/data/analog_n3"],
+      "leftovers": [],
+      "processes": [], "start": [], "gps": ["/vendor/b.so"],
+      "remove": [{"kind": "own", "program": "analog-n3"}]
+    },
+    {
+      "id": "openn3display", "name": "OpenN3Display", "models": ["zv300"], "policy": "note",
+      "source": {"repo": "nitinbngowda/OpenN3Display", "commit": "a5dc3e0", "licence": "GPL-3.0-or-later",
+                 "also": "persist.sh and the .n3_persist mark as the analog lead's note of 23.12.2026 lists them"},
+      "installed": ["/vendor/mod_n3_menu.so", "/data/dji/on_boot.sh", "/data/dji/.n3_persist.sha256"],
+      "leftovers": ["/data/dji/analog", "/cache/upgrade_test/persist.sh"],
+      "processes": [], "start": [], "gps": [],
+      "remove": [{"kind": "button", "program": "OpenN3Display", "button": "Uninstall"}]
+    }
+  ]
+}

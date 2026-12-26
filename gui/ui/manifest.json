@@ -9,6 +9,7 @@
     {"id": "report",   "label": "Report a problem",  "file": "screens/report.html",      "lane": "C", "nav": "bar"},
     {"id": "sim",      "label": "Simulator",         "file": "screens/sim.html",         "lane": "D", "nav": "main"},
     {"id": "community","label": "Community",         "file": "screens/community.html",   "lane": "D", "nav": "main"},
+    {"id": "moves",    "label": "Million Moves",     "file": "screens/moves.html",       "lane": "A", "nav": "main"},
     {"id": "faq",      "label": "FAQ",               "file": "screens/faq.html",         "lane": "A", "nav": "more"},
     {"id": "about",    "label": "About",             "file": "screens/about.html",       "lane": "A", "nav": "more"}
   ]

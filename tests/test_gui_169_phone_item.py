@@ -20,7 +20,7 @@ KEYS = ('shell.building_phone_t', 'shell.building_phone', 'shell.building_phone_
 EN = {'shell.building_phone_t': 'Phone apps (Android, iPhone) — in development, prototype',
       'shell.building_phone': "Plan: your phone's screen in DJI Goggles 3 or Integra, for example a phone game. Today "
                               'there is only a clickable prototype of the screens: it does not stream and is not tested '
-                              'on goggles. N3 is not supported yet. Contributors wanted: programmers, and people who '
+                              'on goggles. Contributors wanted: programmers, and people who '
                               'build with an AI agent.',
       'shell.building_phone_btn': 'Open the project page'}
 # in every language the item says: a prototype, and it does not stream yet
@@ -90,7 +90,9 @@ def test_every_language_has_the_item_labelled_honestly_with_no_date_and_no_numbe
         title, body = t['shell.building_phone_t'], t['shell.building_phone']
         assert 'Android' in title and 'iPhone' in title and PROTOTYPE[lang] in title.lower(), (lang, title)
         assert PROTOTYPE[lang] in body.lower(), (lang, body)       # German writes the noun "Prototyp" capitalised
-        for must in ('Goggles 3', 'Integra', 'N3', NO_STREAM[lang], NO_N3[lang]):
+        # 187-n3-whole: the phone card no longer says "N3 is not supported yet" (that line is gone, the N3
+        # picture is its own item); it still names Goggles 3 / Integra and that it does not stream.
+        for must in ('Goggles 3', 'Integra', NO_STREAM[lang]):
             assert must in body, (lang, must)
         for k in KEYS:
             v = t[k]

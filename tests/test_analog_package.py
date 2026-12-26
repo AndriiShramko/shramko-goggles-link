@@ -169,7 +169,8 @@ def test_review_7m_every_name_goggles_link_writes_in_data_local_tmp_is_refused()
         found |= set(pat.findall(f.read_bytes().decode('latin-1')))
     # 'trip_point_': tinkerglass_mode.Health reads '%s/trip_point_%d_temp' % (thermal zone, j) under /sys/class/thermal
     # (a read, never /data/local/tmp); the '%s/' alternative of the sweep catches it since the #397 merge (train 1.8.0)
-    found -= {'%s.b64', 'trip_point_'}
+    # 'odji': OpenN3Display's folder on an N3, only read (n3_screen.ANALOG_IDLE_CHECK: does its Analog run?)
+    found -= {'%s.b64', 'trip_point_', 'odji'}
     # 181-n3 (bug B-063): usb_adb.sh / stock_usb.sh are gone with the composition switch, so the sweep
     # no longer sees them; the two stop scripts remain. Review 39 round 2: the eyepiece_bridge push went
     # with the OpenN3Display transport, so that name is no longer in the sources; the N3 picture now uses

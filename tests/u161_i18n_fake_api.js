@@ -14,6 +14,8 @@
     goggles: {devices: () => ok({devices: [], selected: null}), select: () => ok(), pose: () => Promise.resolve({ok: false})},
     update: {state: () => ok({newer: false})},
     report: {build: () => ok({ticked: [], groups: {}, preview: '', sha256: 'x', summary: []})},
+    moves: {state: () => ok({card: true, guide: 'https://moves.flyreelstudio.eu/llms.txt'}), news: () => ok({items: []}),
+            open: () => ok(), hide_card: () => ok()},
     sim: {links: () => ok({links: {}}), state: () => ok({})},
     community: {feed: () => ok({source: 'snapshot', generated: '', author: {name: 'x', login: 'x', url: '', about: ''},
                                 board: [], everyone: [], links: {}, join: []}),

@@ -101,7 +101,7 @@ def what(cmd):
     """(capture, encoder, fps, Mbps) of one ffmpeg command."""
     text = ' '.join(cmd)
     return ('gfxcapture' if 'gfxcapture=' in text else 'ddagrab',
-            next(e for e in ('libx264', 'h264_amf', 'h264_nvenc') if e in cmd),
+            next(e for e in ('libx264', 'h264_amf', 'h264_nvenc', 'h264_qsv') if e in cmd),
             int(cmd[cmd.index('-r') + 1]) if '-r' in cmd else f1c.fps_of(cmd), f1c.mbps_of(cmd))
 
 
@@ -112,7 +112,7 @@ class Pc:
     def __init__(self, monkeypatch, tmp_path, cards, dlls, says, up=None):
         self.mp, self.dir, self.says = monkeypatch, tmp_path, says
         self.tests, self.cmds, self.started, self.said, self.logged, self.rows = [], [], [], [], [], []
-        self.order, self.script = [], None
+        self.order, self.script, self.intel, self.argv = [], None, [], ()
         for name, value in (('video_cards', lambda *a, **k: list(cards)), ('encoder_dlls', lambda *a, **k: dict(dlls)),
                             ('video_cards_line', lambda *a, **k: 'cards'),
                             ('old_nvidia_card', lambda *a, **k: ('GTX 1060', '582.28') if cards == GTX1060 else None)):
@@ -154,6 +154,10 @@ class Pc:
                                         session=types.SimpleNamespace(SessionError=type('SE', (Exception,), {})))
 
     def prewarm(self, cmd, **kw):
+        if 'h264_qsv' in cmd and '--encoder=qsv' not in self.argv:    # lane 187-small: the Intel test after the processor's
+            self.intel.append(list(cmd))                              # (tests/test_187_bridge_intel.py)
+            out = self.says(*what(cmd))
+            return subprocess.CompletedProcess(cmd, 0 if out is None else 1, '', out or '')
         self.cmds.append(list(cmd))
         self.tests.append(what(cmd))
         self.order.append('test')
@@ -164,6 +168,7 @@ class Pc:
 
     def run(self, *argv, model=None):
         identity = types.SimpleNamespace(code=model) if model else None
+        self.argv = argv
         self.mp.setattr(bridge, 'ask_model_first', lambda *a, **k: identity)
         self.waited = []
         self.mp.setattr(bridge, 'pause', lambda seconds: self.waited.append(seconds))

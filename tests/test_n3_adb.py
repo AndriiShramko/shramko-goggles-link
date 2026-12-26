@@ -8,6 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # the repo roo
 import device_profiles                                                       # noqa: E402
 import duml                                                                   # noqa: E402
 import n3_adb                                                                 # noqa: E402
+# The conftest _no_host_ip_powershell fixture stubs n3_adb.ensure_host_ip for every test (it must not
+# touch the real network stack); the issue #441 tests at the bottom of this file exercise the real one,
+# so it is captured here, at import time, before any fixture stubs it.
+_REAL_ENSURE_HOST_IP = n3_adb.ensure_host_ip
 import shramko_goggles_link as sl                                             # noqa: E402
 
 
@@ -20,14 +24,6 @@ SHELL_HEX = ('55db04c10a5d0090401931010200c9666f6f3b287768696c6520747275653b'
              '65202f73797374656d2f62696e2f736820323e2f6465762f6e756c6c202626'
              '20627265616b3b20646f6e653b20736c65657020313b20646f6e6520262900'
              '1bb2')
-# Fallback N3_SHELL_CMD_ANY: no bind address (nc -l -p 4444), used only after the bound one is silent.
-ANY_HEX = ('55cb042d0a5d0090401931010200b9666f6f3b287768696c6520747275653b2064'
-           '6f20666f72206220696e202f73797374656d2f7862696e2f62757379626f78202f'
-           '73797374656d2f62696e2f62757379626f78202f73797374656d2f62696e2f746f'
-           '79626f783b20646f205b202d78202462205d202626202462206e63202d6c202d70'
-           '2034343434202d65202f73797374656d2f62696e2f736820323e2f6465762f6e75'
-           '6c6c20262620627265616b3b20646f6e653b20736c65657020313b20646f6e6520'
-           '2629002ce8')
 STOP_HEX = ('552604d10a5d009040193101020014666f6f3b706b696c6c202d6620'
             '276e63202d6c27000c82')
 
@@ -92,30 +88,32 @@ def test_stop_packet_bytes():
     assert bytes(duml.n3_cmd_pkt(duml.N3_STOP_CMD)).hex() == STOP_HEX
 
 
-def test_any_shell_packet_bytes():
-    assert bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY)).hex() == ANY_HEX
+def test_no_unbound_listener_command_exists_at_all():
+    # B-118 negative control: the unbound ("-s"-less) listener command is gone from duml, and the
+    # fall-back that would have sent it is gone from n3_adb, so no code path can emit it.
+    assert not hasattr(duml, 'N3_SHELL_CMD_ANY')
+    assert not hasattr(n3_adb, 'fall_back_to_unbound')
 
 
-def test_the_default_listener_binds_to_the_usb_link():
-    # The default command binds nc to the USB-link address only; the fallback has no bind address.
+def test_the_listener_always_binds_to_the_usb_link():
+    # The only listener command binds nc to the USB-link address; there is no unbound variant.
     assert '-s %s' % duml.N3_SHELL_HOST in duml.N3_SHELL_CMD
-    assert '-s ' not in duml.N3_SHELL_CMD_ANY
 
 
-def test_stop_pattern_matches_both_listener_commands():
-    # --stop pkills on 'nc -l', which the bound and the unbound command both keep verbatim, so one
-    # stop closes whichever listener (and its respawn wrapper) is running.
+def test_stop_pattern_matches_the_listener_command():
+    # --stop pkills on 'nc -l', which the listener command keeps verbatim, so one stop closes the
+    # listener (and its respawn wrapper).
     assert "pkill -f 'nc -l'" in duml.N3_STOP_CMD
-    assert 'nc -l' in duml.N3_SHELL_CMD and 'nc -l' in duml.N3_SHELL_CMD_ANY
+    assert 'nc -l' in duml.N3_SHELL_CMD
 
 
 def test_a_failing_nc_does_not_spin_the_loop():
     # A short sleep in the loop keeps an nc that exits at once from pinning the goggles CPU.
-    assert 'sleep 1' in duml.N3_SHELL_CMD and 'sleep 1' in duml.N3_SHELL_CMD_ANY
+    assert 'sleep 1' in duml.N3_SHELL_CMD
 
 
-def test_both_listener_commands_fit_the_one_byte_length():
-    for cmd in (duml.N3_SHELL_CMD, duml.N3_SHELL_CMD_ANY, duml.N3_STOP_CMD):
+def test_the_listener_command_fits_the_one_byte_length():
+    for cmd in (duml.N3_SHELL_CMD, duml.N3_STOP_CMD):
         assert len(cmd.encode()) <= 0xFF
 
 
@@ -160,33 +158,30 @@ def _activate_with(monkeypatch, answers):
     return code, link.written, said
 
 
-def test_no_fallback_when_the_bound_listener_answers(monkeypatch):
-    # The bound command answered: the unbound one is never sent and nothing about other networks is said.
+def test_the_bound_listener_answers_opens_the_channel(monkeypatch):
+    # The bound command answered: the channel comes up (code 0) and nothing about other networks is said.
     code, written, said = _activate_with(monkeypatch, [True])
     assert code == 0
-    assert bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY)) not in written
     assert not any('every network' in m for m in said)
 
 
-def test_fallback_after_no_answer_sends_the_unbound_command_and_says_so(monkeypatch):
-    # The bound command stayed silent: stop it, send the unbound one, and say out loud it is now open
-    # on every network (never a silent fall-back). Here the unbound listener then answers -> code 0.
-    code, written, said = _activate_with(monkeypatch, [False, True])
-    assert code == 0
-    assert bytes(duml.n3_cmd_pkt(duml.N3_STOP_CMD)) in written
-    assert bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY)) in written
-    # stop first, then the wide listener: the other way round the stop would end the one just started
-    assert written[:2] == [bytes(duml.n3_cmd_pkt(c)) for c in (duml.N3_STOP_CMD, duml.N3_SHELL_CMD_ANY)]
-    assert any('every network' in m and 'without a password' in m for m in said)
-
-
-def test_fallback_is_announced_even_when_it_too_stays_unreachable(monkeypatch):
-    # Neither listener answers: still not silent -- the unbound one was attempted and announced before
-    # activate gives up with code 1.
-    code, written, said = _activate_with(monkeypatch, [False, False])
+def test_no_answer_stops_cleanly_and_never_opens_an_unbound_listener(monkeypatch):
+    # B-118: the bound listener never answered. The start is cancelled with a non-zero code; the one DUML
+    # stop (close_spawned_listener, activate's finally) closes the listener this start opened over the
+    # still-open log-export port; an honest line is logged; and NO unbound listener is ever started.
+    code, written, said = _activate_with(monkeypatch, [False])
     assert code == 1
-    assert bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY)) in written
-    assert any('every network' in m for m in said)
+    # the listener this start opened is closed again with one stop over the log-export port
+    assert bytes(duml.n3_cmd_pkt(duml.N3_STOP_CMD)) in written
+    # never a word that the port is now open on every network, and the honest cancel line is said
+    assert not any('every network' in m for m in said)
+    assert any('did not answer' in m and 'cancelled' in m for m in said)
+    # NEGATIVE CONTROL: no frame that actually starts a listener (an "nc -l -p ...") was written without
+    # the "-s" USB-link bind. The stop frame carries "pkill -f 'nc -l'", which is not a listener start.
+    for pkt in written:
+        raw = bytes(pkt)
+        if b'nc -l -p' in raw:
+            assert b'-s ' in raw, 'an unbound nc -l listener (no -s bind) was written on the no-answer path'
 
 
 def test_one_shot_returns_output_before_marker():
@@ -487,42 +482,16 @@ def test_stop_device_script_stops_the_openn3display_receiver():
 
 
 def test_n3_stream_mode_follows_the_openn3display_path():
-    # The launcher's N3 picture command must drive OpenN3Display's receiver over the stock-RNDIS channel,
-    # not the old adb-reverse eyepiece_bridge: it calls n3_video0.run and never opens an adb reverse.
+    # 187-n3-whole: the N3 picture command drives the whole OpenN3Display v0.6.3 chain
+    # (orchestrator/n3_screen.py over orchestrator/n3_transport.py), never the old adb-reverse
+    # eyepiece_bridge and never the old n3_video0.run picture path from the button.
     import inspect
     src = inspect.getsource(sl.n3_stream_mode)
-    assert 'n3_video0' in src
+    assert 'n3_transport' in src and 'n3_screen' in src
+    assert 'n3_video0.run' not in src           # the old picture path is not reached from the button
     assert 'eyepiece_bridge' not in src
     assert 'adb reverse' not in src
     assert 'in_adb_composition' not in src      # the picture no longer needs the adb composition
-
-
-def test_n3_stream_mode_closes_the_command_channel_on_every_stop(monkeypatch):
-    # Lead decision 1 (review 39): Stop, a dropped PC link and a window close must ALSO close the root
-    # command channel the stream opened, exactly as --stop does. n3_stream_mode's finally runs
-    # stop_and_revert even when the session ends with a KeyboardInterrupt (the GUI's / console's stop),
-    # and it installs the console-close dead man (lead decision 3) before the stream runs.
-    import n3_adb as m_adb
-    import n3_video0 as m_video0
-    import n3_firmware as m_fw
-    import deadman as m_dead
-    calls = []
-    monkeypatch.setattr(m_fw, 'gate_refusal', lambda fw: '')                 # firmware allowed
-    monkeypatch.setattr(m_adb, 'run', lambda **k: (calls.append('run'), 0)[1])
-    monkeypatch.setattr(m_adb, 'stop_and_revert', lambda **k: (calls.append('stop_and_revert'), 0)[1])
-    monkeypatch.setattr(m_dead, 'install', lambda *a, **k: calls.append('deadman'))
-
-    def boom(**k):
-        calls.append('video')
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(m_video0, 'run', boom)
-    try:
-        sl.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900'])
-        raise AssertionError('the KeyboardInterrupt did not propagate')
-    except KeyboardInterrupt:
-        pass
-    assert calls == ['run', 'deadman', 'video', 'stop_and_revert'], calls
 
 
 def test_zv300_profile_stays_refused_until_measured_on_hardware():
@@ -675,3 +644,64 @@ def test_run_sweep_goes_to_an_n3_and_to_nothing_else(monkeypatch):
     assert len(opened) == 1
     assert n3_adb.run_sweep(log=_log, usb=[('Goggles3', 'zv902')], firmware='01.00.0900') == 1
     assert len(opened) == 1          # the Goggles 3 was refused before the port was opened
+
+
+# ---- issue #441: the host-address step waits for the goggles' DHCP address and asks Windows once for rights -------
+def _fake_host_ip_ps(monkeypatch, results):
+    """Script ensure_host_ip's PowerShell seam and undo conftest's stub, so the real ensure_host_ip
+    runs against the fake: every _run_host_ip_ps call returns the next (RESULT=, DETAIL=) pair."""
+    calls = []
+
+    def fake(script, timeout=60):
+        calls.append(script)
+        return results.pop(0) if results else ('', '')
+    # ensure_host_ip opens with a sys.platform != 'win32' gate (the host-address step is Windows-only:
+    # PowerShell + winpnp). Force the platform so the real logic runs under test on the ubuntu CI too,
+    # exactly as test_n3_host_ip_cp852.py does; without it those tests get 'SKIP' on Linux.
+    monkeypatch.setattr(n3_adb.sys, 'platform', 'win32')
+    monkeypatch.setattr(n3_adb, 'ensure_host_ip', _REAL_ENSURE_HOST_IP)
+    monkeypatch.setattr(n3_adb, '_run_host_ip_ps', fake)
+    return calls
+
+
+def test_host_ip_waits_for_the_goggles_dhcp_address(monkeypatch):
+    # issue #441 hypothesis B: fw 09 hands the PC a 192.168.60.x address by itself, but it can arrive
+    # after the first check; the start must wait for it rather than fight it with a static one.
+    calls = _fake_host_ip_ps(monkeypatch, [('NEEDS_IP', ''), ('HASIP', '')])
+    assert n3_adb.ensure_host_ip(log=_log, sleeper=_noop, wait_s=5.0) == 'HASIP'
+    assert len(calls) == 2          # checked once before the address arrived, once after waiting
+
+
+def test_host_ip_access_denied_then_elevated_ok(monkeypatch):
+    # issue #441 hypothesis A: no DHCP address (fw 06), setting 192.168.60.1 needs Administrator, and
+    # the one Windows prompt is granted; the address is set and the start carries on.
+    import winpnp
+    calls = _fake_host_ip_ps(monkeypatch, [('NEEDS_IP', ''), ('DENIED', 'Access is denied')])
+    monkeypatch.setattr(winpnp, 'run_elevated_exe', lambda exe, params, wait_s=120: 0)
+    assert n3_adb.ensure_host_ip(log=_log, sleeper=_noop, wait_s=0.0) == 'SET'
+    assert len(calls) == 2          # one status check, then the set was attempted once
+
+
+def test_host_ip_access_denied_then_declined_stops_cleanly(monkeypatch):
+    # A declined prompt keeps today's message and the clean stop: the run ends, it does not hang.
+    import winpnp
+    calls = _fake_host_ip_ps(monkeypatch, [('NEEDS_IP', ''), ('DENIED', 'Access is denied')])
+    monkeypatch.setattr(winpnp, 'run_elevated_exe',
+                        lambda exe, params, wait_s=120: winpnp.ELEVATION_DECLINED)
+    assert n3_adb.ensure_host_ip(log=_log, sleeper=_noop, wait_s=0.0) == 'ERROR'
+    assert len(calls) == 2
+
+
+def test_host_ip_keeps_the_real_error_text(monkeypatch):
+    # issue #441: every failure used to become ERROR with the real text dropped; the log must name it.
+    lines = []
+    _fake_host_ip_ps(monkeypatch, [('NEEDS_IP', ''), ('ERROR', 'The system failed to set the IP address')])
+    assert n3_adb.ensure_host_ip(log=lines.append, sleeper=_noop, wait_s=0.0) == 'ERROR'
+    assert any('The system failed to set the IP address' in t for t in lines)
+
+
+def test_host_ip_address_already_there_does_nothing(monkeypatch):
+    # fw 09 already DHCPed the address (or an earlier tool set it): nothing is set, no prompt.
+    calls = _fake_host_ip_ps(monkeypatch, [('HASIP', '')])
+    assert n3_adb.ensure_host_ip(log=_log, sleeper=_noop, wait_s=5.0) == 'HASIP'
+    assert len(calls) == 1          # one check found the address; no set, no prompt

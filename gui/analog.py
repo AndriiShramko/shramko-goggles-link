@@ -46,7 +46,7 @@ from gui import analog_runner as ar
 GOGGLES3_DEVICE = 'e3t_zv902'
 GOGGLES3_CODE = 'zv902'             # the model code of its USB identity answer "E3T ZV902" (item 6)
 DJI_VID = 0x2CA3
-TINKERGLASS_REV = 'REV_0540'
+TINKERGLASS_REVS = ('REV_0540', 'REV_0541', 'REV_0542')     # = tinkerglass_guard.MODE_BCDS (a test keeps them equal)
 GETPROP_TIMEOUT_S = 10
 LABEL_PREFIX = 'gl-'
 MODEL_NAMES = {'zv901': 'DJI Goggles Integra', 'zv900': 'DJI Goggles 2', 'zv300': 'DJI Goggles N3'}
@@ -350,7 +350,8 @@ def lock_owner(path):
     """The pid that holds the CLI's lock, None when there is no lock, -1 when it cannot be read (counted as held).
     menu-cli/1 v0.5.1 (analog_cli.py take_lock) makes the lock a FOLDER with an `owner` line ('analog <v> <verb>,
     pid N, <time>'); the CLI takes over the folder of a dead owner, so only a live pid holds it. A plain file (an
-    older package or a run by hand) has the pid as its first line. Read only: the panel never creates or removes it."""
+    older package or a run by hand) has the pid as its first line. Read only here; the gate clears a marker of a run that
+    is over first (analog_runner.sweep_lock, B-124), never a live one."""
     p = Path(path)
     try:
         if p.is_dir():
@@ -389,7 +390,7 @@ def usb_census(nodes):
     out = []
     for key, d in devs.items():
         code, verdict = device_profiles.classify_usb(d['bus_name'], {})
-        tg = any(TINKERGLASS_REV in h for h in d['hwids'])
+        tg = any(rev in h for h in d['hwids'] for rev in TINKERGLASS_REVS)
         adb = winpnp.mode(d['nodes']) == 'adb'
         out.append({'key': key, 'bus_name': d['bus_name'], 'code': code, 'verdict': verdict, 'tinkerglass': tg,
                     'g3': tg or verdict == 'zv902', 'adb': adb,
@@ -1164,6 +1165,7 @@ class AnalogApi:
         except Exception:  # noqa: BLE001 - the process list cannot be read: not a reason to go on blind
             g['dji_assistant'] = True
             return 'dji_assistant'
+        ar.sweep_lock(self._runner.lock_path, self._pid_alive)      # B-124: a marker of a run that is over never blocks the buttons
         pid = lock_owner(self._runner.lock_path)
         if pid is not None and (pid < 0 or self._pid_alive(pid)):
             g['lock_held'] = True

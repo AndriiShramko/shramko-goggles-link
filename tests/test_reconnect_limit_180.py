@@ -142,7 +142,7 @@ def test_the_english_dialog_names_only_what_the_repo_already_advises():
     for words in ('USB port on the PC itself', 'another USB-C cable', 'off and on', '"Try again"', '"Report a problem"'):
         assert words in body
     assert 'because' not in body and 'fps' not in body.lower() and 'bitrate' not in body.lower()
-    assert len([k for k in I18N.glob('*.json')]) == 14
+    assert len([k for k in I18N.glob('*.json')]) == 15
 
 
 def window(tmp_path, monkeypatch, png=None, code=None):

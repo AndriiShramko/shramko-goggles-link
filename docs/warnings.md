@@ -35,11 +35,15 @@ When you check by adb: right after the goggles' SELinux is set back to enforcing
 ## What stays and how to remove it
 
 - **Until power-off:** service mode and root ADB.
-- **Until `--uninstall`:** the receiver files in `/vendor/natartos/` and `/data/local/tmp/`.
+- **Until `--uninstall`:** the receiver files in `/vendor/natartos/` and `/data/local/tmp/`. Uninstall removes only files this program put there: by name, and only when their content is one of our released versions. `/vendor/natartos/` is also the folder of the natartos mods; files that are not ours stay, and uninstall names them in one line. While the PC screen is installed, its menu and overlay take the place of natartos' own, so after uninstall install the natartos mods again with toolya if you use them. "Removed" is said only when the goggles answered the check after the removal.
 - **On the PC until `--restore-usb`:** the WinUSB driver, if the program set it up.
 - **To remove everything:** close the program first, then run it with `--uninstall` (with the goggles connected) and switch the goggles off and on. Run `--restore-usb` only if you want DJI Assistant 2 to use its own driver again.
 - **If something goes wrong, in this order:** power-cycle the goggles; run `--uninstall`; reflash the firmware with DJI Assistant 2; contact DJI support. This project cannot repair goggles.
 - **DJI updates:** whether a DJI over-the-air update installs while our folder is present is not verified. Run `--uninstall` before you update the goggles.
+
+### Other mods on the goggles
+
+Other programs also put their own mods on DJI Goggles 3 (Raven, OpenG3, AnalG3N, djAI, OpenGoggles, natartos/toolya, Second Sight and others). Such a mod and the PC screen can disturb each other, so keep one of them. While the picture runs, or after a setup that failed, the program looks once for the files and processes of the mods it knows. It only reads. If it finds one, it names it and says how to remove it with that mod's own program. It never removes, pauses or changes another program's mod, and the picture is not held back. The result is one line in the run log (`mods: ...`), so it is also in a problem report: names of known mods, and of files it does not know in two folders only how many. No file names, no contents.
 
 ### Removing the program from the PC
 
@@ -59,12 +63,12 @@ While it runs, the program unpacks itself into a `%TEMP%\_MEI…` folder that it
 - **Reported working by users:** DJI Goggles 3 on firmware 01.00.1300, 01.00.1400 and 01.00.1600; DJI Goggles Integra on firmware 01.09.00.00.
 - **Not verified:** other firmware versions, AMD and Intel hardware encoders on real hardware, a DJI update with our files present.
 - **DJI Goggles Integra (supported since 1.6.1) and Goggles 2 (experimental)** get the picture through the goggles' own *More > DJI Virtual Flight* screen: no service mode, no adb, nothing installed on the goggles. Goggles 2 was run only by the author of that code, on an earlier version.
-- **Goggles N3 and unknown devices are refused:** they get no service-mode command; the program says what it found and changes nothing. The N3 is not supported; its experimental tools are described [below](#dji-goggles-n3-experimental-tools).
+- **Goggles N3 and unknown devices are refused by the Goggles 3 start:** they get no service-mode command; the program says what it found and changes nothing. The N3 has its own start (in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; we have no N3 and did not check it ourselves); its experimental tools are described [below](#dji-goggles-n3-experimental-tools).
 - Two DJI Goggles 3 on one PC need `--goggles <name>`.
 
 ## DJI Goggles N3: experimental tools
 
-The N3 is not supported. Owners can help the research with the experimental tools (off by default). Each tool has its own flag, and each stops unless an N3 is the only DJI device on USB.
+The N3 is in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; we have no N3 and did not check it ourselves. Owners can help the research with the experimental tools (off by default). Each tool has its own flag, and each stops unless an N3 is the only DJI device on USB.
 
 - **`--experimental-n3-report` and `--experimental-n3-check`** only read. They write nothing to the goggles.
 - **`--experimental-n3-analog`** (N3 on 01.00.0900 only) does what `--experimental-n3-adb` does, then turns on adb with full rights on port 5555 of the goggles and runs the analog package's Try over it. This program uses it over the USB link (192.168.60.2), but adb itself listens on every network the goggles are connected to, so while the run lasts any device there can use it without a password. It reads the old adb settings first and puts them back at the end, also after an error or Ctrl+C, and closes the command shell; closing the console or the window, or Windows logging off or shutting down, runs the same rollback within a few seconds (the dead man, as for `--experimental-n3-stream`). It never changes the USB composition, the firmware or `/system`. If that rollback cannot finish (the program is killed, the PC loses power, the cable is pulled), analog, root adb over the cable and the command shell stay on the goggles: switch them off and on, which ends all three; files the Try copied to `/data/local/tmp/odji` can stay there. On 01.00.1000 and newer it refuses and changes nothing: a one-time downgrade to 01.00.0900 in DJI Assistant 2 is your own step.

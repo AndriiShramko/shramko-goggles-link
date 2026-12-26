@@ -43,7 +43,7 @@ def test_the_english_steps_say_unplug_first_and_name_the_otg_submenu():
 
 @pytest.mark.parametrize('lang', LANGS)
 def test_every_language_names_the_dji_settings_as_the_goggles_show_them(lang):
-    assert len(LANGS) == 14
+    assert len(LANGS) == 15
     table = json.loads((I18N / (lang + '.json')).read_text(encoding='utf-8'))
     old = {k: v for k, v in _texts(table).items() if OLD.search(v)}
     assert not old, old
