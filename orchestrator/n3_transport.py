@@ -257,7 +257,9 @@ class RealN3Device(n3_screen.DevicePort):
             self._ensure_adb().push(tmp, remote_path)
             return True, ""
         except Exception as exc:  # noqa: BLE001
-            return False, "%s" % (type(exc).__name__)
+            # review 1.10.1 point 2: keep adb's own reason (e.g. a permission denial on a locked folder), not just
+            # the exception type, so the N3 report names the cause.
+            return False, (str(exc).strip()[:300] or type(exc).__name__)
         finally:
             if tmp:
                 try:

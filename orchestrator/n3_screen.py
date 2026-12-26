@@ -660,9 +660,12 @@ class N3Screen:
         if not self.verify_device_receiver():
             self.dev.shell("rm -f %s" % DEVICE_RX)
             return False, "the receiver on the goggles did not match the pinned SHA-256; not launched."
-        if not self.stop_video0_receiver():
-            return False, "an old receiver process did not terminate."
         try:
+            # The pending-restore helper of a crashed run is killed in here, so from this point a failure must restore
+            # (else a run that had already stopped the DJI screen leaves it off): review 1.10.1 point 4.
+            if not self.stop_video0_receiver():
+                self.restore_stock_ui()
+                return False, "an old receiver process did not terminate."
             ok, msg = self.stop_stock_ui()  # first display change: from here a failure must restore
             if not ok:
                 return False, msg
@@ -713,6 +716,10 @@ class N3Screen:
                 return 0
 
     def _receiver_again(self) -> bool:
+        # review 1.10.1 point 5: if the cable moved to other goggles with adb during the encoder tests, send them
+        # nothing. _root() checks the one adb device is still a zv300 at uid=0.
+        if not self._root():
+            return False
         if not self.stop_video0_receiver() or not self.stop_stock_ui()[0]:
             return False
         self.launch_receiver()
@@ -752,11 +759,21 @@ class N3Screen:
         import threading
         from collections import deque
         import n3_encode
-        cmd = n3_encode.sender_cmd(self.dev.find_sender(), self.cfg)
+        # review 1.10.1 point 6: the sender passed its test but is gone or blocked now (a scanner took the file, or
+        # Popen fails). Not the end of the run: 0 frames lets stream() try the next encoder, as a dead FFmpeg does.
+        try:
+            cmd = n3_encode.sender_cmd(self.dev.find_sender(), self.cfg)
+        except (RuntimeError, OSError) as exc:
+            self.log("[n3] the sender could not be started (%s); trying the next encoder" % exc)
+            return 0
         self._say_start(encoder)
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, encoding="utf-8", errors="replace", bufsize=1, creationflags=flags)
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, encoding="utf-8", errors="replace", bufsize=1, creationflags=flags)
+        except OSError as exc:
+            self.log("[n3] the sender could not be started (%s); trying the next encoder" % exc)
+            return 0
         self._end_with_us(proc)
         seen = {"frames": 0, "last": ""}
         links: deque = deque(maxlen=RECONNECTS_MAX)
