@@ -3,7 +3,7 @@
 **The PC screen on the N3 is in beta, on firmware `01.00.0900`.** The window has an N3 picture card on the Goggles
 screen: it starts only after you accept its warning. Community testers got a picture on some N3 firmware; we have no
 N3 and have not checked it ourselves. Versions 1.8.7 to 1.9.1 read the firmware number wrongly and refused every N3
-on 01.00.0900; 1.10.0 repairs that. If you try it, press **Report a problem** in either case, also when you got the picture.
+on 01.00.0900; 1.10.0 repaired that and still refused PCs with a GeForce GTX 900 or GTX 10 card; 1.10.1 repairs that. If you try it, press **Report a problem** in either case, also when you got the picture.
 
 This page is about the **DJI Goggles N3** (the model reports itself as `zv300`). It is not about the regular
 DJI Goggles 3, which is a different model.
@@ -38,16 +38,16 @@ When the firmware gate allows it, the experimental N3 picture follows the open-s
 tested for this: [OpenN3Display](https://github.com/nitinbngowda/OpenN3Display) (fw `01.00.0900`). It sends
 your PC screen to the goggles over their normal USB connection, the same way that project does:
 
-- For the session it opens a private command link to the goggles (over the goggles' existing USB network
-  link, without changing the USB connection type). It copies a small receiver program into the goggles'
-  temporary storage and starts it there. Nothing is written to the goggles' system area, and nothing is set to
-  start when the goggles are switched on.
-- While the picture is showing, the DJI screen is paused. When you stop -- and also when you close the window,
-  or the PC link drops -- the DJI screen comes back, the receiver is removed, and the private command link is
-  closed, so nothing of ours is left running on the goggles. The receiver also brings the DJI screen back by
-  itself if the USB connection drops.
-- Switching the goggles off and on always returns them to stock. The picture goes over the goggles' existing
-  USB network link; the USB connection type is never changed (that is the crash this build removed, above).
+- It switches on the goggles' own developer access (root adb) over the USB cable, without changing the USB connection
+  type. It copies a small receiver program into the goggles' temporary storage and starts it there. Nothing is written to
+  the goggles' system area, and nothing is set to start when the goggles are switched on.
+- While the picture is showing, the DJI screen is paused. When you stop, close the window or lose the PC link, the DJI
+  screen comes back; Stop also removes the receiver. If the USB connection drops, the receiver brings the DJI screen back
+  by itself.
+- Developer access stays on after Stop, over the cable only, until you switch the goggles off. Switching them off and on
+  returns them to stock.
+- On the PC the picture is made by OpenN3Display's own sender or, where that does not run, by FFmpeg with the graphics
+  card or the processor (since 1.10.1).
 
 This is still experimental and has not been checked on an N3 on the maintainer's side.
 
