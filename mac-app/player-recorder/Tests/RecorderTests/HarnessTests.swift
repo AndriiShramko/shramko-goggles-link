@@ -1,13 +1,13 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Harness controls for MAC264-D: the child-process harness every CLI test
-// relies on must itself behave as the qualification claims — a missing
+// Harness controls for the recorder tests: the child-process harness every CLI test
+// relies on must itself behave as those tests assume — a missing
 // executable fails visibly, a deadline terminates then kills and always
 // reaps the owned child, huge diagnostic output cannot deadlock the run, and
 // the owned scratch logs are removed again. These controls run bounded,
 // offline children (`/bin/sh`) through exactly the code path the recorder
 // tests use, so the claims are exercised on every suite run rather than only
-// in a one-off control log. The fixture lookup is covered the same way:
+// once by hand. The fixture lookup is covered the same way:
 // a missing fixture must fail the test, never skip it.
 import Darwin
 import Foundation

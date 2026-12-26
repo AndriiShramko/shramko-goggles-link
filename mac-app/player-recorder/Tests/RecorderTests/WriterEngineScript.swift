@@ -1,7 +1,7 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// The writer-engine test seam for MAC264-D. `ScriptedEngine` wraps the production
-// AVAssetWriter engine and scripts the conditions the acceptance list requires but a
+// The writer-engine test seam for the recorder. `ScriptedEngine` wraps the production
+// AVAssetWriter engine and scripts the conditions the tests require but a
 // healthy writer never produces on its own: transient and permanent append
 // rejection, a forced build failure at a chosen picture, a delayed finish and a
 // start failure. Every script still drives a REAL AVAssetWriter, so the files under
@@ -13,7 +13,7 @@ import GogglesLinkPlayback
 @testable import GogglesLinkRecorder
 
 /// The injected build failure: surfaces from the engine's append step the way a
-/// construction error surfaces from A's sample builder (terminal, never swallowed).
+/// construction error surfaces from the sample builder (terminal, never swallowed).
 struct InjectedBuildFailure: Error, CustomStringConvertible {
     let index: Int
     var description: String { "injected build failure at append index \(index)" }

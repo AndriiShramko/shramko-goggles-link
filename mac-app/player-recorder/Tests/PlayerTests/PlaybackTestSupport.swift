@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-C test support: one real VideoToolbox stream (Apple's own encoder, so the
+// Player test support: one real VideoToolbox stream (Apple's own encoder, so the
 // decode path is exercised with genuine pictures), scripted fake decode sessions for the
 // deterministic timeout/late-callback/refusal cases, a manual display scheduler and a
 // recording display sink. No network, no media binaries, no fixtures required.
@@ -174,7 +174,7 @@ func receiveSamples(from stream: Data, rate: VideoRate = try! VideoRate.parse("3
     return (samples, session.outcomes)
 }
 
-/// Rebuilds a stream from A's own access units, dropping every IDR picture (the optional
+/// Rebuilds a stream from the parser's own access units, dropping every IDR picture (the optional
 /// parameter sets are kept once): the "no later key picture" control.
 func streamWithoutIDRs(_ stream: Data) -> Data {
     let parser = AnnexBParser()
