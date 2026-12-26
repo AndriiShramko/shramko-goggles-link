@@ -8,6 +8,8 @@ import os
 import shutil
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'latprobe'))
 
@@ -54,3 +56,51 @@ def test_marker_counter_roundtrip():
         lum = [255, 0] + [255 if b else 0 for b in counter_bits(k)]
         assert read_counter(lum)[0] == k % 4096
     assert read_counter([100, 90] + [0] * 12)[0] == -1       # references too close: unreadable
+
+
+def cut_run(tmp_path, name, change):
+    """A copy of the sample run with the bytes of one file changed."""
+    d = tmp_path / 'run'
+    shutil.copytree(FIXTURE, d)
+    (d / name).write_bytes(change((d / name).read_bytes()))
+    return d
+
+
+@pytest.mark.parametrize('name, key', [('frames.csv', 'frames'), ('pongs.csv', 'pongs')])
+@pytest.mark.parametrize('how', ['half', 'digit', 'column'])
+def test_incomplete_last_line_is_left_out_and_named(tmp_path, name, key, how):
+    def change(data):
+        body = data.rstrip(b'\r\n')
+        start = body.rindex(b'\n') + 1
+        if how == 'half':
+            return body[:start + (len(body) - start) // 2]
+        if how == 'digit':       # all the columns, but the last number is cut: only the line end tells
+            return body[:-1] + b'0'
+        return body[:body.rindex(b',')] + b'\n'       # a line end, but a column is missing
+
+    whole, whole_text = run(tmp_path / 'whole')
+    res, text = analyze_run(cut_run(tmp_path, name, change))
+    assert res[key] == whole[key] - 1
+    assert res['A'] == whole['A']
+    assert res['C']['n'] == whole['C']['n'] - (key == 'frames')
+    assert text.splitlines()[-1] == 'incomplete last line left out: 1 from %s' % name
+    assert (tmp_path / 'run' / 'summary.txt').read_text(encoding='utf-8') == text
+    assert 'left out' not in whole_text
+
+
+def test_empty_file_is_a_table_with_no_rows(tmp_path):
+    res, text = analyze_run(cut_run(tmp_path, 'presents.csv', lambda data: b''))
+    assert res['presents'] == 0 and res['A']['n'] == 0
+    assert res['sent'] == 200 and res['C']['n'] == 200
+    assert 'left out' not in text
+
+
+@pytest.mark.parametrize('broken', [b'211129873039,2112', b'211129873039,x,1,1,1,1,1,1'])
+def test_broken_line_in_the_middle_stops_with_file_and_line(tmp_path, broken):
+    def change(data):
+        lines = data.splitlines(keepends=True)
+        lines[4] = broken + b'\n'
+        return b''.join(lines)
+
+    with pytest.raises(ValueError, match=r'frames\.csv, line 5 '):
+        analyze_run(cut_run(tmp_path, 'frames.csv', change))
