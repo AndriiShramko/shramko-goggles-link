@@ -205,6 +205,8 @@ def test_screens_call_only_contract_methods_and_never_inject_markup(screen):
     html = (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'screens' / (screen + '.html')).read_text(encoding='utf-8')
     called = set(re.findall(r'api\.(\w+)\.(\w+)\(', html))
     allowed = {('goggles', m) for m in js.public_methods(js.GogglesApi)} | {('home', 'status'), ('home', 'stop')}
+    if screen == 'goggles':
+        allowed |= {('home', 'monitors')}                # 1101-n3: the N3 card's choice of the screen (read only)
     assert called and called <= allowed
     assert 'innerHTML' not in html                       # bus names and texts from Python go in as textContent only
     assert '#scr-%s ' % screen in html and 'ggl.on(' in html
@@ -212,7 +214,9 @@ def test_screens_call_only_contract_methods_and_never_inject_markup(screen):
         assert "start_bridge($('gg-risk').checked === true)" in html and "n3_report($('gg-n3ack').checked === true)" in html
         # 172-n3: the experimental N3 picture is wired to the contract method and gated by its own consent box;
         # 181-n3: and by the firmware pick, which goes along to the backend gate
-        assert "n3_stream($('gg-n3streamack').checked === true, fw)" in html
+        # 1101-n3: and by the picked screen, null while the card shows no choice
+        assert "n3_stream($('gg-n3streamack').checked === true, fw, mon)" in html
+        assert "const mon = $('gg-n3monbox').hidden ? null : $('gg-n3mon').value || null;" in html
     else:
         assert "watch('deovr')" in html and 'api.goggles.pose()' in html
 
@@ -271,6 +275,32 @@ def test_n3_stream_passes_an_allowed_pick_on_as_the_canonical_number():
     api, session = make_api([])
     assert api.n3_stream(True, '01.00.04.00')['ok'] is True
     assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG, '--n3-firmware=01.00.0400'])]
+
+
+def test_n3_stream_passes_the_picked_monitor_on():
+    # 1101-n3 (OpenN3Display lets the person pick the monitor); neg control: n3_stream took no monitor in 1.10.0
+    import shramko_goggles_link as sl
+    for picked in ('1', '0', '12'):
+        api, session = make_api([])
+        assert api.n3_stream(True, '01.00.0900', picked)['ok'] is True
+        assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG, '--n3-firmware=01.00.0900', '--monitor=' + picked])]
+
+
+@pytest.mark.parametrize('bad', [None, '', ' ', '1 ', '-1', '1.0', 'DISPLAY1', '1 --stop', '1\n', '\u0661', '1234', 1, True, ['1']])
+def test_n3_stream_drops_a_monitor_that_is_not_a_row_id(bad):
+    # no pick, or anything but a short number: exactly the options of a start without a choice, nothing added
+    import shramko_goggles_link as sl
+    api, session = make_api([])
+    assert api.n3_stream(True, '01.00.0900', bad)['ok'] is True
+    assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG, '--n3-firmware=01.00.0900'])]
+
+
+def test_a_picked_monitor_opens_no_gate():
+    api, session = make_api([])
+    assert api.n3_stream(False, '01.00.0900', '1')['error']['code'] == 'risk_not_accepted'
+    assert api.n3_stream(True, '', '1')['error']['code'] == 'n3_firmware_missing'
+    assert api.n3_stream(True, '01.00.1100', '1')['error']['code'] == 'n3_firmware_blocked'
+    assert session.calls == []
 
 
 def test_n3_firmware_help_opens_the_firmware_page():
