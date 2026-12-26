@@ -39,6 +39,21 @@ def test_round_trip(tmp_path):
     assert [x.name for x in p.parent.iterdir()] == ['settings.json']   # no temp file left
 
 
+def test_load_reads_a_file_saved_with_a_bom(tmp_path):
+    p = tmp_path / 'settings.json'
+    data = {'schema': 1,
+            'options': {'preset': 'quality', 'monitor': '1', 'fps': 50},
+            'window': {'language': 'pt'}}
+    p.write_text(json.dumps(data), encoding='utf-8-sig')   # a Windows editor may add the BOM
+    back = settings.load(p)
+    assert back['options']['preset'] == 'quality' and back['options']['monitor'] == '1'
+    assert back['window']['language'] == 'pt'
+    assert settings.update(lambda d: d['options'].update(fps=60), p)   # rewritten without the BOM
+    again = settings.load(p)
+    assert again['options']['preset'] == 'quality' and again['options']['monitor'] == '1'
+    assert again['window']['language'] == 'pt' and again['options']['fps'] == 60
+
+
 def test_missing_file_is_defaults_without_a_word(tmp_path):
     log = []
     assert settings.load(tmp_path / 'settings.json', log.append) == settings.defaults() and log == []
