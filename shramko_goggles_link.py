@@ -715,7 +715,7 @@ def usage():
             '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
             '                            goggles over the stock USB link; Ctrl+C stops it, the goggles go back\n'
             '                            to their stock screen and the root command channel is closed\n'
-            '                            optional --n3-encoder=NAME: qsv-zc (Intel), amf-d3d11 (AMD); default NVIDIA\n'
+            '                            optional --n3-encoder=NAME: qsv-zc/qsv-sys (Intel), amf-d3d11 (AMD); default NVIDIA\n'
             '  --experimental-n3-sweep   N3: probe the fw 11/13 activation wall (body=d6) by sending a short,\n'
             '                            read-only list of command strings and logging how each is answered\n'
             '  --about, --version, --help\n'
