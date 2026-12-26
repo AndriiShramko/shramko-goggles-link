@@ -400,6 +400,7 @@ def n3_receiver_path(monkeypatch, present):
     monkeypatch.setattr(n3_video0, 'run', lambda **k: (events.append(('receiver',)), 0)[1])
     monkeypatch.setattr(deadman, 'install', lambda *a, **k: events.append(('deadman',)))
     monkeypatch.setattr(sl, 'say', said.append)
+    monkeypatch.setattr(sl, 'environment_report', lambda: 'Graphics: a card')     # it reads this PC's USB list
     rc = sl.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900'])
     return rc, events, said, sh
 

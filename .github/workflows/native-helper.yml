@@ -45,3 +45,44 @@ jobs:
           name: sgl-capture-win-${{ github.sha }}
           path: out/
           retention-days: 30
+
+  # The PC screen sender for DJI Goggles N3 (windows-native/openn3display/, OpenN3Display v0.6.3, GPL-3.0-or-later):
+  # built from the source in this repository with the pinned official llvm-mingw, never taken from a person or a
+  # project. The runner has no NVIDIA card, so only the options and a clean refusal are run here.
+  n3-sender:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - name: llvm-mingw 20261117 (SHA-256 checked)
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\llvm-mingw.zip"
+          Invoke-WebRequest -Uri 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip' -OutFile $zip
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($got -ne '4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412') { throw "llvm-mingw is $got, not the pinned file" }
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\tc"
+      - name: build and compare with SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          windows-native\openn3display\build.ps1 -Toolchain "$env:RUNNER_TEMP\tc\llvm-mingw-20261117-ucrt-x86_64" -Out out\n3_dxgi_nvenc.exe
+          $exe = (Resolve-Path out\n3_dxgi_nvenc.exe).Path
+          $v = & $exe --version
+          if ($LASTEXITCODE -ne 0 -or $v -notmatch 'nvenc_min=12\.2') { throw "unexpected --version: $v" }
+          & $exe --port 0 --dry-run; if ($LASTEXITCODE -ne 2) { throw "port 0 gave $LASTEXITCODE, not 2" }
+          & $exe --probe; if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) { throw "--probe gave $LASTEXITCODE" }
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  n3_dxgi_nvenc.exe" | Set-Content out\SHA256SUMS.txt
+          "source commit $env:GITHUB_SHA" | Add-Content out\SHA256SUMS.txt
+          $want = ((Get-Content windows-native\openn3display\SHA256SUMS.txt -TotalCount 1) -split '\s+')[0]
+          if ($sha -ne $want) { throw "the build gave $sha, SHA256SUMS.txt says $want" }
+          exit 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: n3-sender-${{ github.sha }}
+          path: out/
+          retention-days: 30

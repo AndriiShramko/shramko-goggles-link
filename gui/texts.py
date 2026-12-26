@@ -117,6 +117,15 @@ STEP_HINT_LINES = (('The goggles answered but are still starting', 'service', ST
 SESSION_HELD_END_TEXT = ('The USB connection to the goggles was lost, and the goggles did not accept a new picture '
                          'connection for about a minute.\n  Wait a minute and press Start again. If that does not help, '
                          'switch the goggles off and on first.')
+# B-009 (1.10.1): bridge_goggles2's texts of the same names (Integra, Goggles 2: MI_04 without a USB driver, the person
+# said No to Windows, or the interface did not come back after the setup). Their 14 non-English values, and the last
+# sentence of py.home.e3t_nodriver, are machine translations until a native speaker checks them
+NO_USB_DRIVER_TEXT = ("Windows has no USB driver for the goggles' control connection yet, so this program cannot talk to "
+                      'them.\n  Press Start again and click Yes when Windows asks for permission: the program sets the '
+                      'driver up by itself.')
+NOTHING_CHANGED_TEXT = 'No driver was changed on this PC and nothing was sent to the goggles.'
+USB_BACK_LATE_TEXT = ('The USB driver for the goggles is set up, but their control connection has not come back yet.\n'
+                      '  Unplug the USB cable, plug it in again and press Start again.')
 SILENT_BLOCK_TEXT = ('SELinux: the goggles stopped answering right after the one write, so this PC could not check '
                      'it; nothing more was written. It may stay permissive until the goggles restart: switch the '
                      'goggles off and on.')
@@ -148,6 +157,8 @@ FORMS = {ADB_NOT_LISTED_TEXT: 'py.texts.adb_not_listed', SETUP_FAILED: 'py.texts
          LINK_DROP_TEXT: 'py.texts.link_drop_stop', LINK_DROP_LAST: 'py.texts.link_drop_last',
          SERVICE_MODE_STOP_TEXT: 'py.texts.service_mode_stop', NO_ANSWER_TEXT: 'py.texts.no_answer',
          STILL_STARTING_HINT: 'py.texts.still_starting', SESSION_HELD_END_TEXT: 'py.texts.session_held_end',
+         NO_USB_DRIVER_TEXT: 'py.texts.no_usb_driver', NOTHING_CHANGED_TEXT: 'py.texts.nothing_changed',
+         USB_BACK_LATE_TEXT: 'py.texts.usb_back_late',
          SILENT_BLOCK_TEXT: 'py.texts.silent_block', ADB_LOST_SETUP: 'py.texts.adb_lost_setup',
          LOADER_FAILED: 'py.texts.loader_failed', NVENC_OLD_CARD_TEXT: 'py.texts.nvenc_old_card',
          NO_NVIDIA_AMD_MODEL_TEXT: 'py.texts.no_nvidia_amd_model', ONLY_IDENTITY_SENT: 'py.texts.only_identity'}

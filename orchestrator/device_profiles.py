@@ -165,19 +165,26 @@ SHARED_LAYOUT = {0: 'rndis', 2: 'storage', 3: 'bulk', 4: 'bulk', 5: 'bulk', 6: '
 CONTROL_MI = 4                     # the DUML interface (goggles_usb.DUML_MI)
 
 
+def named_e3t(dev):
+    """True for a DJI device (a winpnp.dji_devices() entry) with the Goggles 2 / Integra USB layout whose USB name is
+    e3t or e3t-<serial>: DJI goggles for certain, but the name says no model."""
+    return (dev.get('code') is None and dev.get('verdict') == 'not_zv902'
+            and (dev.get('bus_name') or '').split('-')[0].strip().lower() == E3T_NAME)
+
+
 def asks_model(dev, devices):
     """True for the one DJI device on USB (`devices`: winpnp.dji_devices()) whose USB name says no model (e3t-<serial>)
     and whose interfaces are exactly SHARED_LAYOUT: a Goggles 3 and an Integra both show like this, so only the answer
     to the identity request (00/ff, device-safety rule 2) can say which it is. Nothing else may be sent before it."""
     ids = [d.get('instance_id') for d in devices or ()]
-    return (ids == [dev.get('instance_id')] and dev.get('code') is None and dev.get('verdict') == 'not_zv902'
-            and (dev.get('bus_name') or '').split('-')[0].strip().lower() == E3T_NAME
-            and dict(dev.get('layout') or {}) == SHARED_LAYOUT)
+    return ids == [dev.get('instance_id')] and named_e3t(dev) and dict(dev.get('layout') or {}) == SHARED_LAYOUT
 
 
 def driver_bound(nodes):
     """True when the control interface (MI_04) already has a driver the identity request can go through (DJI's
-    libusb0 or WinUSB) and no Device Manager problem. A device whose model is not known never gets a driver set up."""
+    libusb0 or WinUSB) and no Device Manager problem. On the Goggles 3 path a device whose model is not known never gets
+    a driver set up; on the Goggles 2 / Integra path, chosen by the person, it does when it has none (B-009, the
+    launcher's bridge_setup_driver)."""
     node = next((n for n in nodes or () if n.get('mi') == CONTROL_MI), None)
     service = ((node or {}).get('service') or '').lower()
     return node is not None and not node.get('problem') and (service == 'winusb' or service.startswith('libusb0'))
