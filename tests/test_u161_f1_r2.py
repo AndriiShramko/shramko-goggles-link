@@ -288,7 +288,8 @@ def test_d1_console_close_handler_is_active_during_every_encoder_test(tmp_path):
         active.append(state['installed'] - state['removed'])
         return types.SimpleNamespace(returncode=1, stderr='x\n', stdout='')
     _run(tmp_path, run, console_close=console_close)
-    assert len(active) == 5 and all(n == 1 for n in active), active
+    # 5 tests on the card, then (lane 186) the processor's two (ddagrab, gfxcapture): each with the handler
+    assert len(active) == 7 and all(n == 1 for n in active), active
     assert state['installed'] == state['removed'] == 1, state
 
 

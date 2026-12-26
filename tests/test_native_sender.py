@@ -396,7 +396,7 @@ class FrameDiagnosticSession(unittest.TestCase):
         fq.pileup = False
         fq.stalled.return_value = False
         fq.need_restart.return_value = False
-        fq.dropped = 0
+        fq.dropped, fq.freeze = 0, None
         tail.text.return_value = ''
         factory = mock.Mock(return_value=fq, END=end)
         with mock.patch.object(sender, 'encoder_command', return_value=['fake']), \

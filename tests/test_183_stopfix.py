@@ -295,15 +295,18 @@ def test_5c_permissive_start_then_360_right_after_the_restore_keeps_the_closed_o
     assert dg.SESSION['stop_doubt'] == ''
 
 
-def test_5c_a_watchdog_that_dies_after_the_check_gives_the_stop_a_doubt(unit_env):
+def test_5c_a_watchdog_that_dies_after_the_check_is_started_again(unit_env):
     """A new window process has no memory, only the 'acting' trace; a watchdog that outlives the 2-s check and dies
-    later still leaves SELinux permissive (not prevented here: no new goggles write). The stop's own verdict says so,
-    so the window shows STOP_UNCONFIRMED_TEXT, never "Stopped"."""
+    later left SELinux permissive until 1.8.4 (G8 1.8.4 sim1). 185-safety F1: the cgroup read right after the SELinux
+    write finds it gone, and it is started again the closed way (commands of take_guard's fallback and permissive_first,
+    no new kind), so the stop is clean. A watchdog that cannot be started again ends the run with the stop's doubt:
+    tests/test_185_safety.py."""
     adb = LateDeath()
     assert_clean_end(adb, run(adb, 'deploy'))
     text = run(adb, 'deploy')
-    assert adb.dead_starts == 1 and 'did not finish the stop' in text, text
-    assert RECOVERY_LINE in (dg.SESSION.get('stop_doubt') or ''), dg.SESSION.get('stop_doubt')
+    assert adb.dead_starts == 1 and dg.WD_LOST_LINE in text and 'did not finish the stop' not in text, text
+    assert_clean_end(adb, text)
+    assert not dg.SESSION.get('stop_doubt'), dg.SESSION.get('stop_doubt')
 
 
 # -- item 4: stop_open at run start, masked stop trace -------------------------------------------------------------

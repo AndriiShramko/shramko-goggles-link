@@ -5,6 +5,7 @@ No goggles, no adb, no network: the USB list is fake PnP nodes, adb is a fake th
 a recorder (the only way to DUML from the panel), runs go through the stage-4 Runner on a fake Popen that starts
 nothing.
 """
+import os
 import json
 import subprocess
 import threading
@@ -259,7 +260,24 @@ def test_package_lock_by_live_pid_zero_adb(tmp_path, content, alive, held):
     assert r['ok'] is not held
     if held:
         assert r['code'] == 'lock_held' and w.adb.calls == [] and w.reached == []
-    assert w.runner.lock_path.read_text(encoding='ascii') == content     # read only, never taken over
+        assert w.runner.lock_path.read_text(encoding='ascii') == content     # read only, never taken over
+    else:
+        assert not w.runner.lock_path.exists()                              # B-124: a run that is over leaves nothing
+
+
+@pytest.mark.parametrize('text', [None, '', 'garbage\n', 'analog v0.7.0-alpha try, pid 4321, 2026-12-25 10:00:00\n'])
+def test_a_marker_a_run_left_behind_never_blocks_the_buttons(tmp_path, text):
+    """B-124: up to 1.9.0 a marker without a readable line kept every button at `lock_held` for good."""
+    w = World(tmp_path)
+    lock = w.runner.lock_path
+    lock.mkdir()
+    old = time.time() - 60
+    if text is not None:
+        (lock / 'owner').write_text(text, encoding='utf-8')
+        os.utime(lock / 'owner', (old, old))
+    os.utime(lock, (old, old))
+    r = w.api.check()
+    assert r['ok'] and not lock.exists(), r.get('code')
 
 
 def test_every_cli_call_has_adb_and_expect_flags(tmp_path):

@@ -31,6 +31,7 @@ WD_PID_OTHER = '555'
 # looked up before PATH, and BASH_ENV makes every non-interactive shell source one file, so these route the
 # stubbed commands to ours. `kill` is left out: it is a bash builtin, and the sleep stub ends a stalled run
 # with that builtin (`kill -9 $PPID`) — a function would send it to the stub instead.
+STEP_MIN_S = 0.05            # 185-safety: the shortest wait of Goggles._wait (a wait near 0 s decides nothing)
 STUBS = ('sleep', 'pidof', 'getprop', 'start', 'mount', 'kill', 'busybox', 'chmod')
 
 
@@ -257,25 +258,31 @@ class Goggles:
                                                err.read().decode(enc, 'replace'))
 
     def _wait(self, p, timeout, stall_s):
+        """185-safety item 4: both limits are decided by the clock, never by how long one wait lasted. Windows waits in
+        whole milliseconds (WaitForSingleObject), so the wait that should end at the cap came back a little early; the
+        next wait was then near 0 s, the tick had not moved in it, and that read as a stall: the run ended without the
+        cap (CI on 5452595b: DID NOT RAISE 'passed its total cap of 6 s'). A stall is now stall_s s by the clock
+        since the tick last moved (the first read only starts the count, as before), the cap is the clock past it."""
         if stall_s is None:
             return p.wait(timeout=timeout)
-        seen = None
         cap = time.monotonic() + timeout * 3
+        seen, since = None, None
         while True:
-            left = cap - time.monotonic()
-            if left <= 0:
+            now = time.monotonic()
+            if now >= cap:
                 ex = subprocess.TimeoutExpired(p.args, timeout * 3)
                 ex.cap = True
                 raise ex
+            budget = min(cap - now, stall_s if since is None else since + stall_s - now)
             try:
-                return p.wait(timeout=min(stall_s, left))
+                return p.wait(timeout=max(budget, STEP_MIN_S))
             except subprocess.TimeoutExpired:
-                if time.monotonic() >= cap:
-                    continue
-                now = self.read('sim/tick')
-                if now == seen:
-                    raise
-                seen = now
+                pass
+            tick, now = self.read('sim/tick'), time.monotonic()
+            if tick != seen or since is None:
+                seen, since = tick, now
+            elif now - since >= stall_s and now < cap:
+                raise subprocess.TimeoutExpired(p.args, stall_s)
 
     # -- what tests look at -------------------------------------------------------------------------
     def read(self, rel):

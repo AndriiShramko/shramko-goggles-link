@@ -1,6 +1,6 @@
 """Train 1.6.3 F4: the bridge path (Goggles 2 / Integra) on a PC without an NVIDIA or AMD encoder ends with one line
-that names the video cards and says this path needs NVIDIA or AMD today (report A-20261205-0014: Intel Arc B580 only,
-1.6.0 ended with "Capture ended", 0 pictures). What goes to the goggles does not change when an encoder works.
+that names the video cards (report A-20261205-0014: Intel Arc B580 only, 1.6.0 ended with "Capture ended", 0 pictures).
+Lane 186: the processor encodes there, so the line comes only when that failed too (tests/test_bridge_186_x264.py). What goes to the goggles does not change when an encoder works.
 
 run_bridge on the fakes of tests/test_bridge_161_f1c.py (simulated transport, fake upstream, fake prewarm runs).
 No goggles, no adb, no USB, no ffmpeg, no launcher.
@@ -14,8 +14,9 @@ ARC = [('Intel(R) Arc(TM) B580 Graphics', 'intel')]
 LAPTOP = [('Intel(R) UHD Graphics', 'intel'), ('NVIDIA GeForce RTX 4060 Laptop GPU', 'nvidia')]
 NONE = {'nvenc': False, 'amf': False}
 LEFT_OVER = {'nvenc': True, 'amf': False}       # an NVIDIA driver left behind after the card was changed
-LINE = ('This PC has no NVIDIA or AMD video card that can encode (video cards found: Intel(R) Arc(TM) B580 Graphics): '
-        'the Goggles 2 / Integra path needs NVIDIA or AMD today; the Goggles 3 path also works with Intel.')
+LINE = ('This PC has no NVIDIA or AMD video card that can encode (video cards found: Intel(R) Arc(TM) B580 Graphics); '
+        'the Goggles 3 path also works with Intel.')
+FAILED = '\n  The video encoder (processor, libx264) could not encode on this PC (tried 60 fps 16 Mbps with the processor'
 ALL_FAIL = {(100, 32): 1, (60, 24): 1, (60, 16): 1}
 
 
@@ -35,11 +36,19 @@ def pc(monkeypatch):
     return set_pc
 
 
-def test_no_encoder_dll_and_an_intel_card_stop_before_any_encoder_test(tmp_path, monkeypatch, pc):
+def test_no_encoder_dll_and_an_intel_card_test_the_processor_only(tmp_path, monkeypatch, pc):
+    pc(ARC, NONE)
+    with pytest.raises(bridge.BridgeError) as e:
+        run(tmp_path, monkeypatch, rc=ALL_FAIL)
+    assert str(e.value).startswith(LINE + FAILED) and str(e.value).count(bridge.ONLY_IDENTITY_SENT) == 1
+    assert len(list(tmp_path.glob('*.prewarm-*.log'))) == 2              # ddagrab, gfxcapture
+
+
+def test_an_encoder_chosen_by_hand_stops_before_any_encoder_test(tmp_path, monkeypatch, pc):
     made = pc(ARC, NONE)
     with pytest.raises(bridge.BridgeError) as e:
-        run(tmp_path, monkeypatch)
-    assert str(e.value) == LINE + ' Nothing but the identity request was sent to the goggles.'
+        run(tmp_path, monkeypatch, argv=('--encoder=nvenc',))
+    assert str(e.value).startswith(LINE + ' Nothing but the identity request was sent to the goggles.\n')
     assert made == [] and not list(tmp_path.glob('*.prewarm-*.log'))     # no settings, no ffmpeg, no goggles
 
 
@@ -47,8 +56,8 @@ def test_a_left_over_nvidia_dll_fails_the_encoder_test_then_names_the_card(tmp_p
     pc(ARC, LEFT_OVER)
     with pytest.raises(bridge.BridgeError) as e:
         run(tmp_path, monkeypatch, rc=ALL_FAIL)
-    assert str(e.value) == LINE + ' Nothing but the identity request was sent to the goggles.'
-    assert len(list(tmp_path.glob('*.prewarm-*.log'))) == 4              # the encoder test ran as in 1.6.2
+    assert str(e.value).startswith(LINE + FAILED) and str(e.value).count(bridge.ONLY_IDENTITY_SENT) == 1
+    assert len(list(tmp_path.glob('*.prewarm-*.log'))) == 4 + 2          # the encoder test of 1.6.2, then the processor
 
 
 def test_a_laptop_with_an_nvidia_card_keeps_the_encoder_message(tmp_path, monkeypatch, pc):

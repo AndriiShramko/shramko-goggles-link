@@ -111,7 +111,7 @@ def test_a_new_session_starts_without_the_notices_of_the_last_one():
 
 
 # review-l3 round 2 n1: a low send rate can also be a weak card at a high resolution, so the sentence only says maybe
-MAYBE = {'en': 'may be using', 'fr': 'peut-être', 'hu': 'Lehet, hogy', 'pl': 'Możliwe, że', 'ru': 'Возможно,',
+MAYBE = {'en': 'may be using', 'es': 'puede estar', 'fr': 'peut-être', 'hu': 'Lehet, hogy', 'pl': 'Możliwe, że', 'ru': 'Возможно,',
          'tr': 'kullanıyor olabilir', 'uk': 'Можливо,', 'zh-Hans': '可能有',
          # 1.7.1: registered before their files land (PRs #331, #340, #341, #345, #347, #348)
          'id': 'mungkin', 'de': 'möglicherweise', 'it': 'potrebbe', 'pt-BR': 'pode estar', 'nl': 'mogelijk', 'cs': 'možná'}

@@ -268,6 +268,10 @@ def test_a_stop_while_the_answer_arrives_is_a_stop(rig, how):
                                     'E3T ZV901 ZV902', 'E3T  ZV902'])
 def test_any_other_answer_never_leaves_the_bridge_path(rig, name, answer):
     rig.device, rig.nodes = Device(answer), pnp_nodes(bus=name)
+
+    def nothing_encodes(*a, **k):                  # lane 186: neither the card nor the processor
+        raise bridge.BridgeError('no encoder')
+    rig.mp.setattr(bridge, 'choose_settings', nothing_encodes)
     out = rig.both()
     assert not hand_over.active() and only_asked(rig, 1) and rig.adb_rounds == []
     refused = answer not in (INTEGRA, G2, None, 'E3T ZV901 ZV902')   # the last starts as an Integra's: as before
@@ -303,10 +307,14 @@ def test_a_name_that_says_another_model_is_never_handed_over(rig, bus):
     assert not hand_over.active() and only_asked(rig, 1)
 
 
-def test_no_dji_driver_is_todays_text(rig):
+def test_a_handed_over_e3t_the_program_cannot_open_never_asks_to_install(rig):
+    # One-button law: WinUSB is now a supported driver, so the Integra / Goggles 2 path no longer tells the
+    # person to install DJI Assistant 2. For the ambiguous e3t device (no model in its USB name) no driver is
+    # ever set up here; when it cannot be opened the message asks for no install, no Zadig, no administrator.
     rig.device, rig.nodes = Device(G3), pnp_nodes(driver='WinUSB')
     out = rig.both()
-    assert 'is on driver "WinUSB"; this path needs DJI driver 5.0.0.7' in out and 'No driver was changed' in out
+    for banned in ('install', 'zadig', 'assistant', 'administrator', 'DJI driver 5.0.0.7'):
+        assert banned.lower() not in (out or '').lower(), banned
     assert rig.device.got_kinds() == [] and rig.setups == [] and not hand_over.active()
 
 
@@ -333,7 +341,7 @@ def test_the_answer_changes_to_another_model(rig, second):
     rig.device = Device(G3, second)
     out = rig.both()
     if second == N3:
-        assert 'It is not supported yet, so this program left it as it is' in out and 'no service mode' in out
+        assert 'It has a start of its own (below), so this program left it as it is' in out and 'no service mode' in out
     else:       # review 3 M2 (lead): the bridge refusal of lane first-screen, the run carries the flag
         assert 'This program did not use service mode on it and changed nothing on the device' in out
         assert 'unplug them, plug them in' in out and 'Start Goggles 2 / Integra' not in out

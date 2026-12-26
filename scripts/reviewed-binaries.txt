@@ -22,7 +22,7 @@ b298f831cd203aa6daa395a63eaf4b6a45602c54f0b00b8322e5a6f2299550cc  goggles-mods/d
 # SHA-256 a478d43d4a45d0d345cda6be50d79642b92fb175868d9dc0dfc86181d80f691e), command
 # `aarch64-linux-android28-clang -O2 -Wall -Wextra -fPIE -pie -Wl,--export-dynamic n3_video0_rx.c -o n3_video0_rx -ldl`
 # built ae4ce595...49eb, byte for byte the shipped upstream prebuilt (also ae4ce595...49eb). Rerun: dist-n3-video0/build.sh.
-ae4ce5954c2e276a8f70bfc94bfac1fafdebd27c56ab4fa68e697ab7f94949eb  goggles-mods/dist-n3-video0/n3_video0_rx
+e782bdf82ee717d8882f9449e1c7204262514e212f6c732b0b44a0d9e4f90689  goggles-mods/dist-n3-video0/n3_video0_rx
 
 # Signature of the built-in analog channel (serial 2) and its test copy: 64-byte Ed25519 signature of the
 # identical channel JSON, verified by gui/analog_channel.check_bytes against the pinned key (lead 38, 14.12.2026)
@@ -38,3 +38,7 @@ b35a85c393568ca28ab86714b507601b5a40e4f2f24839aa66aee6dfe9424319  mac-app/player
 88246d028d5ec9114637875dc23c6d22960c15e4383e66af417e27fcb657c864  mac-app/player-recorder/Tests/GogglesLinkPlaybackTests/Fixtures/i_periodic_idr.h264
 # official Gradle 8.7 wrapper jar, checked against services.gradle.org (redirects to downloads.gradle.org), present only in history (b8c7760)
 cb0da6751c2b753a16ac168bb354870ebb1e162e9083f116729cec9c781156b8  clients/android/gradle/wrapper/gradle-wrapper.jar
+
+# Picture of our own game Million Moves (a screenshot of its live world, 1280x800) for its card and screen in the window.
+# Lead 39, 25.12.2026: opened and looked at; one VP8 picture inside, no metadata, no bytes after it.
+864ea2a29cba46b3dba45949a53a0381c4e11ef7e8d605b347b10dffc25996ef  gui/ui/moves/fly.webp

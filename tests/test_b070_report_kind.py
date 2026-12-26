@@ -48,3 +48,18 @@ def test_an_idea_the_person_clicked_stays_on_a_plain_open_but_not_on_an_error():
     a, b = play({'click': 'Idea'}, {'open': {'screen': 'Home'}}, {'send': True}, {'open': ERROR}, {'send': True})
     assert a['note'].startswith('Idea: On the Home screen.') and a['radios'] == ['Idea']
     assert b['note'].startswith('Problem: ') and b['trigger'] == 'error'
+
+
+# G8 1.8.4 N1: the real request of Ask for analog ends with "run_log: " (no analog run yet): a trailing space
+ASK_EMPTY_LAST = {'screen': 'Analog FPV', 'request': 'Analog FPV: please look at analog on the Integra. states: run_log: '}
+
+
+def test_an_error_after_a_request_with_an_empty_last_field_replaces_the_request():
+    (sent,) = play({'open': ASK_EMPTY_LAST}, {'open': ERROR}, {'send': True})
+    assert sent['note'] == 'Problem: On the Home screen. Last error: ' + ERROR['error']
+    assert 'Request:' not in sent['note'] and sent['trigger'] == 'error'
+
+
+def test_the_persons_words_after_such_a_request_stay_after_an_error():
+    (sent,) = play({'open': ASK_EMPTY_LAST}, {'append': 'It froze at 40 s.'}, {'open': ERROR}, {'send': True})
+    assert sent['note'] == 'Problem: On the Home screen. Last error: ' + ERROR['error'] + ' It froze at 40 s.'

@@ -37,7 +37,7 @@ PROFILES = {
     'zv900': Profile('zv900', 'DJI Goggles 2', 'bridge', False, False,
                      'the Windows program has an experimental path for it; progress: ' + ROADMAP, 'experimental'),
     'zv300': Profile('zv300', 'DJI Goggles N3', 'refused', False, False,
-                     'Goggles N3 is not supported; the research is here: ' + ISSUE_N3, 'no'),
+                     'the PC screen is in beta on firmware 01.00.0900; progress: ' + ISSUE_N3, 'no'),
 }
 
 def names_with(support):

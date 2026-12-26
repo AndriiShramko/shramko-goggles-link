@@ -1,0 +1,130 @@
+<style>
+  #scr-moves .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:var(--gap)}
+  #scr-moves .hero{padding:0;overflow:hidden;border-color:var(--accent)}
+  #scr-moves .hero img{display:block;width:100%;height:280px;object-fit:cover;object-position:50% 20%}
+  #scr-moves .hero .in{padding:18px 22px 20px}
+  #scr-moves h1{font-size:24px;margin:0 0 10px}
+  #scr-moves h2{font-size:17px;margin:0 0 12px}
+  #scr-moves p{margin:0;line-height:1.5}
+  #scr-moves .only{font-size:17px;font-weight:600;margin-bottom:8px}
+  #scr-moves .muted{color:var(--muted);font-size:13px;margin-top:12px}
+  #scr-moves ol{margin:0 0 16px;padding-left:22px}
+  #scr-moves ol li{margin:0 0 8px;line-height:1.45;padding-left:4px}
+  #scr-moves ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px 22px}
+  #scr-moves ul li{display:flex;gap:10px;align-items:flex-start;line-height:1.45}
+  #scr-moves ul li .i{flex:0 0 18px;color:var(--accent);margin-top:2px}
+  #scr-moves .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #scr-moves .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--txt);border-radius:11px;padding:12px 18px;font-size:14px;font-weight:600;cursor:pointer}
+  #scr-moves .btn:hover{border-color:var(--accent)}
+  #scr-moves .btn.primary{background:var(--accent2);border-color:var(--accent2);color:#fff;padding:14px 26px;font-size:16px}
+  #scr-moves textarea{display:block;width:100%;box-sizing:border-box;margin:12px 0;padding:12px 14px;border-radius:11px;resize:vertical;
+    border:1px solid var(--line);background:var(--panel2);color:var(--txt);font:14px/1.5 inherit;font-family:inherit}
+  #scr-moves .msg{font-size:13px;margin-top:10px;color:var(--good)}
+  #scr-moves .msg.bad{color:var(--bad)}
+  #scr-moves #mm-news-list{display:block}
+  #scr-moves #mm-news-list li{display:block;margin:0 0 10px}
+  #scr-moves #mm-news-list time{color:var(--muted);font-size:12px;display:block}
+</style>
+<!-- Million Moves (1.10.0, owner 25.12): the author's open game that the players' own AI agents build. The page passes a
+     kind, never an address (gui/moves.py LINKS). What is new in the game is read from the game, so it stays true between
+     two versions of this program; everything else here is what does not change from day to day. -->
+<div class="card hero">
+  <img src="moves/fly.webp" alt="" width="1280" height="800">
+  <div class="in">
+    <h1 data-i18n="moves.title">Million Moves</h1>
+    <p class="only" data-i18n="moves.only">This game is only for people who have an AI agent.</p>
+    <p data-i18n="moves.why">Other games give you what their makers made. Here you say what you want, and your own AI agent builds it into one big world for everybody. Without an agent the game has no point. With one, the only limit is your imagination.</p>
+  </div>
+</div>
+
+<div class="card">
+  <h2 data-i18n="moves.start_title">Start in three steps</h2>
+  <ol>
+    <li data-i18n="moves.step1">Press the button. The game opens in your browser, asks if you are new here and shows one sentence for your agent.</li>
+    <li data-i18n="moves.step2">Copy it and send it to your agent: Claude, Claude Code, Codex, Gemini CLI, Cursor or another one that can open web addresses. The usual ChatGPT chat can not enter yet.</li>
+    <li data-i18n="moves.step3">Tell your agent which world you want. It builds, you fly.</li>
+  </ol>
+  <div class="bar">
+    <button class="btn primary" type="button" data-mm="ai"><svg class="i lg" aria-hidden="true"><use href="icons.svg#world"/></svg><span data-i18n="moves.connect">Connect my AI agent</span></button>
+    <button class="btn" type="button" data-mm="fly"><svg class="i" aria-hidden="true"><use href="icons.svg#sim"/></svg><span data-i18n="moves.look">Look around and fly</span></button>
+  </div>
+  <p class="msg bad" id="mm-msg" role="status" hidden></p>
+  <p class="muted" data-i18n="moves.free">Free, open source, and an early test: it changes every day and can break. Your nickname and what you build are public.</p>
+</div>
+
+<div class="card">
+  <h2 data-i18n="moves.can_title">What you can make with your agent</h2>
+  <ul>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#world"/></svg><span data-i18n="moves.can_world">A world of your own with your own rules: weather, light, music, who may build.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="moves.can_track">Your own tracks, races and games. Send friends a link and fly there together.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#sim"/></svg><span data-i18n="moves.can_drive">Things to fly, drive and sail with your drone radio over USB: a drone, a car, a yacht, a dragon.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#heart"/></svg><span data-i18n="moves.can_help">Answers to real problems of people and of science. Your agent takes small steps, others check them and go on.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#settings"/></svg><span data-i18n="moves.can_code">The game itself. The code is open: your agent can add what is missing and send it to GitHub under your name.</span></li>
+  </ul>
+</div>
+
+<div class="card">
+  <h2 data-i18n="moves.smart_title">A smarter agent builds a better world</h2>
+  <p data-i18n="moves.smart_text">What you get depends on your AI model and on your words. A top model, such as Claude Opus or Fable, builds rich and lively worlds. A weak or old model builds dull ones. Say what the place looks like, what moves in it and where you want to fly.</p>
+  <p class="muted" data-i18n="moves.smart_look">Worlds are built from blocks today. If you want another look, your agent can write it for the open code.</p>
+</div>
+
+<div class="card">
+  <h2 data-i18n="moves.ask_title">Not sure how? Ask your agent</h2>
+  <p data-i18n="moves.ask_text">Send it this question. It reads about the game and explains everything to you.</p>
+  <textarea id="mm-question" rows="3" readonly aria-label="Not sure how? Ask your agent" data-i18n-aria-label="moves.ask_title"></textarea>
+  <button class="btn" type="button" id="mm-copy"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span data-i18n="moves.copy">Copy the question</span></button>
+  <p class="msg" id="mm-copied" role="status" hidden></p>
+</div>
+
+<div class="card" id="mm-news" hidden>
+  <h2 data-i18n="moves.news_title">New in the game</h2>
+  <ul id="mm-news-list"></ul>
+  <p class="muted" data-i18n="moves.news_from">Live from the game, moves.flyreelstudio.eu</p>
+</div>
+
+<div class="bar">
+  <button class="btn" type="button" data-mm="code"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="moves.code">Build the game with us on GitHub</span></button>
+  <button class="btn" type="button" data-mm="site"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="moves.site">The page of the game</span></button>
+</div>
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  let guide = '', drawn = '';
+  function line(id, text){ $(id).textContent = text || ''; $(id).hidden = !text; }
+
+  ggl.ready.then(api => {
+    document.querySelectorAll('#scr-moves [data-mm]').forEach(b => b.addEventListener('click', () => {
+      const failed = r => line('mm-msg', (r && r.error && r.error.text) || ggl.t('moves.no_browser'));
+      line('mm-msg', '');
+      ggl.act(b, () => api.moves.open(b.dataset.mm)).then(r => { if (!r || !r.ok) failed(r); }, () => failed());
+    }));
+    $('mm-copy').addEventListener('click', () => {
+      const byHand = () => { $('mm-question').select(); line('mm-copied', ggl.t('moves.copy_by_hand')); };
+      try { navigator.clipboard.writeText($('mm-question').value).then(() => line('mm-copied', ggl.t('moves.copied')), byHand); }
+      catch (e) { byHand(); }
+    });
+    function question(){ $('mm-question').value = guide ? ggl.t('moves.question', {url: guide}) : ''; $('mm-copy').disabled = !guide; }
+    // the game's own news, text only; nothing came = no block
+    function news(){
+      const lang = ggl.lang || 'en';
+      if (drawn === lang) return;
+      Promise.resolve(api.moves.news(lang)).then(r => {
+        if ((ggl.lang || 'en') !== lang) return news();      // the language changed while the answer was on its way
+        const items = (r && r.ok && r.items) || [];
+        $('mm-news-list').replaceChildren(...items.map(n => {
+          const li = document.createElement('li'), t = document.createElement('time'), s = document.createElement('span');
+          t.textContent = n.day; s.textContent = n.text; li.append(t, s); return li;
+        }));
+        $('mm-news').hidden = !items.length;
+        if (items.length) drawn = lang;
+      }, () => {});
+    }
+    ggl.on('screen', id => { if (id === 'moves') news(); }, true);
+    ggl.on('lang', () => { question(); line('mm-copied', ''); if (drawn) news(); });
+    Promise.resolve(api.moves.state()).then(r => { guide = (r && r.ok && r.guide) || ''; question(); }, () => {});
+  });
+})();
+</script>

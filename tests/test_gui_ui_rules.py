@@ -172,7 +172,7 @@ def test_nav_shows_four_places_and_the_rest_under_more():
     group = next(c for c in side.children if 'data-moregroup' in c.attrs)
     more = [c.attrs['data-nav'] for c in group.children if 'data-nav' in c.attrs]
     # lane D (lead 25): Simulator, Community; u161-ux S2 item 1: Report a problem is the bar's button, not a menu item
-    main = ['home', 'goggles', 'video360', 'sim', 'community']
+    main = ['home', 'goggles', 'video360', 'sim', 'community', 'moves']        # 1.10.0: Million Moves
     assert top == main
     assert more == ['picture', 'diag', 'faq', 'about']
     assert 'hidden' in group.attrs
@@ -200,9 +200,9 @@ def test_every_home_block_has_data_when_with_known_states_only():
 
 def _buttons(root, state):
     """Buttons a state shows; the update banner (#home-update, hidden until update.state() says newer, lane
-    gui-andrey) is pinned by tests/test_gui_update.py."""
+    gui-andrey) is pinned by tests/test_gui_update.py, the card of Million Moves by tests/test_gui_moves.py."""
     return sorted(n.attrs.get('id') for n in root.iter() if n.tag == 'button' and shown_in(n, state)
-                  and not any(a.attrs.get('id') == 'home-update' for a in n.chain()))
+                  and not any(a.attrs.get('id') in ('home-update', 'home-moves') for a in n.chain()))
 
 
 def _progress(root, state):

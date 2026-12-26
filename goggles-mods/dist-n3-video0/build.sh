@@ -2,8 +2,8 @@
 # Rebuild goggles-mods/dist-n3-video0/n3_video0_rx from the sources next to it (src/) and check that
 # the result is byte for byte the committed file.
 #
-# Sources: src/n3_video0_rx.c and src/v0_link.h are nitinbngowda/OpenN3Display device/video0-rx/
-#          at commit 38f6c0dcd09d975707f760bfec55e35827adbafa (tag v0.4.2), unmodified,
+# Sources: src/n3_video0_rx.c, src/v0_link.h and src/v0_rx_serve.h are nitinbngowda/OpenN3Display
+#          device/video0-rx/ at commit a5dc3e0a7d5b23c7fd529337a36161dfc95c0b5a (tag v0.6.3), unmodified,
 #          GPL-3.0-or-later (LICENSE next to this script). Their SHA-256 are checked below.
 # Toolchain: the official Android NDK r26b (Pkg.Revision 26.1.10909125) for Windows,
 #          https://dl.google.com/android/repository/android-ndk-r26b-windows.zip
@@ -21,20 +21,21 @@
 # Part of Shramko Goggles Link (AGPL-3.0-or-later); the sources it builds are GPL-3.0-or-later.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PIN=38f6c0dcd09d975707f760bfec55e35827adbafa
-EXPECT=ae4ce5954c2e276a8f70bfc94bfac1fafdebd27c56ab4fa68e697ab7f94949eb
+PIN=a5dc3e0a7d5b23c7fd529337a36161dfc95c0b5a
+EXPECT=e782bdf82ee717d8882f9449e1c7204262514e212f6c732b0b44a0d9e4f90689
 NDKBIN="${NDKBIN:-/c/dev/_tools/android-ndk-r26b/toolchains/llvm/prebuilt/windows-x86_64/bin}"
 CLANG="$NDKBIN/aarch64-linux-android28-clang.cmd"
 [ -e "$CLANG" ] || CLANG="$NDKBIN/aarch64-linux-android28-clang"
 
 echo "== sources (OpenN3Display $PIN, device/video0-rx/) =="
 (cd "$HERE/src" && sha256sum -c <<'SUMS'
-2f4239a658b9ec0b80b73e50c07d2268dc557a4804f02c2ef1adece385a4cdae  n3_video0_rx.c
-19df41528e2734ecf4c29d21c9d15f6aa37022556f0f10e565a80783ae9ce67c  v0_link.h
+4b6e9d99d6afe5912dfe4694f1a17795a27aefb879e8affed5aab0d172db1131  n3_video0_rx.c
+aa92c347628f040d1aed3b07605076959aa5757353f60f001c7bf40109f39a65  v0_link.h
+80ce10c071e77b06e8d4d8f413a5ff4d431cde2f2dc38c7b49f41b44e7e8b264  v0_rx_serve.h
 SUMS
 )
 if [ -n "${UPSTREAM:-}" ]; then
-  for f in n3_video0_rx.c v0_link.h; do
+  for f in n3_video0_rx.c v0_link.h v0_rx_serve.h; do
     git -C "$UPSTREAM" show "$PIN:device/video0-rx/$f" | cmp - "$HERE/src/$f"
   done
   echo "src/ equals $UPSTREAM at $PIN"

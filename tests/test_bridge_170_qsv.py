@@ -29,14 +29,14 @@ def rig(monkeypatch, tmp_path):
 @pytest.mark.parametrize('identity, name', [('E3T ZV900 AC SIM', 'DJI Goggles 2 (ZV900)'),
                                             ('E3T ZV901 AC SIM', 'DJI Goggles Integra (ZV901)')])
 def test_identified_goggles_on_an_intel_only_pc_hear_the_model_and_the_card(rig, identity, name, real):
-    rig.cards, rig.dlls = INTEL, NONE
+    rig.cards, rig.dlls, rig.tests_pass = INTEL, NONE, False       # lane 186: the processor failed too
     with pytest.raises(bridge.BridgeError) as e:
         rig.run(identity, real=real)
     text = str(e.value)
     assert name in text and 'Intel Arc B580' in text and 'no NVIDIA or AMD video card' in text, text
     assert G3_HINT not in text and 'Goggles 3' not in text
     assert text.endswith(bridge.ONLY_IDENTITY_SENT)
-    assert rig.goggles.got == ONE and rig.order == ['open']          # nothing new is sent: the identity request only
+    assert rig.goggles.got == ONE and rig.order == ['open', 'encoder test']    # the identity request only
 
 
 def test_a_failed_encoder_test_with_a_left_over_nvidia_driver_names_the_model_too(rig):
@@ -56,7 +56,7 @@ def test_goggles_that_did_not_answer_keep_the_goggles_3_hint():
 
 
 def test_the_run_log_names_the_cards_with_their_drivers(rig):
-    rig.cards, rig.dlls = INTEL, NONE
+    rig.cards, rig.dlls, rig.tests_pass = INTEL, NONE, False       # lane 186: the processor failed too
     with pytest.raises(bridge.BridgeError):
         rig.run('E3T ZV901 AC SIM')
     assert 'bridge path: video cards: Intel Arc B580 (driver 32.0.101.6979)' in rig.logged, rig.logged

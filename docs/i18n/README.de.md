@@ -59,7 +59,7 @@ DJI-Brillen haben keinen HDMI-Eingang, daher können Sie normalerweise keinen Co
 | Anforderung | Erforderlich | Hinweise |
 |---|---|---|
 | Windows 10/11, 64-Bit | Ja | für den Installer. Mac: Beta-Paket, siehe [mac/README.md](../../mac/README.md). Linux: experimentell, aus dem Quellcode, siehe [linux/README.md](../../linux/README.md). Beides nur für Goggles 3 |
-| Grafikkarte | Jede | in dieser Reihenfolge probiert: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), dann der Prozessor (`libx264`, 60 fps). Live geprüft: NVIDIA und nur Prozessor; AMD und Intel noch nicht auf echter Hardware probiert. Integra und Goggles 2 funktionieren nur mit NVIDIA oder AMD |
+| Grafikkarte | Jede | in dieser Reihenfolge probiert: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), dann der Prozessor (`libx264`, 60 fps). Live geprüft: NVIDIA und nur Prozessor; AMD und Intel noch nicht auf echter Hardware probiert. Integra und Goggles 2: NVIDIA oder AMD, seit 1.8.6 sonst der Prozessor |
 | DJI Assistant 2 | Nein | nur für Goggles 3 (Integra und Goggles 2 benötigen den USB-Treiber, der mit ihm kommt): funktioniert mit seinem alten Treiber (`libusb0_dji`), seinem neuen (`libusb0_device`, Assistant ab August 2023) und ohne ihn: dann wird der eigene WinUSB-Treiber von Windows beim ersten Start an die Brille gebunden. Ein offenes DJI Assistant 2 wird automatisch geschlossen, weil es die Brille für sich behält |
 | **DJI Goggles 3** | **Geprüft** | Bild, Head-Tracking, 360-Video |
 | DJI Goggles Integra | **Unterstützt** (1.6.1) | auf unserer eigenen Integra mit dem gebauten Installer betrieben; kein Head-Tracking; öffnen Sie zuerst auf der Brille *More > DJI Virtual Flight* |

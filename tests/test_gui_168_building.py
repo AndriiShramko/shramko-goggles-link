@@ -79,7 +79,9 @@ def test_the_list_is_in_build_it_with_us_only_and_labels_every_item_honestly():
                  'not for Goggles 2 or Integra', 'Testers and contributors wanted.',
                  'Not live-verified: we have not run it on our own goggles.',
                  'Stream from the goggles to a PC or phone — in development', 'Contributors wanted.',
-                 'DJI Goggles N3 — not supported yet', 'Experimental: the community is testing it. No dates.',
+                 'DJI Goggles N3, firmware 01.00.0900',
+                 'The live PC picture into the N3, as the OpenN3Display community does it. Tested by the community '
+                 'on firmware 01.00.0900 (also 01.00.0400). On other firmware, see the firmware page.',
                  'Which firmware, how to update or roll back', 'Analog FPV in DJI Goggles 3 — a sister project, alpha'):
         assert must in text, must
     # the panel's own doors stay as they were
@@ -143,16 +145,18 @@ def test_the_links_are_exact_and_open_through_community_open(tmp_path):
 
 
 def test_the_n3_button_has_its_page_and_the_page_promises_nothing():
-    # 1.6.8 has no N3 support: the page the N3 button opens says so first, keeps the community's firmware notes and
+    # the page the N3 button opens says first that it is a beta on one firmware and that we have no N3 (owner 23.12:
+    # name the firmware, never "not supported"), keeps the community's firmware notes and
     # DJI's own update path, and tells nobody to run a flag, a command or anything that writes to the goggles
     rel = BUILDING['n3_firmware'].split('/blob/main/', 1)[1]
     page = Path(__file__).resolve().parents[1] / rel
     assert rel == 'docs/n3-firmware.md' and page.is_file(), rel
     text = page.read_text(encoding='utf-8')
     top = ' '.join(text[:700].split())
-    for must in ('The N3 is not supported in the released version of Shramko Goggles Link yet.',
-                 'The N3 work is experimental: the community is testing it. There are no dates.'):
+    for must in ('The PC screen on the N3 is in beta, on firmware `01.00.0900`.',
+                 'we have no N3 and have not checked it ourselves'):
         assert must in top, must
+    assert 'not supported' not in text
     for must in ('`01.00.0900` | Tested by the community', '`01.00.0500` and older | Does not start', '`01.00.1600`',
                  'DJI Fly', 'DJI Assistant 2', 'https://www.dji.com/goggles-n3/downloads',
                  'This program never changes your firmware.', 'This program cannot roll back firmware',
@@ -185,7 +189,10 @@ def test_every_language_has_the_new_keys_with_the_honest_labels_and_not_the_old_
     en = _table(UI / 'i18n' / 'en.json')
     assert en['shell.building_vista'].endswith(
         'Not live-verified: we have not run it on our own goggles.')   # #285: no text may say the relay works
-    assert en['shell.building_n3'] == 'Experimental: the community is testing it. No dates.'
+    assert en['shell.building_n3'] == ('The live PC picture into the N3, as the OpenN3Display community does it. '
+                                       'Tested by the community on firmware 01.00.0900 (also 01.00.0400). '
+                                       'On other firmware, see the firmware page.')
+    assert en['shell.building_n3_t'] == 'DJI Goggles N3, firmware 01.00.0900'   # 187: names the firmware, not "not supported"
     assert en['shell.building_n3_btn'] == 'Which firmware, how to update or roll back'
     # the window's inline English table (the fallback that needs no file) carries them too, and not the old keys
     inline = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>',
@@ -224,7 +231,11 @@ def test_the_new_strings_name_no_date_no_number_and_no_banned_phrase():
             v = t[k]
             low = v.lower()
             assert not [b for b in BANNED if b in low], (path.name, k, v)
-            for rx in (LATENCY_NUMBER, FUTURE_DATE, NUMBERS):
+            # 187-n3-whole (owner): the N3 item now names the working firmware 01.00.0900 (a version, not a
+            # promise or a benchmark), so it alone is exempt from the no-number rule; every other item stays bare.
+            guards = (LATENCY_NUMBER, FUTURE_DATE) if k in ('shell.building_n3_t', 'shell.building_n3') \
+                else (LATENCY_NUMBER, FUTURE_DATE, NUMBERS)
+            for rx in guards:
                 assert not rx.search(v), (path.name, k, v)
             assert not [s for s in SOON if s in low], (path.name, k, v)
             if path.stem == 'en':

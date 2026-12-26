@@ -7,15 +7,17 @@ USB mode: the same VID:PID 2CA3:0020, bcdDevice 0x0540, and three interfaces of 
 that Windows binds to WinUSB under one device-interface GUID. On such goggles an adb enable (DUML) would switch
 that USB mode off, and our receiver would be installed next to tinkerglass' mods. The two must never act on the
 same goggles, so the install path stops before its first adb query or DUML packet (reach_service_mode).
+bcdDevice says which release: 0x0540 (0.4.0), 0x0541 (0.5.0-dev 90f9dfc, which our analog package v0.6.1 carries),
+0x0542 (its main dd24012, unreleased on 23.12.2026: contract/device.json:215). MODE_BCDS holds all three (lane 190 H2).
 
 present() says, read-only, whether such goggles are on USB:
 - Windows: SetupAPI lists the present device interfaces under tinkerglass' GUID. Nothing is opened.
   And, driver-independent (integration M2): a present USB node whose PnP hardware ID is
-  USB\\VID_2CA3&PID_0020&REV_0540 (winpnp.usb_nodes), so goggles whose WinUSB binding is missing, still installing
+  USB\\VID_2CA3&PID_0020&REV_054x (winpnp.usb_nodes), so goggles whose WinUSB binding is missing, still installing
   or replaced are stopped too. Either check hitting is a hit.
 - elsewhere: the bcdDevice of the goggles the launcher already opened (PyUSB's cached device descriptor, no transfer;
   integration M1). Only when that cannot be read: PyUSB's device list through the launcher's own libusb-1.0 backend
-  (goggles_usb.libusb1_backend, so a Mac without Homebrew is read too), a 2CA3:0020 device with bcdDevice 0x0540.
+  (goggles_usb.libusb1_backend, so a Mac without Homebrew is read too), a 2CA3:0020 device with such a bcdDevice.
   Nothing is claimed.
 It never raises. A check that cannot read says so in one log line and the other check decides; when no check can
 read, one log line says so and the path goes on as it did before this guard ("could not look" is never silent).
@@ -27,6 +29,7 @@ import sys
 
 VID, PID = 0x2CA3, 0x0020
 MODE_BCD = 0x0540
+MODE_BCDS = (MODE_BCD, 0x0541, 0x0542)
 TG_GUID = '{FB3E79DB-1002-4C4B-8308-ED6AE1D27E4A}'
 
 # Text (lead 31, 06.12): the author's proposal in #170, resting on tinkerglass' own web-app switch; the BACK boot
@@ -140,16 +143,16 @@ def detect(platform=None, windows_paths=None, devices=None, hardware_ids=None, g
     win = (platform or sys.platform) == 'win32'
     if win:
         guid_want = 'vid_%04x&pid_%04x' % (VID, PID)
-        rev_want = 'vid_%04x&pid_%04x&rev_%04x' % (VID, PID, MODE_BCD)
+        rev_want = tuple('vid_%04x&pid_%04x&rev_%04x' % (VID, PID, bcd) for bcd in MODE_BCDS)
         checks = [("interfaces under tinkerglass' GUID",
                    lambda: any(guid_want in p.lower() for p in (windows_paths or _windows_paths)())),
                   ('PnP hardware ID REV_%04X' % MODE_BCD,
-                   lambda: any(rev_want in h.lower() for h in (hardware_ids or _hardware_ids)()))]
+                   lambda: any(rev in h.lower() for h in (hardware_ids or _hardware_ids)() for rev in rev_want))]
     else:
         checks = [('USB device list',
-                   lambda: any(getattr(d, 'bcdDevice', None) == MODE_BCD for d in (devices or _pyusb_devices)()))]
+                   lambda: any(getattr(d, 'bcdDevice', None) in MODE_BCDS for d in (devices or _pyusb_devices)()))]
         if goggles is not None:
-            checks.insert(0, ('bcdDevice of the opened goggles', lambda: _opened_bcd(goggles) == MODE_BCD))
+            checks.insert(0, ('bcdDevice of the opened goggles', lambda: _opened_bcd(goggles) in MODE_BCDS))
     failed, hit = [], False
     for name, check in checks:
         try:

@@ -185,7 +185,7 @@ def main(argv=None) -> int:
             print(f'{name:<5} SKIP')
             continue
         t0 = time.time()
-        timed_out = False
+        timed_out, limit = False, 0.0     # LINKS runs in this process: no time limit (a failed LINKS once crashed here)
         log = logdir / f'{name}.log'
         if name == 'LINKS':
             rc, report = check_links()

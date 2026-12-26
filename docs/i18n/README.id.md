@@ -59,7 +59,7 @@ Goggles DJI tidak punya input HDMI, jadi biasanya kamu tidak bisa menampilkan mo
 | Persyaratan | Dibutuhkan | Catatan |
 |---|---|---|
 | Windows 10/11, 64-bit | Ya | untuk installer. Mac: paket beta, lihat [mac/README.md](../../mac/README.md). Linux: eksperimental, dari source, lihat [linux/README.md](../../linux/README.md). Keduanya hanya untuk Goggles 3 |
-| Kartu grafis | Apa saja | dicoba berurutan: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), lalu prosesor (`libx264`, 60 fps). Teruji langsung: NVIDIA dan hanya prosesor; AMD dan Intel belum dicoba di perangkat keras asli. Integra dan Goggles 2 berjalan hanya dengan NVIDIA atau AMD |
+| Kartu grafis | Apa saja | dicoba berurutan: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), lalu prosesor (`libx264`, 60 fps). Teruji langsung: NVIDIA dan hanya prosesor; AMD dan Intel belum dicoba di perangkat keras asli. Integra dan Goggles 2: NVIDIA atau AMD, sejak 1.8.6 selain itu prosesor |
 | DJI Assistant 2 | Tidak | Hanya Goggles 3 (Integra dan Goggles 2 membutuhkan driver USB yang disertakannya): berjalan dengan driver lamanya (`libusb0_dji`), driver barunya (`libusb0_device`, Assistant dari Agu 2023 ke atas), dan tanpa driver itu: maka driver WinUSB bawaan Windows diikat ke goggles pada jalannya yang pertama. DJI Assistant 2 yang terbuka ditutup otomatis, karena program itu menahan goggles untuk dirinya sendiri |
 | **DJI Goggles 3** | **Terverifikasi** | gambar, head tracking, video 360 |
 | DJI Goggles Integra | **Didukung** (1.6.1) | dijalankan di Integra kami sendiri dengan installer jadi; tanpa head tracking; buka *More > DJI Virtual Flight* di goggles terlebih dahulu |

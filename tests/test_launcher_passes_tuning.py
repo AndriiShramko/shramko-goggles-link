@@ -231,13 +231,13 @@ def _merged_stats_line():
     lat = 'capture->push p95 %.0f ms %s' % (41, latency.PANEL_NOTE)
     stats = {'send_fps': 99.6, 'paused': False, 'health': 'ok'}
     w = {'lat_p50_ms': 21.0, 'lat_p95_ms': 33.0, 'shown_fps': 99.1}
-    return head + ' | ' + lat + eyepiece_pc.stats_tail(stats, w)
+    return head + ' | ' + lat + eyepiece_pc.wait_note(eyepiece_pc.FlowCounters()) + eyepiece_pc.stats_tail(stats, w)
 
 
 def test_sender_still_builds_the_pinned_stats_line():
     src = (ROOT / 'eyepiece-pc' / 'eyepiece_pc.py').read_text(encoding='utf-8')
     assert '"send %5.1f fps avg | %5.1f Mbit/s | keys %d | late-dropped %d | shown %d dropped %d"' in src
-    assert "line += ' | ' + lat_line + stats_tail(stats, w)" in src
+    assert "line += ' | ' + lat_line + wait_note(stats.get('flow_counters')) + stats_tail(stats, w)" in src
     assert "'capture->push p95 %.0f ms %s'" in (ROOT / 'eyepiece-pc' / 'latency.py').read_text(encoding='utf-8')
 
 

@@ -1,7 +1,9 @@
 """natartos_watchdog.sh in a POSIX shell against a made-up goggles (tests/watchdog_harness.py), lane t1-d.
 Timeouts in these runs: no client 3 ticks, first client 5, stall 4, no keep-alive 8 (5 before the first one)
 (the script's defaults are 20/90/60/45 s)."""
+import subprocess
 import time
+import types
 
 import pytest
 
@@ -272,6 +274,37 @@ def test_harness_total_cap_fails_a_run_the_tick_limit_does_not_end(tmp_path):
     with pytest.raises(AssertionError, match='passed its total cap of 6 s'):
         g.run(timeout=2, stall_s=30, WD_MAX_TICKS=100000)
     assert time.monotonic() - t0 < 60
+
+
+class _EarlyWait:
+    """185-safety item 4: a run that never ends, waited on as Windows waits (WaitForSingleObject): whole milliseconds,
+    and back half a millisecond before the clock reaches the end; a 0-ms wait returns at once (10 us)."""
+    args = ['sh', 'natartos_watchdog.sh']
+
+    def __init__(self, clock):
+        self.clock = clock
+
+    def wait(self, timeout=None):
+        self.clock[0] += max(1e-5, int(timeout * 1000) / 1000 - 0.0005)
+        raise subprocess.TimeoutExpired(self.args, timeout)
+
+
+@pytest.mark.parametrize('ticking', [True, False], ids=['clock-ticks-cap', 'stalled'])
+def test_harness_wait_decides_the_cap_and_a_stall_by_the_clock(tmp_path, monkeypatch, ticking):
+    """185-safety: the total-cap test failed on windows CI (5452595b, DID NOT RAISE) while the clock ticked: the wait
+    to the cap came back early, the next wait was near 0 s and its unchanged tick read as a stall. Fake clock, no sh:
+    a ticking run (10 ticks/s) ends by the cap only; a run whose tick never moves ends as a stall (control)."""
+    import watchdog_harness as wh
+    clock = [1000.0]
+    monkeypatch.setattr(wh, 'time', types.SimpleNamespace(monotonic=lambda: clock[0]))
+    g = Goggles(tmp_path)
+    real_read = g.read
+    monkeypatch.setattr(g, 'read', lambda rel: str(int(clock[0] * 10)) if rel == 'sim/tick' and ticking
+                        else real_read(rel))
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        g._wait(_EarlyWait(clock), timeout=2, stall_s=30 if ticking else 1)
+    assert bool(getattr(e.value, 'cap', False)) is ticking, (clock, e.value)
+    assert clock[0] - 1000.0 < (6.2 if ticking else 2.2)
 
 
 class _Proc:

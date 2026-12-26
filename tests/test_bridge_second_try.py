@@ -44,7 +44,8 @@ def choose(tmp_path, passes, stderr=GRAB, opts=None, other=None):
     def run(cmd, **kw):
         text = ' '.join(cmd)
         tries.append(('gfxcapture' if 'gfxcapture=' in text else 'ddagrab',
-                      'amf' if 'h264_amf' in text else 'nvenc', f1c.fps_of(cmd), f1c.mbps_of(cmd)))
+                      'x264' if 'libx264' in text else 'amf' if 'h264_amf' in text else 'nvenc', f1c.fps_of(cmd),
+                      f1c.mbps_of(cmd)))
         ok = passes(text)
         if ok == 'timeout':
             raise f1c.subprocess.TimeoutExpired(cmd, kw['timeout'], stderr=stderr)
@@ -66,6 +67,13 @@ def choose(tmp_path, passes, stderr=GRAB, opts=None, other=None):
     except bridge.BridgeError as e:
         return None, str(e), tries, said
     return got[0], got[1], tries, said
+
+
+def cards(tries):
+    """The tests on a graphics card: lane 186 adds the processor's after all of them (tests/test_bridge_186_x264.py)."""
+    out = [t for t in tries if t[1] != 'x264']
+    assert out == tries[:len(out)]
+    return out
 
 
 def test_a_screen_ddagrab_cannot_grab_is_grabbed_another_way(tmp_path):
@@ -100,7 +108,7 @@ def test_gfxcapture_is_never_first_and_only_once(tmp_path):
     s, _, tries, _ = choose(tmp_path, lambda text: True)
     assert s.capture == 'ddagrab' and tries == [('ddagrab', 'nvenc', 100, 32)]
     s, text, tries, _ = choose(tmp_path, lambda text: False)
-    assert s is None and [t[0] for t in tries] == ['ddagrab', 'ddagrab', 'gfxcapture', 'ddagrab', 'ddagrab']
+    assert s is None and [t[0] for t in cards(tries)] == ['ddagrab', 'ddagrab', 'gfxcapture', 'ddagrab', 'ddagrab']
     assert 'with gfxcapture' in text and 'Nothing but the identity request was sent to the goggles' in text
     assert '--capture=ddagrab' not in text                    # never the advice to go back to what just failed
 
@@ -113,7 +121,7 @@ def test_gfxcapture_is_never_first_and_only_once(tmp_path):
     ids=['nvenc', 'slow', 'chosen', 'silent'])
 def test_no_other_grab_when_the_grab_is_not_the_reason(tmp_path, passes, stderr, opts):
     s, _, tries, _ = choose(tmp_path, passes, stderr, opts)
-    assert s is None and {t[0] for t in tries} == {'ddagrab'} and len(tries) == 4
+    assert s is None and {t[0] for t in cards(tries)} == {'ddagrab'} and len(cards(tries)) == 4
 
 
 def test_the_other_cards_encoder_comes_last(tmp_path):

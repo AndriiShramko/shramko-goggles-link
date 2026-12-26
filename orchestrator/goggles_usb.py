@@ -72,6 +72,13 @@ class UsbBusy(RuntimeError):
     """Another program (DJI Assistant 2, usually) holds the DUML interface."""
 
 
+class NoHandshake(RuntimeError):
+    """B-084 (1.8.5): enable() reached a Goggles 3 link (zv902) but no answer to its handshake (or the link went away
+    during it) - goggles that are still starting. A RuntimeError as before, so callers that catch RuntimeError are
+    unchanged; another model's answer, a refused model, a device that fails the hand-over identity rule, or no
+    Goggles 3 link at all stay a plain RuntimeError."""
+
+
 class UsbGone(RuntimeError):
     """The device went away mid-transfer - what a successful enable looks like."""
 
@@ -456,9 +463,15 @@ class WinUsbLink:
 
     def write(self, data, timeout_ms=500):
         self._timeout(self.ep_out, timeout_ms)
+        data = bytes(data)
         n = C.c_uint32(0)
-        if not self.w.WinUsb_WritePipe(self.wh, self.ep_out, bytes(data), len(data), C.byref(n), None):
+        if not self.w.WinUsb_WritePipe(self.wh, self.ep_out, data, len(data), C.byref(n), None):
             raise UsbGone('write failed: Windows error %d' % C.get_last_error())
+        # Screen safety (parity with goggles_bridge ControlUsb's short-write guard, and the bridge
+        # path's partial-write rule): bytes that went out cannot be taken back, so a write that did
+        # not go out whole must not be reported as success.
+        if n.value != len(data):
+            raise UsbGone('short USB write: %d of %d bytes' % (n.value, len(data)))
 
     def read(self, length=65536, timeout_ms=HS_MS):
         self._timeout(self.ep_in, timeout_ms)
@@ -768,6 +781,9 @@ class Goggles:
     def enable(self, log=print):
         """Run the adb-enable plan on the live DUML link of a zv902 node. Returns True on success."""
         plan = duml.enable_plan()
+        # B-084: NoHandshake only when a Goggles 3 link (zv902) got no answer to the handshake (or went away during it)
+        # and no link answered as another model, named a refused one, or failed the hand-over's identity rule
+        silent = other = False
         for link in self._each_open_link():
             try:
                 self._drain(link)
@@ -775,7 +791,9 @@ class Goggles:
                 if code != 'zv902':
                     log(f'{link.label}: not DJI Goggles 3 ({code or "no identity"})'
                         ' - nothing sent but the identity request')
+                    other = other or bool(code) or bool(getattr(link, 'ask_every_open', False))
                     continue
+                silent = True
                 blob = self._handshake(link, plan)
             except (UsbGone, UsbTimeout):
                 continue
@@ -786,9 +804,11 @@ class Goggles:
             log('handshake ok (%s) device %s fw %s' % (link.label, dev_id, fw))
             if not device_profiles.lookup(dev_id).service_mode_allowed:
                 log(f'{link.label}: handshake names {dev_id} - service mode refused')
+                other = True
                 continue
             return self._run_enable(link, plan, log)
-        raise RuntimeError('the goggles did not answer on USB (%s)' % ('; '.join(self.iface_summary) or self.driver))
+        raise (NoHandshake if silent and not other else RuntimeError)(
+            'the goggles did not answer on USB (%s)' % ('; '.join(self.iface_summary) or self.driver))
 
     def _run_enable(self, link, plan, log):
         time.sleep(0.2)

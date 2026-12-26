@@ -161,17 +161,20 @@ def avi_list(kind, body):
     return b'LIST' + struct.pack('<I', 4 + len(body)) + kind + body
 
 
+OPEN_SIZE = 0xFFFFFFFF                    # what FFmpeg leaves in the sizes it cannot go back to on a pipe
+
+
 def avi_header(width=1920, height=1080, fps=60):
     """The start of a nonseekable single-stream H.264 AVI as FFmpeg writes it to a pipe (RIFF and movi sizes
-    unknown, 0). Our own fixture: the upstream tests folder is no longer put on sys.path (t4-c S4).
-    Not checked against goggles-bridge's AVI reader on this PC (never run here)."""
+    unknown, OPEN_SIZE). Our own fixture: the upstream tests folder is no longer put on sys.path (t4-c S4).
+    goggles-bridge's AVI reader takes it (tests/test_bridge_launcher.py); it refuses a RIFF size of 0."""
     avih = struct.pack('<14I', 1_000_000 // fps, 0, 0, 0x10, 0, 0, 1, 0, width, height, 0, 0, 0, 0)
     strh = (b'vids' + b'H264' + struct.pack('<IHHIIIIIIII', 0, 0, 0, 0, 1, fps, 0, 0, 0, 0xFFFFFFFF, 0)
             + struct.pack('<4h', 0, 0, width, height))
     strf = struct.pack('<IiiHH4sIiiII', 40, width, height, 1, 24, b'H264', width * height * 3, 0, 0, 0, 0)
     hdrl = avi_list(b'hdrl', avi_chunk(b'avih', avih) + avi_list(b'strl', avi_chunk(b'strh', strh)
                                                                     + avi_chunk(b'strf', strf)))
-    return b'RIFF' + struct.pack('<I', 0) + b'AVI ' + hdrl + b'LIST' + struct.pack('<I', 0) + b'movi'
+    return b'RIFF' + struct.pack('<I', OPEN_SIZE) + b'AVI ' + hdrl + b'LIST' + struct.pack('<I', OPEN_SIZE) + b'movi'
 
 
 class FakeEncoderOutput:
@@ -251,6 +254,7 @@ def run_engine(name, goggles, argv, frame_bytes=2_000, seconds=4):
         summary = bridge.run_bridge(pnp_device(None, 'not_zv902'), argv, say, lambda t: None,
                                     ffmpeg='ffmpeg.exe', log_dir=log_dir, up=up,
                                     transport=lambda dll: goggles.open(),      # guard and identity probe inside
+                                    goggles2_consent=True,     # the window's risk box: the scenes start after it
                                     identity_first=True,       # as with real goggles: asked before the encoder test
                                     process_factory=make_encoder_factory(frame_bytes, encoders))
     except bridge.BridgeError as e:

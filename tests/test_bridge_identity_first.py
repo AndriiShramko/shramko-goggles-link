@@ -78,10 +78,10 @@ def rig(monkeypatch, tmp_path):
 @pytest.mark.parametrize('real', [False, True], ids=['simulated', 'as the launcher calls it'])
 @pytest.mark.parametrize('identity', ['E3T ZV901 AC SIM', 'E3T ZV900 AC SIM'])
 def test_a_pc_without_nvidia_or_amd_still_learns_which_goggles_it_has(rig, identity, real):
-    rig.cards, rig.dlls = INTEL, dict(nvenc=False, amf=False)
+    rig.cards, rig.dlls, rig.tests_pass = INTEL, dict(nvenc=False, amf=False), False      # lane 186: nor the processor
     with pytest.raises(bridge.BridgeError) as e:
         rig.run(identity, real=real)
-    assert rig.goggles.got == ONE and rig.order == ['open'] and rig.opened[0].closed
+    assert rig.goggles.got == ONE and rig.order == ['open', 'encoder test'] and rig.opened[0].closed
     assert 'no NVIDIA or AMD video card' in str(e.value)              # the same ending as before
     assert 'Nothing was sent' not in str(e.value) and 'the identity request' in str(e.value)
     assert any(identity in t for t in rig.logged) and rig.said == []  # in the run log, nothing new in the window

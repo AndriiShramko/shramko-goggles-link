@@ -117,7 +117,8 @@ def test_the_window_gets_one_notice_and_has_the_words():
         assert '{n}' in json.loads(p.read_text(encoding='utf-8'))['home.nvenc_driver'], p.name
 
 
-# ---- the Goggles 2 / Integra path (orchestrator/bridge_goggles2.py): no processor encoder there, so it ends
+# ---- the Goggles 2 / Integra path (orchestrator/bridge_goggles2.py): the processor is its last step (lane 186,
+# ---- tests/test_bridge_186_x264.py); here that fails too, so the run ends with the card's reason
 
 def _choose(tmp_path, stderr, problem=None):
     import types
@@ -126,12 +127,14 @@ def _choose(tmp_path, stderr, problem=None):
     runs = []
 
     def run(cmd, **kw):
+        if 'libx264' in cmd:
+            return f1c.subprocess.CompletedProcess(cmd, 1, '', '[libx264 @ 000006] malloc of size 1 failed\n')
         runs.append(cmd)
         return f1c.subprocess.CompletedProcess(cmd, 1, '', stderr)
 
     def check(s, run):
         own = f1c.fake_check_encoder(s, run=run)
-        return problem or own
+        return problem if problem and s.encoder == 'nvenc' else own      # goggles-bridge says it for NVENC only
     up = types.SimpleNamespace(engine=types.SimpleNamespace(check_encoder=check, BridgeSettings=f1c.fake_settings,
                                                             encoder_command=f1c.cmd_of))
     logged = []

@@ -64,7 +64,8 @@ def test_ctrl_c_inside_the_checked_stop_marks_trouble(env, monkeypatch):
         raise KeyboardInterrupt                                       # ... and a second Ctrl+C cut it
     monkeypatch.setattr(sl, 'main', main)
     assert sl.run() == 0
-    assert out == ['\nStopped.']                                      # what the person is told is unchanged
+    # 185-safety item 2: a cut checked stop is not a confirmed one; the console ends as the window does
+    assert out == ['\n' + sl.STOP_UNCONFIRMED_TEXT]
     assert feedback.RunState().read()[0] == 'trouble'
     assert sl.trouble_reasons(log) == ['the stop did not finish']
 

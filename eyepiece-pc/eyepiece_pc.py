@@ -42,6 +42,7 @@ import ep_protocol as ep  # noqa: E402
 TRANSPORTS = ('eyepiece', 'tinkerglass')      # = goggles_link.TRANSPORTS (tests/test_tinkerglass_flag_off.py)
 from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, strip_filler  # noqa: E402
 from flvdemux import FlvDemuxer, NativeDemuxer  # noqa: E402
+import capture_pace  # noqa: E402
 import native_sender  # noqa: E402
 import latency  # noqa: E402
 from capture_base import ProbeContext  # noqa: E402
@@ -209,18 +210,26 @@ def find_ffmpeg(explicit=None):
     raise SystemExit('ffmpeg not found; set SHRAMKO_FFMPEG')
 
 
+# Lane 187-small, item 11: the -usage of h264_amf in this run. A Radeon RX 580 refuses to open the encoder with
+# ultralowlatency ("Encoder initialization failed with error 3") and encodes with lowlatency (nitinbngowda/OpenN3Display
+# issue #13, tests by Duocervisia on a PC: 59 pictures a second; also GPUOpen AMF issue #410). probe() tries the second word
+# when the first one is refused. An idea, no code of theirs; not measured here (no AMD card).
+AMF_USAGES = ('ultralowlatency', 'lowlatency')
+AMF_USAGE = [AMF_USAGES[0]]
+
+
 def encoder_words(encoder, preset=''):
     """The encoder's speed/latency words `_encoder_args` really passes for the plan's `preset` (u161-quality M1, lead
     29: the window shows these, never the plan's raw words). h264_nvenc 'PRESET TUNE' ('' -> 'p1 ull', 'p4' ->
     'p4 ull'), h264_qsv 'PRESET low_delay_brc' ('' -> 'veryfast low_delay_brc'), h264_amf 'ultralowlatency speed'
-    (usage, quality), libx264 'ultrafast zerolatency'; '' for an encoder without such words."""
+    (usage, quality; AMF_USAGE: 'lowlatency speed' on a card that refused the first word), libx264 'ultrafast zerolatency'; '' for an encoder without such words."""
     words = str(preset or '').split()
     if encoder == 'h264_nvenc':
         return '%s %s' % (words[0] if words else 'p1', words[1] if len(words) > 1 else 'ull')
     if encoder == 'h264_qsv':
         return '%s low_delay_brc' % next((w for w in words if w != 'low_delay_brc'), 'veryfast')
     if encoder == 'h264_amf':
-        return 'ultralowlatency speed'
+        return '%s speed' % AMF_USAGE[0]
     if encoder == 'libx264':
         return 'ultrafast zerolatency'
     return ''
@@ -720,6 +729,64 @@ BT709_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc',
 # marks only the matrix and the range, so the SPS said primaries and transfer "unspecified" (intake of #202,
 # libx264 and NVENC; the 2024 build N-113238 took the tags). setparams marks the frames; nothing is converted.
 FRAME_BT709 = ',setparams=color_primaries=bt709:color_trc=bt709'
+# Goggles 3 draw the colour of a 4:2:0 picture 2.25 px left of and 0.5 px above its brightness (#199,
+# native_sender.CHROMA_SHIFTS). The native helper takes each colour sample from where it will be drawn (its
+# --chroma-shift); the copy chains, where swscale converts the RGB, do the same with sws_chroma_shift().
+
+
+def sws_chroma_shift(shift):
+    """(swscale options, filters after format=nv12) that take each colour sample X px left of and Y px above H.264's
+    place for it; ('', '') for '' (no shift). `shift`: 'X,Y' in luma pixels, as native_sender.chroma_shift() gives it.
+
+    swscale puts the 4:2:0 colour sample of its output where out_h_chr_pos / out_v_chr_pos say, in 1/256 luma pixel
+    (-512..512; H.264's left-sited place is 0 and 128; unset, swscale centres it, 128 and 128). A shift beyond that
+    range goes in whole colour pixels (2 luma pixels each) to the chromashift filter, which moves the colour planes
+    after the conversion; the rest stays with swscale. Goggles 3's 2.25,0.5: out_h_chr_pos=-64, out_v_chr_pos=0 and
+    one colour pixel to the right (measured with ffmpeg 9.1 in tests/test_ffmpeg_chroma_shift.py: sampled at
+    -2.29 and -0.54 luma px)."""
+    if not shift:
+        return '', ''
+    x, y = (float(v) for v in shift.split(','))
+
+    def place(want, ref):
+        steps = int(round((want - ref) / 512.0))       # whole colour pixels for chromashift
+        return int(round(want - steps * 512)), -steps    # chromashift takes from the left/top for a positive amount
+    h, ch = place(-x * 256.0, 0.0)
+    v, cv = place(128.0 - y * 256.0, 128.0)
+    post = ''
+    if ch or cv:
+        post = ',chromashift=cbh=%d:cbv=%d:crh=%d:crv=%d:edge=smear,format=nv12' % (ch, cv, ch, cv)
+    return ':out_h_chr_pos=%d:out_v_chr_pos=%d' % (h, v), post
+
+
+_CHROMA_SHIFT_WHY_NOT = {}          # (ffmpeg, shift) -> '' = its filters run, else why they do not
+
+
+def runnable_chroma_shift(ffmpeg, shift, log=print):
+    """`shift` when this ffmpeg runs the filters of sws_chroma_shift(), else '': the picture then goes out as before,
+    with one log line. probe() tries the chains without a shift, so an ffmpeg that lacks an option would pass there and
+    end at the start of the picture. One 64x64 picture through the filters, once per ffmpeg and shift (50 ms with the
+    bundled 9.1). An ffmpeg of one's own can be any build (SHRAMKO_FFMPEG)"""
+    if not shift:
+        return ''
+    key = (ffmpeg, shift)
+    if key not in _CHROMA_SHIFT_WHY_NOT:
+        sws, post = sws_chroma_shift(shift)
+        graph = 'format=bgra,scale=64:64:flags=bicubic%s%s,format=nv12%s%s' % (SWS_BT709, sws, post, FRAME_BT709)
+        try:
+            r = subprocess.run([ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                                'color=red:size=64x64:rate=30', '-vf', graph, '-frames:v', '1', '-f', 'null', '-'],
+                               capture_output=True, timeout=15, creationflags=NO_WINDOW)
+            err = ' | '.join(error_lines((r.stderr or b'').decode('utf-8', 'replace').strip()))
+            why = '' if r.returncode == 0 else err or 'exit code %s' % r.returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            why = type(e).__name__
+        _CHROMA_SHIFT_WHY_NOT[key] = why
+        if why:
+            log('colour position: this ffmpeg cannot move the colour (%s); the picture is sent without it' % why)
+    return '' if _CHROMA_SHIFT_WHY_NOT[key] else shift
+
+
 # Default framing: annexb. Stage 5d (G9 fake, test laptop, NVENC copy path, idle, 3 runs each): FLV with the
 # wall-clock stamp gave A p95 131.7-133.8 ms against Annex-B 49.5-54.5 ms, so FLV stays opt-in (--framing flv).
 DEFAULT_FRAMING = 'annexb'
@@ -729,7 +796,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
                     encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False, native_opts=None,
-                    qsv_low_power=None, vbv_ms=0, cap_steps=0):
+                    qsv_low_power=None, vbv_ms=0, cap_steps=0, chroma_shift=''):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     qsv_low_power (h264_qsv off the zero-copy path): add `-low_power 1` (VDEnc). None = what probe()
@@ -749,7 +816,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
 
     gpu_path=True (ddagrab only): scale and encode on the GPU that owns the screen (see GPU_SCALE).
     owner_scale='intel'|'nvidia'|'amd' (ddagrab only): the screen's owner scales, only 1080p nv12 is
-    downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE)."""
+    downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE).
+
+    chroma_shift='X,Y': the copy chains (gdigrab, ddagrab with hwdownload) take each colour sample X px left and
+    Y px above its place, for a display that draws the colour there (sws_chroma_shift); '' = none. The chains that
+    convert on the GPU or in the encoder cannot do it and stay as they are."""
     if capture == native_sender.NATIVE:
         # keyframe_s does not apply: key pictures on request and one by time (native_sender.NATIVE_KEY_SAFETY_MS),
         # none every second; with a one-picture buffer a key picture gets its own budget
@@ -771,9 +842,10 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     upload = ',hwupload' if encoder == 'h264_vaapi' else ''
     fit += upload
     # the same fit for a grabber that hands over RGB on Windows: swscale is told the matrix (see SWS_BT709)
-    fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s,'
-                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s' % (WIDTH, HEIGHT, SWS_BT709, WIDTH, HEIGHT,
-                                                                   FRAME_BT709))
+    shift_sws, shift_post = sws_chroma_shift(chroma_shift)
+    fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s%s,'
+                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s%s' % (WIDTH, HEIGHT, SWS_BT709, shift_sws, WIDTH,
+                                                                     HEIGHT, shift_post, FRAME_BT709))
     colour = []                  # BT709_TAGS on the chains that convert with BT.709
     flv = framing == 'flv'
     # wall-clock stamp as the first filter after the grabber (ms in the FLV tag); 7.1's ddagrab
@@ -1037,9 +1109,34 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
             return ok, err
         # a failed or timed-out -low_power run says nothing about the plain command (a VDEnc/HuC init
         # can hang where the plain encoder works): try it before h264_qsv is given up (#159 F2)
+    if encoder == 'h264_amf':
+        return probe_amf(lambda: _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
+                                                            capture=capture, out='null')))
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
                           out='null', qsv_low_power=False)
     return _probe_run(cmd)
+
+
+def probe_amf(attempt):
+    """`attempt()` with ultralowlatency, then with lowlatency when the card refused it (AMF_USAGE keeps the word that
+    encoded for the session). Not after a timeout or without AMD's encoder file: another word changes nothing there.
+
+    Lane 187-small (finding 2): the word a probe of this run already settled on is sticky. When AMF_USAGE is already
+    lowlatency (this card refused ultralowlatency and encodes with lowlatency), a later background re-test on a grabber
+    that fails altogether must not write ultralowlatency back over it: it starts from lowlatency and leaves it there, so
+    a capture restart goes straight to the working path, not through the refused ultralowlatency and a ~4 s fall-back."""
+    was = AMF_USAGE[0]
+    AMF_USAGE[0] = was if was == AMF_USAGES[1] else AMF_USAGES[0]
+    ok, err = attempt()
+    if ok or err == PROBE_TIMEOUT_MSG or 'amfrt64' in err.lower():
+        return ok, err
+    if AMF_USAGE[0] != AMF_USAGES[1]:
+        AMF_USAGE[0] = AMF_USAGES[1]
+        ok2, err2 = attempt()
+        if ok2:
+            return ok2, err2
+    AMF_USAGE[0] = was if was == AMF_USAGES[1] else AMF_USAGES[0]
+    return ok, err
 
 
 PROBE_TIMEOUT_MSG = 'no frames within 25 s'
@@ -1593,6 +1690,30 @@ FRESH_PERIODS = 2          # never send a picture older than 2 frame periods
 # FRESH_PERIODS for the guess too.
 BURST_MARGIN_S = 0.003
 BURST_MARGIN_MAX_S = 0.010     # the lead's ceiling over 1.8.1's limit
+# Lane 186-queue-freeze: that count is wrong for pictures read together after a hole in the capture. On a path that cannot
+# ask for a key (ffmpeg) a drop costs the picture up to the next key by time: 0.2-0.9 s frozen (43 of 43 recorded gaps end
+# on a key), where all of them would have been sent in 2 ms. So a picture that rule drops may still go out:
+# - only on Goggles 3 with the Eyepiece receiver, and only up to PANEL_FPS_MAX pictures a second. There every decoded
+#   picture goes into a display queue: 6 places, one per refresh in order, nothing skips ahead (receiver source: hwdec.c,
+#   dispout.c). At 60 a second a burst is gone from it in about 0.1 s, at 100 it stays as delay for a minute. ABOVE THE
+#   LIMIT AND ON OTHER RECEIVERS THE RULE IS 1.8.5'S, UNCHANGED: at 100 a second every rule tried made some patterns
+#   worse than 1.8.5 (docs/wip/186-queue-freeze.md). The receiver would have to skip;
+# - with at most BURST_MAX behind it: the receiver holds 16 (eyepiece_bridge QCAP) and throws all away at the 17th;
+# - while the queue drains: older than 2 periods only for CATCH_UP_S, only while a send takes less than half a period,
+#   never over CATCH_UP_AGE_S;
+# - within a budget of late pictures, those that wait for more than LATE_AHEAD refreshes of the panel. Every picture sent
+#   adds LATE_SHARE, at most one key period in store, nothing at the start. So at most 2 % are late and p95 stays where
+#   it was. When the budget is empty the rule is 1.8.5's again: latency goes before the still picture.
+PANEL_FPS_MAX = 75
+PANEL_HZ = 100.08
+PANEL_QUEUE = 6
+PANEL_HOLD = 6             # lines of the receiver (one per 600 pictures) with 1.8.5's rule after a burst that stayed there
+LATE_AHEAD = 2.6
+LATE_SHARE = 0.02
+CATCH_UP_S = 0.050
+CATCH_UP_AGE_S = 0.100
+BURST_MAX = 12
+FREEZE_LOG_S = 0.100       # a gap of the sender's own making this long gets its line in the log
 GUARD_FPS = 105            # encoder output above this rate means it is draining a backlog
 GUARD_WINDOW_S = 3
 GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipeline restarts
@@ -1776,6 +1897,55 @@ class CaptureClock:
         return max(age - self.floor, 0.0)
 
 
+DISPLAY_LINE = re.compile(r'dispout: pushed (\d+), returned (\d+), reclaimed \(display drops\) (\d+)')
+
+
+class PanelLead:
+    """How many pictures the goggles' panel still has to show before one that is sent now (see PANEL_FPS_MAX).
+
+    Counted for every picture sent, at the panel's full rate; put right by what the receiver itself writes in every run,
+    one line per 600 pictures: pushed - returned - reclaimed = the picture on the panel, the one just pushed and those that
+    wait. No rate is learned from the lines: two that fall into bursts look like a slow panel. They only answer whether a
+    burst that 1.8.5 would have dropped (`owed`) is gone again. If it still stands there (a panel set to 60 Hz never works
+    it off at 60 a second), the drop is made up for (`payback`) and 1.8.5's rule holds for PANEL_HOLD lines, twice as many
+    each time until a burst is seen gone. The receiver's thread leaves the line, the sender takes it."""
+
+    def __init__(self, hz=PANEL_HZ):
+        self.hz = hz
+        self.free = 0.0                     # when the panel has taken everything sent so far
+        self.owed = self.payback = False
+        self.line, self.hold, self.next_hold = None, 0, PANEL_HOLD
+
+    def ahead(self, now):
+        return max(0.0, (self.free - now) * self.hz)
+
+    def sent(self, now):
+        if self.line is not None:
+            self._take_line()
+        if self.free - now < PANEL_QUEUE / self.hz:         # else its queue is full and refuses this one
+            self.free = max(self.free, now) + 1.0 / self.hz
+
+    def report(self, line, now):
+        """The receiver's thread: a line of the receiver's log."""
+        m = DISPLAY_LINE.search(line)
+        if m:
+            pushed, returned, reclaimed = (int(g) for g in m.groups())
+            self.line = (now, pushed - returned - reclaimed - 2)
+
+    def _take_line(self):
+        """Judged at the time the line came: it may have waited for the sender through a gap."""
+        (at, waiting), self.line = self.line, None
+        self.hold = max(0, self.hold - 1)
+        stands = waiting >= self.ahead(at) + 2
+        if stands:
+            self.free = at + waiting / self.hz
+        if self.owed and stands and waiting >= 3:
+            self.payback, self.hold, self.next_hold = True, self.next_hold, 2 * self.next_hold
+        elif self.owed:
+            self.next_hold = PANEL_HOLD
+        self.owed = False
+
+
 class _NonRef(tuple):
     """A FreshQueue entry (item, key, t) of a non-reference picture: dropping it leaves the reference chain
     whole. Entries stay 3-tuples for everything that reads FreshQueue.items."""
@@ -1784,10 +1954,10 @@ class _NonRef(tuple):
 class FreshQueue:
     """Access units from the encoder reader thread to the sender; stale ones are dropped.
 
-    Age of a queued AU = max(time since it left the encoder, newer AUs queued x frame period):
-    the grabber runs at the target rate, so pictures are at least one period apart. A dropped
-    picture breaks the reference chain (1 reference frame), so after a drop everything up to the
-    next IDR is skipped. A late IDR is sent only when nothing newer is queued. If no IDR comes
+    The age of a queued AU = max(time since it left the encoder, newer AUs queued x frame period). On the
+    ffmpeg path a late AU may still go out to Goggles 3 (_late). A dropped picture breaks the reference chain
+    (1 reference frame), so after a drop everything up to the next IDR is skipped. A late IDR
+    is sent only when nothing newer is queued. If no IDR comes
     within 2 keyframe periods, counted both in time and in pictures (see need_restart), the pipeline
     is restarted (a running ffmpeg cannot be asked for an IDR). The native helper can be asked
     (on_need_idr): when a drop breaks the chain, and once more in that wait when the IDR the wait is
@@ -1828,6 +1998,18 @@ class FreshQueue:
         # freshest picture there is; dropping it only breaks the chain and costs a key picture (live on Goggles 3:
         # 11 late drops in 100 s, each followed by a key picture; 0 with this). Agreed in the review of #160.
         self.send_late_if_alone = False
+        # lane 186-queue-freeze
+        self.by_capture = False      # the times given to put() are capture times (FLV), not read times
+        self.over_since = None       # when the queue began to send pictures older than `limit` (_late)
+        self.out_at = self.out_t = None     # when the last picture was handed to the sender, and its own time
+        self.away = None             # how long the sender was busy with it (the write to the link)
+        self.link_wait = False       # the last late drop came after a write a draining link does not need: the link
+        self.link_dropped = 0        # of late_dropped + chain_dropped, the ones of such a wait
+        self.broke = None            # what the drop that began the current wait found (see pick)
+        self.freeze = None           # the last gap a drop made, for freeze_line(); the session takes it
+        self.panel = None            # PanelLead of the connection; None: a receiver whose display is not known
+        self.late_left = 0.0          # the budget of late pictures ...
+        self.paid_to = float('-inf') # ... and up to which read time it has paid for them
         self.set_fps(fps)
 
     def set_fps(self, fps):
@@ -1837,8 +2019,8 @@ class FreshQueue:
         with self.cond:
             self.period = 1.0 / fps
             self.limit = FRESH_PERIODS * self.period
-            # A/B fixes 20.12: see BURST_MARGIN_S
             self.chain_limit = self.limit + min(BURST_MARGIN_S, BURST_MARGIN_MAX_S, 0.5 * self.period)
+            self.old_rule = fps > PANEL_FPS_MAX         # the rule of 1.8.5 on the ffmpeg path (see PANEL_FPS_MAX)
             # the encoder's GOP bound in pictures (-g fps*keyframe_s); since lane 182-b006 the keyframes are forced
             # by time (keyframe_force_expr), so a wait is at most that many pictures and keyframe_s seconds
             self.gop = max(1, round(fps * max(self.keyframe_s, 1)))
@@ -1862,8 +2044,61 @@ class FreshQueue:
             self.closed = True
             self.cond.notify()
 
+    def _late(self, late, own, newer, now):
+        """ffmpeg path with a known panel: is the oldest picture, `own` s waiting with `newer` behind it and still in
+        `items`, to be left out? `late` is what 1.8.5's rule says; a picture it lets out goes out."""
+        if self.panel.payback and not self.items[0][1]:
+            self.panel.payback = False              # the drop 1.8.5 made at the burst, made up for: see PanelLead
+            return True
+        if not late:
+            self.over_since = None
+            return False
+        if self.old_rule or self.by_capture or self.panel.hold:
+            return True
+        if newer >= BURST_MAX or any(entry[1] for entry in self.items[1:]):
+            return True                             # more than the goggles hold, or a key picture waits behind it
+        if own <= self.limit + 1e-9 or newer == 0:
+            self.over_since = None                  # fresh, or the last one waiting: the queue has caught up
+        elif own > CATCH_UP_AGE_S:
+            return True                             # the link stood still
+        elif self.over_since is None:
+            self.over_since = now                   # the first one: only the next send shows whether the link drains
+        elif now - self.over_since > CATCH_UP_S or self.away > 0.5 * self.period:
+            return True
+        return not self._affordable(now)
+
+    def _affordable(self, now):
+        """Is there budget to show the pictures waiting, and those that come while the panel works them off, late?"""
+        hz, ahead = self.panel.hz, self.panel.ahead(now)
+        late = sum(entry[2] > self.paid_to and ahead + k + (now - entry[2]) * hz > LATE_AHEAD
+                   for k, entry in enumerate(self.items))
+        until = self.items[-1][2]
+        lead = ahead + len(self.items) - 0.5 * hz * self.period - LATE_AHEAD    # of the next picture to come
+        if lead > 0:
+            until = now + lead / (hz - 1.0 / self.period) + 0.5 * self.period
+            late += max(0.0, until - max(now, self.paid_to)) / self.period
+        if late > self.late_left:
+            return False
+        self.late_left -= late
+        self.paid_to = max(self.paid_to, until)
+        self.panel.owed = True
+        return True
+
+    def _sent(self, now):
+        """The write of the last picture has ended. It adds LATE_SHARE to the budget of late pictures; one that is late on
+        the panel and was not paid for takes 1, also when only the write made it late."""
+        store = self.keyframe_s / self.period
+        self.late_left = min(store, self.late_left + LATE_SHARE)
+        if self.out_t > self.paid_to and self.panel.ahead(now) + (now - self.out_t) * self.panel.hz > LATE_AHEAD:
+            self.late_left = max(-store, self.late_left - 1.0)
+        self.panel.sent(now)
+
     def pick(self, now):
         """Return (item, key) to send now, or None; drops stale AUs on the way."""
+        if self.away is None and self.out_at is not None:
+            self.away = now - self.out_at
+            if self.panel is not None:
+                self._sent(now)
         if (self.need_idr and self.ask_again_s and self.on_need_idr is not None and self.asked_at is not None
                 and now - self.asked_at >= self.ask_again_s):
             # no key picture has gone out since the helper was last asked: the ones it made were dropped as late
@@ -1877,7 +2112,6 @@ class FreshQueue:
             newer = len(self.items) - 1
             own = now - t
             burst = now - self.items[-1][2] + newer * self.period
-            del self.items[0]
             # A/B fixes 20.12: the pictures behind it count it at least `newer` periods old; for a drop that breaks
             # the chain on a path that cannot ask for a key (ffmpeg: the picture freezes up to the next key by
             # time) that guess may pass FRESH_PERIODS by BURST_MARGIN_S, as pictures read from the pipe together
@@ -1887,10 +2121,17 @@ class FreshQueue:
             # there is and it restores the reference chain (with the native helper any late picture does)
             late = ((own > self.limit + 1e-9 or burst > blimit + 1e-9)
                     and not ((key or self.send_late_if_alone) and newer == 0))
+            if self.panel is not None and self.on_need_idr is None and not disposable and (key or not self.need_idr):
+                late = self._late(late, own, newer, now)
+            del self.items[0]
             if late or (self.need_idr and not key):
                 if self.need_idr and self.wait_held:
                     self.held += 1
                 else:
+                    if not self.need_idr:
+                        # the bar of _late: a link that takes a picture in under half a period kept up
+                        self.link_wait = self.away is not None and self.away > 0.5 * self.period
+                    self.link_dropped += self.link_wait
                     self.dropped += 1
                     if late:
                         self.late_dropped += 1
@@ -1903,6 +2144,11 @@ class FreshQueue:
                 if not self.need_idr:
                     self.need_idr, self.idr_wait_since, self.idr_wait_puts = True, now, self.puts
                     self.asked_again = False
+                    if self.out_at is not None:
+                        self.broke = dict(since=self.out_at, waiting=newer + 1, hole=t - self.out_t, away=self.away,
+                                          late=self.late_dropped - 1, chain=self.chain_dropped,
+                                          ahead=0 if self.panel is None else round(self.panel.ahead(now)),
+                                          old_rule=self.old_rule and self.on_need_idr is None)
                     if self.on_need_idr is not None:
                         self.asked_at = now
                         self.on_need_idr()
@@ -1917,7 +2163,13 @@ class FreshQueue:
                 continue
             if key:
                 self.need_idr, self.idr_wait_since, self.wait_held = False, None, False
+                if self.broke is not None:
+                    b, self.broke = self.broke, None
+                    self.freeze = dict(b, s=now - b['since'], late=self.late_dropped - b['late'],
+                                       chain=self.chain_dropped - b['chain'])
+            self.out_at, self.out_t, self.away = now, t, None
             return item, key
+        self.over_since = None                  # nothing waits any more
         return None
 
     def wait_for_key(self, now, held=False):
@@ -1931,6 +2183,15 @@ class FreshQueue:
             self.asked_again = False
             self.asked_at = now
             self.need_idr = True
+            self.broke, self.link_wait = None, False        # this wait is not a drop's
+
+    def gap(self):
+        """The gap a drop has begun and no key has ended yet, for the queue of the next encoder (it takes it as its
+        `broke`); None when there is none."""
+        with self.cond:
+            b = self.broke
+            return None if b is None else dict(b, late=b['late'] - self.late_dropped, chain=b['chain'] - self.chain_dropped,
+                                               restarts=b.get('restarts', 0) + 1)
 
     def asked(self, now):
         """The caller has asked the helper for the IDR of the current wait itself (the session, when a pause ends):
@@ -2113,7 +2374,7 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             au, cut = strip_filler(au)
             stats['filler_bytes'] += cut
             if stats.get('flow_counters') is not None:
-                stats['flow_counters'].add(len(au), key)     # lane 182-b006: every picture the encoder gave
+                stats['flow_counters'].add(len(au), key, now)     # lane 182-b006: every picture the encoder gave
             if guard.count(now):
                 fq.pileup = True
             # send-side IDR cap (R22): the goggles take at most 1 MiB per AU. An AU above it never
@@ -2155,6 +2416,7 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             t_cap, age = capture_clock.capture(ts)
             if first:
                 stats['capture_clock'] = capture_clock.mode
+                fq.by_capture = capture_clock.trusted
                 if log is not None:
                     log('Frame age: capture clock %s%s.' % (capture_clock.mode, '' if capture_clock.trusted else
                         ' (startup included, so the age only shows in pts; stale frames are judged by read time)'))
@@ -2403,6 +2665,8 @@ def _read_receiver(sock, stats, opentrack, stop, on_log):
             elif mtype == ep.EP_LOG:
                 line = payload.decode('utf-8', 'replace').rstrip()
                 stats['goggles_log'].append(line)
+                if stats.get('panel') is not None:
+                    stats['panel'].report(line, time.monotonic())
                 if (stats.get('on_goggles_drop') is not None
                         and any(text in line for text in GOGGLES_NEED_KEY_LINES)):
                     stats['on_goggles_drop']()          # the stock receiver says so only in its log
@@ -2436,27 +2700,105 @@ FLOW_CAUSE_WINDOWS = 2      # the same cause in 2 windows in a row before it is 
 FLOW_CAUSE_REPEAT_S = 60.0  # one line per cause and minute at most
 
 
+WAIT_LONG_S = 0.050         # a wait for the next picture this long is a hole (3 periods at 60 Hz): the grab or the encoder
+AT_ONCE_S = 0.003           # pictures that come closer than this came together (200 a second are 5 ms apart)
+WAIT_WINDOWS = 10           # the send line's longest wait and most at once: the last 10 windows, as every tenth line
+#                             reaches the log
+
+
 class FlowCounters:
-    """Pictures from the encoder in the current window: count, bytes, largest, largest keyframe. The reader thread
-    adds, the session takes (and so starts a new window)."""
+    """Pictures from the encoder in the current window: count, bytes, largest, largest keyframe, and how they came
+    (longest wait, most at once). The reader thread adds, the session takes (and so starts a new window)."""
 
     def __init__(self):
         self.lock = threading.Lock()
         self.frames = self.bytes = self.max_bytes = self.key_bytes = 0
+        self.last = None
+        self.longest, self.together, self.most, self.long_waits = 0.0, 0, 0, 0
+        self.recent = deque(maxlen=WAIT_WINDOWS)
 
-    def add(self, size, key):
+    def add(self, size, key, now=None):
+        """now: the time the reader has already taken for this picture (None: how it came is not counted)."""
         with self.lock:
             self.frames += 1
             self.bytes += size
             self.max_bytes = max(self.max_bytes, size)
             if key:
                 self.key_bytes = max(self.key_bytes, size)
+            if now is None:
+                return
+            wait, self.last = 0.0 if self.last is None else now - self.last, now
+            self.together = self.together + 1 if wait < AT_ONCE_S else 1
+            if self.together > self.most:
+                self.most = self.together
+            if wait > self.longest:
+                self.longest = wait
+            if wait > WAIT_LONG_S:
+                self.long_waits += 1
 
     def take(self):
         with self.lock:
             out = dict(frames=self.frames, bytes=self.bytes, max_bytes=self.max_bytes, key_bytes=self.key_bytes)
             self.frames = self.bytes = self.max_bytes = self.key_bytes = 0
             return out
+
+    def waits(self):
+        """Once per send line: (longest wait in s, most pictures at once) of the last WAIT_WINDOWS lines, and the
+        waits over WAIT_LONG_S since the start."""
+        with self.lock:
+            self.recent.append((self.longest, self.most))
+            self.longest, self.most = 0.0, 0
+            return max(w for w, _ in self.recent), max(n for _, n in self.recent), self.long_waits
+
+
+def wait_note(counters):
+    """The send line's part about how the pictures came from ffmpeg. In front of stats_tail: timeline.STATS_TAIL ends that line."""
+    if counters is None:
+        return ''
+    longest, most, over = counters.waits()
+    return ' | longest wait for a picture %.0f ms, most at once %d (last %d s), waits over %.0f ms %d' % (
+        longest * 1e3, most, 3 * WAIT_WINDOWS, WAIT_LONG_S * 1e3, over)
+
+
+GAP_LINES = 6               # gap lines a minute at most; the next one says how many were left out
+
+
+def freeze_line(f, at_s, more=(0, 0.0)):
+    """One line per gap the sender's own queue made, when the key picture that ends it has gone out. It starts as the
+    low-rate line does, so the launcher always logs it and the watchdog never takes it for progress (deadman.FLOW_LINES);
+    gui/stream.LOW_RATE_LINE does not match it: nothing new in the window. `more` = (gaps without a line since the last
+    one, their time in s)."""
+    line = ("%s picture frozen %.0f ms at %.1f s: the sender's queue dropped %d pictures (%d late, %d up to the key "
+            "picture); %d were waiting, %.0f ms since the picture before, the send before took %.0f ms."
+            % (LOW_RATE_PREFIX, f['s'] * 1e3, at_s, f['late'] + f['chain'], f['late'], f['chain'], f['waiting'],
+               f['hole'] * 1e3, (f['away'] or 0) * 1e3))
+    if f.get('ahead'):
+        line += ' The goggles had %d more to show.' % f['ahead']
+    if f.get('old_rule'):
+        line += ' Above %d pictures a second the queue keeps the rule of 1.8.5.' % PANEL_FPS_MAX
+    if f.get('restarts'):
+        line += ' The encoder was restarted in it (%d).' % f['restarts']
+    if more[0]:
+        line += ' %d more since the last such line, %.0f ms in all.' % (more[0], more[1] * 1e3)
+    return line
+
+
+class GapLog:
+    """The gap lines of a session: every gap of FREEZE_LOG_S and more, GAP_LINES a minute at most."""
+
+    def __init__(self):
+        self.said, self.more = deque(maxlen=GAP_LINES), (0, 0.0)
+
+    def line(self, f, now, at_s):
+        """The line for this gap, or None."""
+        if f['s'] < FREEZE_LOG_S:
+            return None
+        if len(self.said) == GAP_LINES and now - self.said[0] < 60.0:
+            self.more = self.more[0] + 1, self.more[1] + f['s']
+            return None
+        self.said.append(now)
+        more, self.more = self.more, (0, 0.0)
+        return freeze_line(f, at_s, more)
 
 
 def flow_numbers(enc, drops, sent, dt, asked_fps, mbit):
@@ -2477,7 +2819,7 @@ def flow_line(w):
 
 
 def flow_cause(w):
-    """'link' or None: fewer than FLOW_LOW_FRAC of the asked pictures reached the goggles in the window and the
+    """'link', 'queue' or None: fewer than FLOW_LOW_FRAC of the asked pictures reached the goggles in the window and the
     receiver's or the late drops show pictures lost on the way. Everything else (a busy graphics card, a slow or
     still capture, keyframes over 1 MiB, full picture budgets) is None: not measured here."""
     if not w['asked']:
@@ -2488,14 +2830,20 @@ def flow_cause(w):
     if not (w['late'] or w['goggles']):
         return None                         # chain drops alone follow a sized-cut doubt, not the link
     if (w['late'] + w['chain'] + w['goggles']) / w['dt'] >= FLOW_LINK_FRAC * w['asked']:
-        return 'link'
+        # lane 186-queue-freeze: our own drops are the link's only when a write to it had held the sender up;
+        # else the pictures were dropped here, in front of a link that took everything
+        link = w.get('link', 0) + w['goggles']
+        return 'link' if link >= w['late'] + w['chain'] + w['goggles'] - link else 'queue'
     return None
 
 
 def low_rate_line(w, cause):
-    """The event line for the 'link' cause (always logged; gui/stream.py LOW_RATE_LINE reads it)."""
+    """The event line for a cause (always logged; gui/stream.py LOW_RATE_LINE reads the link's, for the window; the
+    sender's own queue is for the log only)."""
     reach = max(0.0, (w['sent'] - w['goggles']) / w['dt'])
-    why = '%s (%d pictures lost on the way in %.0f s)' % (cause, w['late'] + w['chain'] + w['goggles'], w['dt'])
+    why = '%s (%d pictures %s in %.0f s)' % (
+        cause, w['late'] + w['chain'] + w['goggles'],
+        'lost on the way' if cause == 'link' else "dropped by the sender's own queue", w['dt'])
     return '%s %d of %d pictures a second reach the goggles; measured cause: %s.' % (
         LOW_RATE_PREFIX, round(reach), w['asked'], why)
 
@@ -2519,6 +2867,7 @@ class FlowWatch:
         enc = fc.take() if fc is not None else dict(frames=0, bytes=0, max_bytes=0, key_bytes=0)
         drops = dict(late=self._delta('late', getattr(fq, 'late_dropped', 0)),
                      chain=self._delta('chain', getattr(fq, 'chain_dropped', 0)),
+                     link=self._delta('link', getattr(fq, 'link_dropped', 0)),
                      cap=self._delta('cap', stats.get('cap_dropped', 0)) + self._delta('over', stats.get('idr_over_cap', 0)),
                      first_key=self._delta('first', stats.get('before_first_key_dropped', 0)),
                      goggles=self._delta('goggles', stats.get('dropped', 0)))
@@ -3191,6 +3540,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         if said and said != buffer_said[0]:
             buffer_said[0] = said
             args.on_stats(said)
+        # the goggles' colour offset (#199), in the copy chains only; '' for goggles not measured
+        shift = '' if gpu_path or is_native else runnable_chroma_shift(
+            ffmpeg, native_sender.chroma_shift(getattr(args, 'goggles_model', None) or ''), args.on_stats)
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
                                encoder_preset=preset, vbv_frames=vbv_frames,
                                vbv_ms=getattr(args, 'vbv_ms', None) or 0,
@@ -3201,7 +3553,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                region=getattr(args, 'region', None), pan_port=pan_port,
                                gpu_path=gpu_path, native=native,
                                framing=framing, stamp_epoch=epoch, pipe_input=pipe_input, size_lines=sized,
-                               native_opts=native_opts())
+                               native_opts=native_opts(), chroma_shift=shift)
 
     def start_pipeline(fps):
         """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""
@@ -3225,11 +3577,15 @@ def session(args, ffmpeg, capture, encoder, fps):
                       portal.input_args() if portal is not None else ())
         if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
             cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
+        pace = 0
+        if capture == 'ddagrab' and player is None and portal is None:
+            # lane 187: ffmpeg's own pace gave 71 pictures at 100 asked (capture_pace); this process says when to grab
+            cmd, pace = capture_pace.session_command(cmd, log=args.on_stats, creationflags=NO_WINDOW)
         capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
         try:
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                  stdin=portal.stdout if portal is not None else
-                                 subprocess.PIPE if (player is not None or is_native) else None,
+                                 subprocess.PIPE if (player is not None or is_native or pace) else None,
                                  creationflags=NO_WINDOW)
         except BaseException:
             if portal is not None:
@@ -3238,6 +3594,10 @@ def session(args, ffmpeg, capture, encoder, fps):
         if portal is not None:
             portal.handed_over()
             holder['portal'] = portal
+        if pace:
+            capture_pace.kill_on_exit(p)                 # lane 187 blocker 1: a hard exit of this process takes ffmpeg with it
+            holder['pacer'] = capture_pace.Pacer(p.stdin, capture_pace.panel_safe(pace))   # blocker 2: hold below the panel rate
+            holder['pacer'].start()
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         sizes = SizeLines() if sized else None
         # the native helper's start, STAT and RESULT lines: the log (log_helper) and the step policy's busy share
@@ -3271,6 +3631,9 @@ def session(args, ffmpeg, capture, encoder, fps):
             q.ask_again_s = native_sender.KEY_REQUEST_GAP_S
             q.send_late_if_alone = True
             stats['native_flow'] = flow
+        elif proto is ep:
+            q.panel = stats['panel']        # Goggles 3 with the Eyepiece receiver: its display queue is known
+        q.broke, args.open_gap = getattr(args, 'open_gap', None), None     # a gap the encoder before this one left open
         threading.Thread(target=encoder_reader,
                          args=(p.stdout, q, PileUpGuard(), stats, pts),
                          kwargs={'on_key': getattr(args, 'on_keyframe', None),
@@ -3311,6 +3674,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         control = holder.pop('control', None)
         lines = holder.pop('helper_lines', None)
         native_sender.quit_helper(p, control, lines)     # the native helper writes its RESULT line; then the kill
+        pacer = holder.pop('pacer', None)
+        if pacer is not None:
+            pacer.stop()
         p.kill()
         if control is not None:
             control.close()                  # after the kill: a write blocked on a full pipe ends with it
@@ -3326,7 +3692,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     sock, proto = connect_goggles(args)
     stats = dict(window=FrameWindow(), paused=False, sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
                  goggles_log=[], lost=False, idr_over_cap=0, encoder=encoder, capture=capture,
-                 flow_counters=FlowCounters(), flow_watch=FlowWatch(),
+                 flow_counters=FlowCounters(), flow_watch=FlowWatch(), panel=PanelLead(), gap_log=GapLog(),
                  latency=latency.FrameJoin(), lat_lock=threading.Lock(),
                  recorder=getattr(args, 'recorder', None))
     stats.update(dict.fromkeys(LAT_KEYS))
@@ -3520,6 +3886,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                         new_plan))
                 stop_pipeline(proc, err_tail)
                 proc = None
+                args.open_gap = fq.gap()
                 goggles_send(sock, proto.stream_msg(stream_w, stream_h, fps))   # the same size as at the start
                 proc, err_tail, fq = start_pipeline(fps)
                 counter = 'step_ups' if step_word == 'autotune step-up' else 'step_downs'
@@ -3577,6 +3944,12 @@ def session(args, ffmpeg, capture, encoder, fps):
                 if stats.get('after_send') is not None:
                     stats['after_send']()               # native: silence from the goggles while pictures go out
                 stats['bytes'] += len(au)
+            if fq.freeze is not None:       # lane 186-queue-freeze: once per gap, after the key that ends it has gone
+                gap, fq.freeze = fq.freeze, None
+                now = time.monotonic()
+                note = stats['gap_log'].line(gap, now, now - t0)
+                if note:
+                    args.on_stats(note)
             stats['stale_dropped'] = fq.dropped
             stats['pause_held'] = fq.held
             now = time.monotonic()
@@ -3644,7 +4017,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                     lat = stats['latency'].stats()
                     lat_line = stats['latency'].line(lat)
                 stats.update(lat)
-                line += ' | ' + lat_line + stats_tail(stats, w)
+                line += ' | ' + lat_line + wait_note(stats.get('flow_counters')) + stats_tail(stats, w)
                 player = holder['player']
                 if player is not None:
                     player.predict_ms = predict360_ms(args, stats)
@@ -3659,10 +4032,13 @@ def session(args, ffmpeg, capture, encoder, fps):
     except OSError as e:
         stats['lost'] = True
         result['err'] = result['lost_cause'] = str(e)      # #153: lost_cause without the ffmpeg tail added below
+        result['lost_timeout'] = isinstance(e, (socket.timeout, TimeoutError))   # F2: the link stopped taking bytes
     finally:
         _CLEANUP.add(threading.get_ident())      # 182-stopreconnect: no window stop is raised from a line written here
         try:
             result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
+            if result.get('reason') == 'restart' and locals().get('fq') is not None:
+                args.open_gap = fq.gap()            # the picture stands until the next session's key picture
             stop_player()
             lines = None
             if proc is not None:
@@ -4370,6 +4746,40 @@ def _picture_not_back(log, cause):
     return PictureStopped(PICTURE_STOPPED_TEXT)
 
 
+# F2 (G8 1.8.4, P1: adb frozen 38 s): during an adb freeze the picture-stop guard can fire before the send times
+# out; the one retry then ended 'lost: timed out' and the run with Problem. A link that stopped taking bytes (the send
+# or the connect timed out) is the connection's end, not the picture's: the run ends with GogglesLost, so the
+# launcher's reconnect loop takes it, as when the send times out first. A receiver that closes the connection (t3-b
+# r1 F1) and every other end of the retry still end with PictureStopped.
+LINK_FROZEN_LINE = ('The connection to the goggles stopped carrying data during the retry (%s); '
+                    'reconnecting as after a lost connection.')
+
+
+def link_timed_out(end):
+    """F2: True when a session's end, its result dict or the exception it raised, is a timeout of the link itself."""
+    if isinstance(end, dict):
+        # review L6: only the connection's own cause; `err` of a connection the receiver closed holds ffmpeg's
+        # stderr tail, whose words ('[tcp @ ...] Connection timed out') say nothing about the goggles' link
+        cause = str(end.get('lost_cause') or '').lower()
+        return end.get('reason') == 'lost' and bool(end.get('lost_timeout') or 'timed out' in cause)
+    if not isinstance(end, (GogglesLost, OSError)):
+        return False
+    seen = set()
+    while isinstance(end, BaseException) and id(end) not in seen:
+        if isinstance(end, (socket.timeout, TimeoutError)):
+            return True
+        seen.add(id(end))
+        end = end.__cause__ or end.__context__
+    return False
+
+
+def _link_frozen_in_retry(total, log, cause):
+    """F2: leave RETRY for the reconnect loop (one line, the measured cause)."""
+    total['picture_state'] = PICTURE_NORMAL
+    total.pop('picture_stop_at', None)
+    log(LINK_FROZEN_LINE % cause)
+
+
 # Train 1.6.9 C1 (A-20261211-0007, A-20261210-0014, ...; #77, #76): a game in exclusive fullscreen changes the
 # display mode and ddagrab ends with ffmpeg's AVERROR_EXTERNAL text. After a capture that had shown pictures the
 # restart waits 0.2 s instead of 1.0 s and the run says once what the user can change. Every other end keeps 1.0 s.
@@ -4429,6 +4839,12 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                 park_if_stopping()       # fix D6: no GogglesLost to the launcher's reconnect after dead-man
                 if state == PICTURE_RETRY and args.picture_back:
                     total['picture_state'] = PICTURE_RECOVERED      # t3-b r3: the picture was back; its own cause
+                elif state == PICTURE_RETRY and link_timed_out(e):
+                    cause = (str(e).splitlines() or ['timed out'])[0][:200]
+                    _link_frozen_in_retry(total, log, '%s: %s' % (type(e).__name__, cause))
+                    if isinstance(e, GogglesLost):
+                        raise
+                    raise GogglesLost('the goggles stopped answering (%s)' % cause, cause=cause) from e
                 elif state == PICTURE_RETRY:
                     raise _picture_not_back(log, '%s: %s' % (type(e).__name__, (str(e).splitlines() or [''])[0][:200])) from e
                 raise
@@ -4445,10 +4861,15 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             err = r.get('err') or ''
             # t3-b r2 (#76): RETRY succeeds only when the retry session reached the confirmed picture before the
             # deadline; any other end of it (lost, blind, any restart, ended) ends the run: never a GogglesLost
-            # (the launcher would redeploy) and never a second new connection
+            # (the launcher would redeploy) and never a second new connection. F2: except a link that timed out
+            # (link_timed_out): that is a lost connection, and the launcher's reconnect loop takes it
             if state == PICTURE_RETRY:
                 if args.picture_back:          # t3-b r3: only with the `picture back:` line, never by a count
                     state = total['picture_state'] = PICTURE_RECOVERED
+                elif link_timed_out(r):        # F2: the adb link froze, the picture did not stop by itself
+                    _link_frozen_in_retry(total, log, 'lost: %s' % ((err.splitlines() or ['timed out'])[0][:200]))
+                    raise GogglesLost('the goggles stopped answering (%s)' % (err[:200] or 'timed out'),
+                                      cause=r.get('lost_cause') or 'timed out')
                 else:
                     raise _picture_not_back(log, '%s: %s' % (r['reason'], (err.splitlines() or ['no message'])[0][:200]))
             if r['reason'] == 'restart' and err.startswith(PICTURE_STOPPED):

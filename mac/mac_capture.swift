@@ -330,7 +330,10 @@ SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) 
     let height = aspect >= 16.0 / 9 ? Int(Double(CANVAS_WIDTH) / aspect) / 2 * 2 : CANVAS_HEIGHT
     config.destinationRect = CGRect(x: (CANVAS_WIDTH - width) / 2, y: (CANVAS_HEIGHT - height) / 2, width: width, height: height)
     config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-    config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(options.captureFps))
+    // Never exactly 1/fps: ScreenCaptureKit drops a picture that comes a little earlier than this after the previous one
+    // (86-90 of 100 a second on a 100 Hz screen: tinkerglass-org/eyepiece-pc issue #11, oxyp1e; 1/(1.2 x fps) is the value
+    // proposed there). The usual --capture-fps of 240 is shorter anyway; FrameRateLimiter keeps the output at --fps.
+    config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(options.captureFps, options.fps * 6 / 5)))
     config.queueDepth = 4
     config.showsCursor = options.cursor
     let capture = Capture(options)

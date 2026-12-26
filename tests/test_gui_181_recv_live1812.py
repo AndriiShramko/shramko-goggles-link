@@ -55,7 +55,7 @@ def test_english_says_start_does_the_network_step_after_each_power_on():
 
 @pytest.mark.parametrize('lang', LANGS)
 def test_every_language_names_start_and_the_new_address_after_each_power_on(lang):
-    assert len(LANGS) == 14
+    assert len(LANGS) == 15
     table = _table(lang)
     start = table['shell.rx_start']
     note, msg = table['shell.rx_admin_note'], table['shell.rx_msg_needs_setup']
@@ -95,14 +95,14 @@ def test_the_osd_row_does_not_repeat_its_label(lang):
 RX_ANALOG_EN = ("Analog drones and the goggles' menus come through this tab: checked on the goggles on 18 December in "
                 "service mode.")
 RULED_OUT = {
-    'en': (' not ', 'only', 'cannot', "can't"), 'cs': ('zatím ne', 'jen '), 'de': ('noch nicht', 'nur '),
+    'en': (' not ', 'only', 'cannot', "can't"), 'es': ('aún no', 'solo '), 'cs': ('zatím ne', 'jen '), 'de': ('noch nicht', 'nur '),
     'fr': ('pas encore', "n'envoie que"), 'hu': ('még nem', 'csak '), 'id': ('belum', 'hanya'),
     'it': ('non ancora', 'solo '), 'nl': ('nog niet', 'alleen'), 'pl': ('jeszcze nie', 'tylko'),
     'pt-BR': ('ainda não', 'só '), 'ru': ('пока нет', 'только'), 'tr': ('henüz yok', 'yalnızca'),
     'uk': ('поки ні', 'лише'), 'zh-Hans': ('暂时无法', '只'),
 }
 CHECKING = {
-    'en': 'checked', 'cs': 'ověřeno', 'de': 'geprüft', 'fr': 'vérifié', 'hu': 'ellenőrizve',
+    'en': 'checked', 'es': 'comprobado', 'cs': 'ověřeno', 'de': 'geprüft', 'fr': 'vérifié', 'hu': 'ellenőrizve',
     'id': 'diperiksa', 'it': 'verificato', 'nl': 'gecontroleerd', 'pl': 'sprawdzone', 'pt-BR': 'verificado',
     'ru': 'проверено', 'tr': 'kontrol edildi', 'uk': 'перевірено', 'zh-Hans': '已于',
 }

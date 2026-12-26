@@ -1,0 +1,33 @@
+{
+ "about": "Copy this file and fill in the words in <...>; film_show.py starts nothing while one is left. The switch SHRAMKO_BRIDGE_X264 needs lane/186-bridge-x264 in the build. A source run has [\"python\", \"-X\", \"utf8\", \"shramko_goggles_link.py\", ...] in place of the exe.",
+ "runs": [
+  {
+   "name": "card-60",
+   "label": "1 CARD 60",
+   "cmd": ["<built ShramkoGogglesLink-Setup-1.8.6.exe>", "--experimental-bridge", "--no-update-check", "--fps=60", "--bridge-bitrate-mbps=16", "--bridge-seconds=36", "--goggles", "<bus name of the Integra>"],
+   "env": {},
+   "says_not": "so the processor does it now"
+  },
+  {
+   "name": "x264-60",
+   "label": "2 CPU 60",
+   "cmd": ["<built ShramkoGogglesLink-Setup-1.8.6.exe>", "--experimental-bridge", "--no-update-check", "--fps=60", "--bridge-bitrate-mbps=16", "--bridge-seconds=36", "--goggles", "<bus name of the Integra>"],
+   "env": {"SHRAMKO_BRIDGE_X264": "60"},
+   "says": "so the processor does it now (60 fps, 16 Mbps)"
+  },
+  {
+   "name": "x264-45",
+   "label": "3 CPU 45",
+   "cmd": ["<built ShramkoGogglesLink-Setup-1.8.6.exe>", "--experimental-bridge", "--no-update-check", "--fps=60", "--bridge-bitrate-mbps=16", "--bridge-seconds=36", "--goggles", "<bus name of the Integra>"],
+   "env": {"SHRAMKO_BRIDGE_X264": "45"},
+   "says": "so the processor does it now (45 fps, 12 Mbps)"
+  },
+  {
+   "name": "x264-30",
+   "label": "4 CPU 30",
+   "cmd": ["<built ShramkoGogglesLink-Setup-1.8.6.exe>", "--experimental-bridge", "--no-update-check", "--fps=60", "--bridge-bitrate-mbps=16", "--bridge-seconds=36", "--goggles", "<bus name of the Integra>"],
+   "env": {"SHRAMKO_BRIDGE_X264": "30"},
+   "says": "so the processor does it now (30 fps, 8 Mbps)"
+  }
+ ]
+}

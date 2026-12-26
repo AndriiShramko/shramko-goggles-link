@@ -1,6 +1,6 @@
 # Call for N3 owners: a 10-minute USB test
 
-The N3 is not supported. Owners can help the research with the experimental tools (off by default).
+The N3 is in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; we have no N3 and did not check it ourselves. Owners can help the research with the experimental tools (off by default).
 If you own **DJI Goggles N3** and a Windows PC, you can help us with one short test.
 Nothing needs to work perfectly — a report that says "it did not work, here is the log" is just
 as valuable, because the log tells us what to fix next.
@@ -15,14 +15,16 @@ What it changes, and how to undo it:
 
 - the goggles keep the new USB mode until they are switched off and on;
 - you can also undo it without that: `python shramko_goggles_link.py --experimental-n3-adb --stop`;
-- until you undo it, a program on this PC can open a command shell with full rights on the goggles over the cable,
-  without a password. So finish the test with `--stop` or switch the goggles off;
+- until you undo it, a program on this PC can use a command shell with full rights on the goggles over the USB
+  cable, without a password. The program asks for a shell on the cable link (192.168.60.2) only (not yet checked on an N3); if the goggles' `nc` cannot
+  bind to that one address, the program says so on the console and the shell is then reachable by any device on a
+  network the goggles are connected to. Either way, finish the test with `--stop` or switch the goggles off;
 - on firmware 01.00.06.00 the PC keeps the address 192.168.60.1 on the network adapter of the goggles;
 - the program does not write to any system partition on the goggles — it only places small text
   scripts in `/data/local/tmp`, and the goggles' own service runs them.
 
 The new option is opt-in only. Normal GGL behavior (window, video, head tracking) does not change
-at all, and the N3 stays not supported.
+at all, and nothing changes for the N3.
 
 ## What you need
 
@@ -84,8 +86,8 @@ it does not need to change any code:
 ```
 I own DJI Goggles N3, connected to this Windows PC by USB. Please run a short hardware
 interoperability test for the open-source project Shramko Goggles Link (it is not my project, I am a
-tester). On my goggles the program opens a command shell with full rights, puts small scripts in
-/data/local/tmp and switches the USB mode; step 5 undoes that:
+tester). On my goggles the program opens a command shell with full rights on the goggles' USB-cable
+link, puts small scripts in /data/local/tmp and switches the USB mode; step 5 undoes that:
 
 1. git clone https://github.com/AndriiShramko/shramko-goggles-link.git
 2. cd shramko-goggles-link
@@ -108,4 +110,4 @@ Do not edit or refactor any files — this is a test run and a report, not a dev
 ## What happens with your reports
 
 Reports go into the same queue as everything else for the N3. They show on which firmware the USB
-mode switch works. The N3 stays not supported, and we promise nothing about it.
+mode switch works. We promise nothing about it.

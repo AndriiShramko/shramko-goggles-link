@@ -147,9 +147,15 @@ def test_no_pid_file_is_unknown():
     # fix-tmp-order round 3: a watchdog that never starts now stops deploy before this read (SELinux set back,
     # tests/test_fix_tmp_order_r3.py); here it started and its pid file is gone by the time of the read
     adb.wd_cgroup = 'cg_nopid\n'
-    lines, warns = deploy(adb)
+    lines, warns = [], []
+    # 185-safety F1: a watchdog whose pid file is gone exits on its next tick ("the pid file is not ours any more") and
+    # WD_PROC gives no full answer on this fake, so it counts as gone: it is started again, still has no pid file here,
+    # and the run stops before /vendor instead of streaming unguarded (the restart worked, the read still finds none)
+    with pytest.raises(SystemExit) as e:
+        dg.deploy(adb, log=lines.append, warn=warns.append)
+    assert e.value.code == dg.WD_LOST_AGAIN_TEXT
     assert dg.SESSION['wd_cgroup'] == 'unknown'
-    assert any('no pid file' in ln for ln in lines)
+    assert any('no pid file' in ln for ln in lines) and not any('[2/6]' in ln for ln in lines)
 
 
 def test_command_is_read_only():

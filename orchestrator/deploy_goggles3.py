@@ -29,7 +29,9 @@ for _p in (str(HERE), str(REPO / 'eyepiece-pc')):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from _paths import resource_path, bundled_exe  # noqa: E402
+import foreign_mods
 import notices
+import receiver_files
 import tg_coexist
 from tg_coexist import TgRefused  # noqa: F401 - the launcher catches deploy.TgRefused
 
@@ -764,6 +766,13 @@ def _rule_e():
     return bool(SESSION.get('tg_installed')) or bool(SESSION.get('selinux_kept') and SESSION.get('selinux_wrote'))
 
 
+def _wd_beside_tg():
+    """B-051 (review of aba6cf9a): the closed order on goggles that were permissive already beside tinkerglass starts our
+    watchdog without any SELinux write, so 'nothing written' does not mean 'nothing to undo' there: a round that fails
+    after that must end the watchdog, or it acts alone (remount, init's UI) up to its idle limit later."""
+    return _rule_e() and DONE_WD_STARTED in _STEP_DONE
+
+
 def _owed():
     if _rule_e():           # rule E: nothing is owed, the watchdog gets no restore file
         return
@@ -854,8 +863,8 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
         # address that passes the same checks as a write; otherwise the end of the run prints RECOVERY.
         if not SESSION['selinux_wrote'] and not SESSION['blocked']:
             if _rule_e():       # rule E: never set back while tinkerglass is installed, so nothing to adopt
-                log('      SELinux was already permissive (cause not known); Analog FPV is installed, so this run '
-                    'writes nothing to it')
+                log('      SELinux was already permissive (cause not known); Analog FPV is, or was, on these goggles, so '
+                    'this run writes nothing to it')
             elif _adopt_permissive(adb, log, firmware):
                 _owed()
         return True
@@ -1252,7 +1261,8 @@ def loader_evidence(adb, log, out=None):
 # C1b: deploy calls coexist_gate right after vendor_gate, before any write. C1c: 'today_e' (no live session,
 # enforcing) goes on under rule E (our own permissive write is never undone, text E2). C1d: 'owner_tg' (our pause
 # earlier in this power-on) goes on now that the watchdog carries rule E and the `foreign` skip.
-COEXIST_GO = ('today', 'today_e', 'owner_tg')
+# B-051: 'today_p', the same as today_e with SELinux permissive already (rule E: nothing is written to it, nothing owed).
+COEXIST_GO = ('today', 'today_e', 'today_p', 'owner_tg')
 TG_NO_ANSWER = 'the goggles did not answer the read-only check for Analog FPV (tinkerglass)'
 # 171-analog D13 (14.12 (3)): /vendor/tinkerglass is gone but the analog may still run from this power-on. The same
 # text as gui/stream.py ANALOG_POWER_CYCLE_TEXT (en.json py.stream.analog_power_cycle), so the window shows it in the
@@ -1347,6 +1357,10 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
                 'still runs from this power-on' if mem else 'the check of its processes could not be read'))
             if not paused:
                 SESSION['tg_refused'] = True
+            # lane 190 H1: Raven's daemon is named tgd too and starts at every power-on, so the power-cycle advice never
+            # helped there; a second read-only look names it. The start is refused as before, only the words change
+            if foreign_mods.raven_runs(adb, log=lambda s: log('      ' + s)):
+                raise tg_coexist.TgRefused('raven', foreign_mods.RAVEN_TEXT)
             raise tg_coexist.TgRefused('analog_in_memory', ANALOG_IN_MEMORY_TEXT)
         return 'today'
     if not tg_coexist.LOCK.held:            # a caller without main()'s lock L (mac backend; Windows until C1f)
@@ -1356,9 +1370,9 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
             e = tg_coexist.TgRefused('B6n', tg_coexist.TEXTS['B6n_u'] if not paused else e.text)
         raise e
     d = tg_coexist.decide(st, wd_sha, ram=lambda: tg_coexist.tg_status_ram(adb, st))
-    log('      tinkerglass found: decision %s (session %s, %s)' % (
-        d, st['session'].get('mode', '-') if st['session_ok'] else ('stale' if st['stale'] else 'none'),
-        st['sel'] or 'SELinux unread'))
+    log('      tinkerglass %s: decision %s (session %s, %s%s)' % (
+        'left its folder without its program' if st['leftover'] else 'found', d, st['session'].get('mode', '-') if st['session_ok'] else ('stale' if st['stale'] else 'none'),
+        st['sel'] or 'SELinux unread', '; not read: ' + ', '.join(st['doubt']) if st['doubt'] else ''))
     if kind == 'uninstall' and d in UNINSTALL_OWNER_TG:
         d = 'owner_tg'
     if d == 'C':
@@ -1446,6 +1460,11 @@ def deploy(adb, log=print, warn=None, buttons=False, ask=None):
         # D7: nothing changes the goggles between the SELinux write and this read-only check that the
         # watchdog left adbd's group (up to 10 s); every round, it started a new watchdog
         watchdog_cgroup(adb, log=log, warn=warn)
+        if watchdog_lost(adb):      # 185-safety F1: a watchdog known gone is started again, else the run ends
+            reguard_lost_watchdog(adb, sums['natartos_watchdog.sh'], log=log, warn=warn)
+            watchdog_cgroup(adb, log=log, warn=warn)
+            if watchdog_lost(adb):  # gone again: no second try, the unwind stops (never a stream unguarded)
+                raise SystemExit(WD_LOST_AGAIN_TEXT)
         st = ui_state(adb)
         if st.get('foreign'):    # round 2 major (a): tinkerglass' UI runs (a session started after the gate's read)
             log("      Analog FPV's dji_glasses runs on the goggles: inject.sh is never started beside it")
@@ -1486,7 +1505,7 @@ def deploy(adb, log=print, warn=None, buttons=False, ask=None):
     except BaseException as e:
         if isinstance(e, KeyboardInterrupt) and not SESSION['selinux_wrote']:
             log('      ' + stopped_before_selinux_line(first))      # FA3-1: this stop used to leave no line
-        if not (first and not SESSION['selinux_wrote']):    # closed folder, nothing written (A3): nothing to undo
+        if not (first and not SESSION['selinux_wrote']) or _wd_beside_tg():    # closed folder, nothing written (A3): nothing to undo
             stop_receiver(adb, log=log, warn=warn)   # nothing injected yet: the watchdog sets enforcing back
         raise
     try:
@@ -1692,6 +1711,19 @@ BLIND_OK = ("      the goggles' watchdog confirmed that their own screen program
 BLIND_BAD = "The goggles' watchdog reports that their own screen program did not come back."
 BLIND_UNKNOWN = ('The goggles report their screen service running; this PC could not check further. If the '
                  'goggles do not show their own screen, switch them off and on.')
+# 185-safety item 3 (G8 1.8.3 report, section 4): `tail ... 2>/dev/null` of a log the PC may not read (the watchdog's
+# folder closes with enforcing; seen live as "Permission denied") gave no lines, so the verdict read as "no result".
+# The read now says when tail itself failed (read-only marker), and the stop says it could not read the log.
+WD_LOG_UNREAD = 'wd_log=unread'
+# tail's own error stays in the answer (2>&1), so a missing log is told apart from a refused one (review of b62b09fc)
+WD_LOG_READ = f'tail -n {WD_LOG_TAIL} {WD_LOG} 2>&1 || echo {WD_LOG_UNREAD}'
+_BLIND_TAIL = ("so it could not check that their own screen program runs again. If the goggles do not show their own "
+               "screen, switch them off and on.")
+BLIND_DENIED = ("The goggles report their screen service running, but this PC may not read their watchdog's log (their "
+                "protection is back on and closes its folder), " + _BLIND_TAIL)
+BLIND_NOLOG = ("The goggles report their screen service running, but there is no watchdog log on them, " + _BLIND_TAIL)
+BLIND_UNREAD = ("The goggles report their screen service running, but this PC could not read their watchdog's log, "
+                + _BLIND_TAIL)
 
 
 def _nothing_visible(st):
@@ -1708,9 +1740,14 @@ def _shell_blind(adb):
 
 
 def watchdog_stock_verdict(adb):
-    """The watchdog's own result of its LAST act: 'ok' (its own dji_glasses again), 'bad' (its WARNING)
-    or None (no act of the latest watchdog in the log, or no result line after it). Read-only."""
-    lines = adb.shell(f'tail -n {WD_LOG_TAIL} {WD_LOG} 2>/dev/null', timeout=10).splitlines()
+    """The watchdog's own result of its LAST act: 'ok' (its own dji_glasses again), 'bad' (its WARNING),
+    185-safety, tail itself failed: 'denied' (Permission denied: the folder closed under enforcing), 'nolog' (No such
+    file: there is no log), 'unread' (any other failure, no cause named); else None (no act of the latest watchdog in
+    the log, or no result line after it). Read-only."""
+    out = adb.shell(WD_LOG_READ, timeout=10)
+    lines = out.splitlines()
+    if any(ln.strip() == WD_LOG_UNREAD for ln in lines):
+        return 'nolog' if 'No such file' in out else 'denied' if 'Permission denied' in out else 'unread'
     act = max((i for i, ln in enumerate(lines) if WD_MARK_ACT in ln), default=None)
     start = max((i for i, ln in enumerate(lines) if WD_MARK_START in ln), default=None)
     if act is None or (start is not None and start > act):
@@ -1738,10 +1775,13 @@ def _blind_verdict(adb, log, warn):
     if v == 'bad':
         _recovery(log, warn, BLIND_BAD)
         return False
-    log('      ' + BLIND_UNKNOWN)
-    _doubt(BLIND_UNKNOWN)      # 183-stopfix review 2 (lead): "could not check further" is never "back to their own state"
+    # 185-safety item 3: an unreadable log says so; neither "did not come back" (a problem nobody saw) nor a confirmed
+    # stop (a real problem hidden): "could not check" stays a doubt, as 183-stopfix review 2 ruled
+    text = {'denied': BLIND_DENIED, 'nolog': BLIND_NOLOG, 'unread': BLIND_UNREAD}.get(v, BLIND_UNKNOWN)
+    log('      ' + text)
+    _doubt(text)      # 183-stopfix review 2 (lead): "could not check further" is never "back to their own state"
     if warn is not None and warn is not log:
-        warn(BLIND_UNKNOWN)
+        warn(text)
     return False
 
 
@@ -2023,6 +2063,7 @@ def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=W
     except Exception as e:     # never a refusal: the stream goes on
         result, why = 'unknown', str(e)[:80]
     SESSION['wd_cgroup'] = result
+    SESSION['wd_cgroup_why'] = why if result == 'unknown' else ''     # 185-safety F1: watchdog_lost reads it
     if result == 'outside':
         log('      the watchdog on the goggles runs outside the USB service (it outlives a dropped connection)')
     elif result == 'inside' and not warned:
@@ -2279,6 +2320,20 @@ def permissive_first(adb, want_sha, log=print, warn=None, kind='deploy'):
         # rule B: this session found the goggles enforcing (the probe, the 4-byte read before the write)
         log('      an earlier SELinux write did not read back, but the goggles were restarted since')
     SESSION['tmp_mode'] = _tmp_mode(adb)        # readable now: the mode deploy's chmod sets back at the stop
+    if not _push_start_permissive(adb, want_sha, log=log, warn=warn, kind=kind):
+        # round 3 (item 2, live C12): permissive and no watchdog watches, so nobody would set SELinux back: stop
+        # here, before /vendor; the unwind (stop_receiver) ends any late watchdog by WD_STOP and then the PC
+        # sets SELinux back itself (restore_enforcing, wd_pending still True)
+        raise SystemExit(WD_NOT_STARTED)
+    SESSION['wd_pending'] = False
+    return True
+
+
+def _push_start_permissive(adb, want_sha, log=print, warn=None, kind='deploy'):
+    """The closed order's guard once SELinux is permissive (permissive_first; 185-safety F1 reguard_lost_watchdog):
+    the watchdog pushed (rule 6, hash-checked; 'already on the goggles, unchanged' sends nothing) and started with
+    the restore file and _wd_env(kind). True when it reports 'watching'. A refused push raises SystemExit
+    (TMP_REFUSED_PERMISSIVE); other push errors pass through."""
     _done(DONE_WD_COPIED)
     try:
         push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
@@ -2288,13 +2343,64 @@ def permissive_first(adb, want_sha, log=print, warn=None, kind='deploy'):
         tmp_refusal_report(adb, log=log)
         raise SystemExit(TMP_REFUSED_PERMISSIVE) from e
     _done(DONE_WD_STARTED)
-    if not start_watchdog(adb, log=log, warn=warn, env=_wd_env(kind), quiet=True):
-        # round 3 (item 2, live C12): permissive and no watchdog watches, so nobody would set SELinux back: stop
-        # here, before /vendor; the unwind (stop_receiver) ends any late watchdog by WD_STOP and then the PC
-        # sets SELinux back itself (restore_enforcing, wd_pending still True)
-        raise SystemExit(WD_NOT_STARTED)
-    SESSION['wd_pending'] = False
-    return True
+    return start_watchdog(adb, log=log, warn=warn, env=_wd_env(kind), quiet=True)
+
+
+# 185-safety F1 (G8 1.8.4 sim1, 21.12.2026 02:32): a new process took the 1.5.0 order under enforcing (probe passed,
+# 'acting' trace), its watchdog passed _watchdog_survives (2 s), the PC wrote SELinux permissive, and the cgroup read
+# right after it found the pid file but no process (cg_noread). The session streamed with no watchdog and its stop left
+# SELinux permissive. Rule: a session that knows its watchdog is gone never streams on unguarded.
+WD_LOST_LINE = ('the watchdog on the goggles is gone right after the SELinux step (confirmed: no watchdog process '
+                'runs): it is started again the closed-folder way, SELinux is permissive already')
+WD_LOST_DOUBT_LINE = ("the watchdog on the goggles was not found right after the SELinux step (its group could not be read "
+                      "and the process check gave no full answer): it is ended and started again the closed-folder way, "
+                      "SELinux is permissive already")
+WD_LOST_TEXT = ('the safety watchdog on the goggles was not found running right after the SELinux step and could not be '
+                'started again, so this run stopped before anything was installed; the lines above say whether SELinux '
+                'reads enforcing again')
+WD_LOST_AGAIN_TEXT = ('the safety watchdog on the goggles was not found running right after the SELinux step; it was '
+                      'started again but was not found running at the next check either, so this run stopped before '
+                      'anything was installed; the lines above say whether SELinux reads enforcing again')
+WD_CG_ANSWERS = ('cg_noread', 'no pid file')     # watchdog_cgroup's 'unknown' that came from a goggles answer
+
+
+def watchdog_lost(adb):
+    """185-safety F1, deploy, after every watchdog_cgroup: True when this round's watchdog is known gone. Only an
+    'unknown' group read counts ('outside' and 'inside' read its group, so it ran). Then WD_PROC decides: no watchdog
+    in a full answer = gone; doubt (no full answer) = gone only when the group read itself was a goggles answer (pid
+    file there but no process to read, or no pid file), never guarded on doubt; a silent read stays as before (the
+    stream goes on, its line says so). Read-only."""
+    if SESSION.get('wd_cgroup') != 'unknown':
+        return False
+    runs = _watchdog_runs(adb)
+    SESSION['wd_lost_confirmed'] = runs is False      # review of b62b09fc: the line says "confirmed" only then
+    return runs is False or (runs is None and SESSION.get('wd_cgroup_why') in WD_CG_ANSWERS)
+
+
+def reguard_lost_watchdog(adb, want_sha, log=print, warn=None):
+    """185-safety F1 fix (a): the watchdog of this round is gone after the SELinux write (watchdog_lost). As
+    take_guard's fallback for a watchdog that ended under enforcing: WD_STOP (its files; any late one ends), then the
+    closed order's guard while permissive (_push_start_permissive, WD_CLOSED=deploy), remembered for the process
+    (closed_seen). If no watchdog starts, the run ends with WD_LOST_TEXT (deploy: WD_LOST_AGAIN_TEXT when the new one
+    was gone at the next read) through deploy's unwind: never a stream
+    without a watchdog.
+    Who sets SELinux back (lead decision 21.12.2026, as narrow as the closed order's pre-guard window): after WD_STOP
+    one read-only WD_PROC; only when it confirms that no watchdog of this session runs is wd_pending set, so a failed
+    start ends in the stop's _pc_restore (rule 4: the one byte this program wrote, read back, 'blocked' on a
+    mismatch). Once the new watchdog watches, wd_pending is False again and only the watchdog restores. Not confirmed
+    (no full answer): wd_pending stays False, any late watchdog is ended, the stop runs the open way while SELinux is
+    permissive (the PC sees every step) and only reads SELinux (RECOVERY), as before the decision."""
+    log('      ' + (WD_LOST_LINE if SESSION.get('wd_lost_confirmed') else WD_LOST_DOUBT_LINE))
+    stop_watchdog(adb)
+    SESSION['closed_tmp'] = SESSION['closed_seen'] = True
+    SESSION['wd_pending'] = _watchdog_runs(adb) is False
+    if _push_start_permissive(adb, want_sha, log=log, warn=warn):
+        SESSION['wd_pending'] = False
+        return
+    if not SESSION['wd_pending']:
+        stop_watchdog(adb)
+        SESSION['closed_tmp'] = False
+    raise SystemExit(WD_LOST_TEXT)
 
 
 def tmp_mode_back(adb, log=print):
@@ -2590,18 +2696,78 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     return finished
 
 
+RECEIVER_UNREAD = ('the receiver folder /vendor/natartos on the goggles could not be read, so its files were left there; '
+                   'connect the goggles and uninstall again')
+UNINSTALL_UNCHECKED = ('the goggles did not answer the last check, so it is not known whether the receiver files are gone; '
+                       'connect the goggles and uninstall again')
+CHECK_TRIES = 3             # an answer lost once (adb came back) is asked again, 1 s apart
+
+
+def _answered(ask):
+    """ask() up to CHECK_TRIES times until it is not None."""
+    for i in range(CHECK_TRIES):
+        if i:
+            time.sleep(1)
+        got = ask()
+        if got is not None:
+            return got
+    return None
+
+
 def _ours_left(adb, tmp_names):
-    """Read-only: which of /vendor/natartos, the given names in /data/local/tmp and the inject pid file exist."""
-    out = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*tmp_names, INJECT_PID[len(TMP) + 1:]])
-                    + ' 2>/dev/null')
-    return [w for w in out.split() if w.startswith(('/vendor/natartos', TMP))]
+    """Read-only: which of the given names in /data/local/tmp and the inject pid file exist, [UNINSTALL_UNCHECKED] when the
+    goggles gave no complete answer: no answer never counts as "gone". /vendor/natartos: _receiver_check."""
+    cmd = ('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*tmp_names, INJECT_PID[len(TMP) + 1:]])
+           + ' 2>/dev/null; echo left=done')
+
+    def ask():
+        words = adb.shell(cmd).split()
+        return [w for w in words if w.startswith(TMP + '/')] if words[-1:] == ['left=done'] else None
+    got = _answered(ask)
+    return [UNINSTALL_UNCHECKED] if got is None else got
+
+
+def receiver_look(adb):
+    """Read-only: receiver_files.Look of /vendor/natartos, None when the goggles gave no complete answer."""
+    return receiver_files.parse(adb.shell(receiver_files.LOOK))
+
+
+def _receiver_remove(adb, look):
+    """Lane 190 (H3b): the files this program shipped, by literal path, and the folders that are empty then. The folder
+    is natartos' own, so nothing else in it is touched. No answer to the look: nothing is removed."""
+    if look is not None:
+        adb.shell(receiver_files.remove_command(look))
+
+
+def _receiver_check(adb, look, log=print):
+    """Read-only, right after the removal while SELinux is still permissive: what of ours is still there. Then the one
+    line about what stays. In place of names: RECEIVER_UNREAD when the folder could not be read before the removal,
+    UNINSTALL_UNCHECKED when the goggles did not answer after it."""
+    if look is None:
+        return [RECEIVER_UNREAD]
+    after = _answered(lambda: receiver_look(adb))
+    if after is None:
+        return [UNINSTALL_UNCHECKED]
+    line = receiver_files.stays_line(after, look) if after.there else ''
+    if line:
+        log('      ' + line)
+    return after.left()
+
+
+def _left_text(left):
+    """Files that are certainly there first; then what could not be read. Never both sentences of the second kind."""
+    names = [w for w in left if w not in (RECEIVER_UNREAD, UNINSTALL_UNCHECKED)]
+    if names:
+        return 'some receiver files are still on the goggles: ' + ' '.join(names)
+    return RECEIVER_UNREAD if RECEIVER_UNREAD in left else UNINSTALL_UNCHECKED
 
 
 def uninstall(adb, log=print):
     """--uninstall: model and /vendor checks (read-only), then the deploy guard (take_guard: an earlier
     watchdog finishes, this session's starts; permissive_guarded hands it the restore). Stop the bridge and
     bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid file are gone),
-    remove /vendor/natartos and our /data/local/tmp files except the watchdog's own, remount ro + check.
+    remove our files in /vendor/natartos (receiver_files: by name and hash, the folder only when it is empty) and in
+    /data/local/tmp except the watchdog's own, remount ro + check.
     Every way out (Ctrl+C included) ends through stop_receiver: the watchdog finishes (ro, enforcing when
     owed), the PC checks, the watchdog is ended. Only then its files go, and ls reads back.
     Order (round-2 review 2): the watchdog acts only on a stop request (sent by stop_receiver after the
@@ -2610,14 +2776,15 @@ def uninstall(adb, log=print):
     sums = verify_dist(['natartos_watchdog.sh'])
     model_gate(adb)
     vendor_gate(adb, 0, log=log)
-    if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
+    if OUR_DIRS[0] != receiver_files.DIR:       # the paths removed below are literal; refuse if the constant drifted
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
     # 171 coexist (C1e): read-only, before any write; deploy's refusals, rule E (today_e), or the PC-alone removal
     if coexist_gate(adb, log=log, wd_sha=sums['natartos_watchdog.sh'], kind='uninstall') == 'owner_tg':
         return _uninstall_owner_tg(adb, log=log)
     wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
+    _STEP_DONE[:] = []      # an earlier picture run of this process is not this removal's step
     first = take_guard(adb, sums['natartos_watchdog.sh'], log=log) == 'selinux_first'
-    tmp_left = []
+    tmp_left, vendor_left, look = [], [], None
     try:
         # fix-tmp-order: on closed-folder goggles the same order as deploy; the watchdog removes its own files
         ok = (permissive_first(adb, sums['natartos_watchdog.sh'], log=log, kind='uninstall') if first
@@ -2628,19 +2795,21 @@ def uninstall(adb, log=print):
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         report_bridge_left(adb, log=log)
         restore_stock_ui(adb, log=log)
+        look = receiver_look(adb)       # read-only, before /vendor opens: the hashes do not lengthen the rw window
         _vendor_rw(adb, log=log)        # rule V (C1e): behind the /vendor lock check while tinkerglass is installed
         try:
-            adb.shell('rm -rf /vendor/natartos')
+            _receiver_remove(adb, look)
             adb.shell(f'cd {TMP} && rm -f {" ".join(n for n in OUR_TMP_FILES if n not in wd_files)}')
             adb.shell('sync')
         finally:
             vendor_readonly(adb, log=log)
+        vendor_left = _receiver_check(adb, look, log=log)
         if first:
             # F3 (round 2): this PC can list /data/local/tmp on closed-folder goggles only while SELinux is
             # permissive, i.e. now, before the stop; afterwards ls there is refused and 2>/dev/null hides it
             tmp_left = _ours_left(adb, [n for n in OUR_TMP_FILES if n not in wd_files])
     except BaseException:
-        if not (first and not SESSION['selinux_wrote']):     # closed folder, nothing written (A3): nothing to stop
+        if not (first and not SESSION['selinux_wrote']) or _wd_beside_tg():     # closed folder, nothing written (A3)
             stop_receiver(adb, log=log, stays_on=False)
         raise
     stopped = stop_receiver(adb, log=log, stays_on=False)           # uninstall's log is the console already
@@ -2653,20 +2822,21 @@ def uninstall(adb, log=print):
         # Round-4 review: the watchdog was ended already, nobody restores SELinux: only the power cycle helps.
         _recovery(log, None, 'The receiver stop did not finish and no watchdog runs on the goggles any more.')
         raise UninstallFailed('the receiver stop did not finish; the goggles need a power cycle')
-    if first:
+    if first and not _rule_e():     # rule E: SELinux stays permissive and the watchdog was ended, so the PC removes its files
         # A2: the watchdog (WD_CLOSED=uninstall) removed its own files before its SELinux step; enforcing is
         # back, so this PC cannot list that folder any more: the list read while permissive decides (F3)
-        if tmp_left:
-            raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(tmp_left))
-        log('      checked while SELinux was still permissive, right after the removal: /vendor/natartos and our '
-            'receiver files in /data/local/tmp are gone. Not checked: the watchdog\'s own files there (its log, '
+        left = vendor_left + tmp_left
+        if left:
+            raise UninstallFailed(_left_text(left))
+        log('      checked while SELinux was still permissive, right after the removal: our files in /vendor/natartos '
+            'and our receiver files in /data/local/tmp are gone. Not checked: the watchdog\'s own files there (its log, '
             'state and script); it removes them itself just before it sets SELinux back, and this PC cannot list '
             'that folder once SELinux is enforcing')
     else:
         adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
-        left = _ours_left(adb, OUR_TMP_FILES)
+        left = vendor_left + _ours_left(adb, OUR_TMP_FILES)
         if left:
-            raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
+            raise UninstallFailed(_left_text(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
     log(STAYS_ON)
 
@@ -2687,16 +2857,17 @@ def _uninstall_owner_tg(adb, log=print):
     adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
     report_bridge_left(adb, log=log)
     restore_stock_ui(adb, log=log)     # as today's uninstall: its own RECOVERY line, the removal goes on
+    look = receiver_look(adb)
     _vendor_rw(adb, log=log)
     try:
-        adb.shell('rm -rf /vendor/natartos')
+        _receiver_remove(adb, look)
         adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
         adb.shell('sync')
     finally:
         vendor_readonly(adb, log=log)
-    left = _ours_left(adb, OUR_TMP_FILES)
+    left = _receiver_check(adb, look, log=log) + _ours_left(adb, OUR_TMP_FILES)
     if left:
-        raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
+        raise UninstallFailed(_left_text(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
     log(STAYS_ON)
 

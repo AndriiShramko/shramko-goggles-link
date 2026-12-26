@@ -122,8 +122,9 @@ def test_the_reader_counts_every_picture_the_encoder_gave():
 
 
 class Q:
-    def __init__(self, late=0, chain=0):
+    def __init__(self, late=0, chain=0, link=0):
         self.late_dropped, self.chain_dropped = late, chain
+        self.link_dropped = link                    # 186-queue-freeze: of these, the ones of a link that did not keep up
 
 
 def _stats(fc, sent, dropped=0, cap=0):
@@ -156,24 +157,25 @@ def test_the_counters_line_is_its_own_line_and_carries_window_numbers():
     assert 'captured 50.0/100 fps sent 40.0' in line2 and 'late 7 chain 20' in line2 and 'goggles 5' in line2
 
 
-def _low_windows(fw, late, chain, frames=200, avg=10_000, key=50_000, sent_each=170, cap=0, n=2):
+def _low_windows(fw, late, chain, frames=200, avg=10_000, key=50_000, sent_each=170, cap=0, n=2, link=0):
     fc, out, sent = ep.FlowCounters(), [], 0
     for i in range(n):
         _fill(fc, frames, avg, key)
         sent += sent_each
-        out += fw.window(_stats(fc, sent=sent, cap=cap * (i + 1)), Q(late * (i + 1), chain * (i + 1)), 3.0, 100, 30)
+        out += fw.window(_stats(fc, sent=sent, cap=cap * (i + 1)), Q(late * (i + 1), chain * (i + 1), link * (i + 1)), 3.0, 100, 30)
     return out
 
 
 def test_link_drops_give_one_link_line_after_two_windows():
     t = [100.0]
     fw = ep.FlowWatch(clock=lambda: t[0])
-    out = _low_windows(fw, late=10, chain=20)
+    # that a slow link's drops are counted as the link's: test_186_queue_freeze.py, with the real queue
+    out = _low_windows(fw, late=10, chain=20, link=30)
     lows = [ln for ln in out if ln.startswith(ep.LOW_RATE_PREFIX)]
     assert lows == ['Low picture rate: 57 of 100 pictures a second reach the goggles; measured cause: link '
                     '(30 pictures lost on the way in 3 s).']
     assert stream.LOW_RATE_LINE.search(lows[0]).groups() == ('57', '100', 'link')
-    assert not [ln for ln in _low_windows(fw, late=10, chain=20) if ln.startswith(ep.LOW_RATE_PREFIX)]  # < 60 s
+    assert not [ln for ln in _low_windows(fw, late=10, chain=20, link=30) if ln.startswith(ep.LOW_RATE_PREFIX)]  # < 60 s
 
 
 def _lows(lines):

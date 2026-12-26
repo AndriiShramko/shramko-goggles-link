@@ -32,7 +32,7 @@ with open(os.path.join(INFO_DIR, 'build_info.txt'), 'w', encoding='utf-8') as _f
 hiddenimports = ['goggles_link_mac', '_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'deadman',
                  'device_profiles', 'notices', 'winpnp', 'eyepiece_pc', 'ep_protocol', 'annexb', 'flvdemux',
                  'latency', 'health', 'capture_base', 'capture_win', 'settings', 'autotune', 'gpu_probe',
-                 'vr360', 'vr360.backend', 'pkgmeta']
+                 'vr360', 'vr360.backend', 'pkgmeta', 'foreign_mods', 'receiver_files']
 hiddenimports += collect_submodules('usb')
 
 a = Analysis(
@@ -46,6 +46,7 @@ a = Analysis(
            # N3 receiver n3_video0_rx (OpenN3Display, GPL) with its LICENSE, src/ and build.sh, --experimental-n3-stream
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3-video0'), 'goggles-mods/dist-n3-video0'),
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses'),
+           (os.path.join(ROOT, 'orchestrator', 'foreign_mods.json'), 'orchestrator'),  # lane 190: other programs' mods
            (os.path.join(ROOT, 'gui', 'ui', 'community', 'snapshot.json'), 'gui/ui/community'),
            (os.path.join(INFO_DIR, 'build_info.txt'), '.')],
     hiddenimports=hiddenimports,

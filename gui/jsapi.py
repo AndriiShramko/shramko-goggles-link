@@ -49,11 +49,15 @@ EVENTS = {
                    "refusal, 'analog_pause' = ask P1, Continue = home.pause_analog(True) restarts that start)}",
     # u164-q Q2 (lead 33): once per 360 session when its page keeps drawing slowly (gui/stream.Events.slow_draw_line)
     'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh'|'nvenc_driver'|'mode_change'|'game_load'|'processor'|"
-                   "'encoder_stall'|'nvenc_old_card'|'low_fps', 'n': int, 'gpu': str|None, 'text': str}  (English "
+                   "'encoder_stall'|'nvenc_old_card'|'low_fps'|'bridge_processor'|'foreign_mod', 'n': int, 'gpu': str|None, "
+                   "'text': str}  (English "
                    "text; game_load adds 'fps': int, low_fps 'fps': int and 'cause': 'link', "
-                   "nvenc_old_card 'card': str; the 360 screen shows video360.slow_draw / "
+                   "nvenc_old_card 'card': str, bridge_processor 'advice': None|'driver'|'amd'|'busy'|'again' and 'need': int|None "
+                   "(the NVIDIA driver), foreign_mod 'mods': [{'mod', 'name', 'state': 'installed'|'running', 'how': [{'kind': "
+                   "'button'|'file'|'page'|'own', 'program', 'button'}]}]; the 360 screen shows video360.slow_draw / "
                    "video360.slow_draw_nogpu, Home home.nvenc_driver / home.mode_change / home.game_load / "
-                   "home.processor / home.encoder_stall / home.nvenc_old_card / home.low_fps_link)",
+                   "home.processor / home.encoder_stall / home.nvenc_old_card / home.low_fps_link / "
+                   "home.bridge_processor / home.foreign_mod, home.foreign_running)",
     # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
     'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
                    "'vbv_frames': int|None, 'encoder': str|None, 'encoder_preset': str|None, 'capture': str|None, "
@@ -264,9 +268,10 @@ class GogglesApi:
         """Experimental N3 picture. fail('risk_not_accepted') unless risk_ack is True; then the firmware gate
         (bug B-063): fail('n3_firmware_missing') with no firmware, fail('n3_firmware_blocked') unless `firmware`
         is one where a user got the picture (01.00.0900 / 01.00.0400); else Session.run_session('n3_stream',
-        ['--experimental-n3-stream', '--n3-firmware=' + firmware]). The launcher also refuses unless the one DJI
-        device on USB is an N3 by name; Stop brings the DJI screen back and removes the receiver (n3_video0.run).
-        A refusal of a picked firmware carries help=True: the window then offers n3_firmware_help()."""
+        ['--experimental-n3-stream', '--n3-firmware=' + firmware]). The launcher runs the whole OpenN3Display
+        v0.6.3 chain (orchestrator/n3_screen.py over orchestrator/n3_transport.py), not the old n3_video0 path;
+        it also refuses unless the one DJI device on USB is an N3 by name; Stop brings the DJI screen back and
+        removes the receiver. A refusal of a picked firmware carries help=True: the window offers n3_firmware_help()."""
         raise NotImplementedError
 
     def n3_analog(self, risk_ack, firmware=None):
@@ -333,6 +338,31 @@ class SimApi:
     def state(self):
         """ok(picture=bool, busy=bool, state=str|None) — whether a picture runs (Session + the last 'status'), so the
         screen offers Start first and the fly button only while the goggles show the PC (U3)."""
+        raise NotImplementedError
+
+
+class MovesApi:
+    """1.10.0 (gui/moves.py): Million Moves, the author's open game built by the players' own AI agents. Never touches the
+    goggles. Contract default: nothing to show, so a window without the lane has no card."""
+
+    def state(self):
+        """ok(card=bool (the card on Home is shown until the person closes it), guide=url (what an AI reads about the
+        game; the screen puts it into the question for the person's own agent))."""
+        raise NotImplementedError
+
+    def hide_card(self):
+        """The person closed the card on Home: kept in the window's settings. ok(card=False) | fail('not_saved', ...)."""
+        raise NotImplementedError
+
+    def open(self, kind):
+        """Open the whitelisted page `kind` ('ai', 'fly', 'site', 'code': gui/moves.LINKS) in the default browser; the
+        page never passes a URL. ok(kind=..., url=...) | fail('unknown' | 'no_browser', ...)."""
+        raise NotImplementedError
+
+    def news(self, lang):
+        """What is new in the game, from the game itself: one GET of moves.NEWS_URL per run (3 s, 128 KB, no redirect, no
+        query, no identifier), started by the first call (the Million Moves screen shown), never with --no-update-check.
+        ok(items=[{day, text}] (<= 4, newest first, in `lang` or English; [] = the screen hides the block))."""
         raise NotImplementedError
 
 
@@ -529,13 +559,14 @@ class Desktop:
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
     def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None,
-                 analog=None, receive=None):
+                 analog=None, receive=None, moves=None):
         self.home = home
         self.goggles = goggles
         self.report = report
         self.sim = sim if sim is not None else SimApi()
         self.community = community if community is not None else CommunityApi()
         self.update = update if update is not None else UpdateApi()
+        self.moves = moves if moves is not None else MovesApi()
         self.receive = receive if receive is not None else ReceiveApi()     # lane 181-recv: Goggles -> PC tab
         self._session = session
         self._version = version
@@ -568,7 +599,7 @@ class Desktop:
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi}
+              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi, 'moves': MovesApi}
 
 
 def public_methods(cls):

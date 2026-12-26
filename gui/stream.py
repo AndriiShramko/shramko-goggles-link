@@ -91,6 +91,11 @@ ANALOG_KEEP_MODEL_TEXT = ('Analog FPV (Keep) is installed on these goggles, and 
                           'Analog FPV panel first; you can Keep it again later.')
 ANALOG_GATE_TEXTS = {'after_try': ANALOG_AFTER_TRY_TEXT, 'keep': ANALOG_KEEP_TEXT, 'keep_model': ANALOG_KEEP_MODEL_TEXT,
                      'power_cycle': ANALOG_POWER_CYCLE_TEXT}   # gui/analog.py pc_screen_gate(); else ANALOG_BUSY_TEXT
+# Lane 190 H1: Raven (its own copy of tinkerglass' daemon) runs on the goggles. = orchestrator/foreign_mods.py RAVEN_TEXT,
+# the refusal deploy raises (pinned equal by tests/test_190_foreign_mods.py). The 13 translations are machine made.
+RAVEN_RUNNING_TEXT = ('Raven is running on these goggles, and only one program can use their screen, so the PC screen did not '
+                      'start. Remove Raven first: on the goggles press "More > Uninstall Raven", or in its web flasher press '
+                      '"Remove RAVEN". Then switch the goggles off and on and start again.')
 # 172-keep-screen: a PC screen start on goggles with Analog FPV (Keep) asks P1 (orchestrator/tg_coexist.py TEXTS['P1'],
 # the same words; tests/test_gui_keep_screen_172.py pins them) instead of the Remove text. The page (shell.html
 # analogPause) shows it with Continue / Cancel; Continue = home.pause_analog(True), then the same start again.
@@ -235,6 +240,10 @@ LINE_STEPS = (
 # confirmed, the window's stop steps request / receiver), so the stop logic above is shared.
 BRIDGE_KIND = 'bridge'
 BRIDGE_WAIT_HINT = 'On the goggles open More > DJI Virtual Flight and keep that screen.'
+# 185-b082-d6: bridge_goggles2.SESSION_HELD_TEXT (the goggles refuse a new session after a capture end). Its 13 non-English
+# values, and those of step 'held', are machine translations until a native speaker checks them
+BRIDGE_HELD_HINT = ('The goggles do not accept a new picture connection yet. The program waits and tries again by itself, '
+                    'for about a minute; leave the goggles connected.')
 # Train 1.6.1 (lane u161-f1, owner 05.12: "the window acted as if it works, the goggles kept the DJI Virtual Flight
 # screen"): the bridge only knows that it SENDS; no packet of the goggles says "displayed". So no 'confirmed' step and
 # never PICTURE_TEXT on this path: 'sending' (state 'picture', so Stop works) with BRIDGE_SENDING_TEXT, and after
@@ -246,6 +255,7 @@ BRIDGE_STEPS = {
     'starting': ('starting', 0, 3, 'Starting'),
     'encoder_test': ('starting', 0, 3, 'Testing the video encoder on this PC'),   # stage C prewarm, before USB
     'looking': ('waiting', 1, 3, 'Waiting for DJI Virtual Flight on the goggles'),
+    'held': ('waiting', 1, 3, 'Waiting for the goggles to accept the picture'),
     'usb': ('waiting', 1, 3, 'Waiting for the goggles on USB'),
     'answered': ('waiting', 2, 3, 'Starting the picture'),
     'sending': ('picture', 3, 3, 'Sending the picture to the goggles'),
@@ -257,8 +267,8 @@ BRIDGE_STEPS = {
 BRIDGE_STEP_TEXT = {'sending': BRIDGE_SENDING_TEXT, 'sending_check': BRIDGE_SENDING_TEXT,
                     'request': BRIDGE_STOPPING_TEXT, 'receiver': BRIDGE_STOPPING_TEXT}   # the hint is shown once (u164 I1)
 BRIDGE_STEP_HINT = {'looking': BRIDGE_WAIT_HINT, 'usb': STEP_HINT['looking'], 'sending': BRIDGE_CHECK_HINT,
-                    'sending_check': BRIDGE_CHECK_HINT, 'switch_on': texts.SWITCH_ON_HINT}
-BRIDGE_USUAL_S = {'looking': 1,   # what to do now, not a "taking long" line: shown after 1 s, not 20 s
+                    'sending_check': BRIDGE_CHECK_HINT, 'switch_on': texts.SWITCH_ON_HINT, 'held': BRIDGE_HELD_HINT}
+BRIDGE_USUAL_S = {'looking': 1, 'held': 1,   # what to do now, not a "taking long" line: shown after 1 s, not 20 s
                   'sending': int(BRIDGE_CHECK_S), 'sending_check': int(BRIDGE_CHECK_S), 'switch_on': 1}
 BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (leading spaces stripped)
     ('Testing the video encoder on this PC', 'encoder_test'),   # bridge_goggles2.PREWARM_TEXT (stage C)
@@ -269,6 +279,8 @@ BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (lea
     ('The goggles are back on USB', 'looking'),          # BACK_TEXT
     ('On the goggles, open More > DJI Virtual Flight', 'looking'),   # VIRTUAL_FLIGHT_HINT
     ('Still waiting for More > DJI Virtual Flight', 'looking'),
+    # SESSION_HELD_TEXT, by the engine's row: the window line itself is said once per run
+    ("[bridge] {'event': 'waiting', 'message': 'The goggles do not accept a new picture connection yet", 'held'),
     ("[bridge] {'event': 'ready'", 'answered'),          # the identity answered E3T ZV900 / ZV901
     ('The picture is back', 'sending'),                  # sent again after a reconnect; not seen on the goggles
     ('Stopped. Nothing more is sent to the goggles', 'receiver'),   # STOP_TEXT (the run ended)
@@ -281,12 +293,13 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           NOTHING_RUNS: 'nothing_runs', STOP_LATE_TEXT: 'stop_late', ENDED_TEXT: 'ended',
           CLOSING_TEXT: 'closing', EXIT_WAIT_TEXT: 'exit_wait', WAITING_TEXT: 'waiting', PICTURE_TEXT: 'picture',
           FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', NO_DRIVER_HINT: 'no_driver_hint', STEP_HINT['looking']: 'looking_hint',
-          BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
+          BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_HELD_HINT: 'bridge_held', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
           PROBLEM_TEXT: 'problem', STOP_UNCONFIRMED_TEXT: 'stop_unconfirmed',
           NOT_STARTED_TEXT: 'nothing_started',
           ANALOG_BUSY_TEXT: 'analog_busy', ANALOG_AFTER_TRY_TEXT: 'analog_after_try',
           ANALOG_KEEP_TEXT: 'analog_keep', ANALOG_KEEP_MODEL_TEXT: 'analog_keep_model',
           ANALOG_POWER_CYCLE_TEXT: 'analog_power_cycle',   # lane 171-analog 6a item 1
+          RAVEN_RUNNING_TEXT: 'raven_running',                                                # lane 190 H1
           ANALOG_PAUSE_TEXT: 'analog_pause',                                                  # 172-keep-screen
           ANALOG_PAUSE_END_TEXT: 'analog_pause_end',                                          # 172-c m5
           RECEIVING_TEXT: 'receiving'}                                                        # lane 181-recv
@@ -388,6 +401,14 @@ STALL_LINE = 'The encoder gave no picture for '
 NVENC_OLD_CARD_LINE = re.compile(r"This program's FFmpeg needs NVIDIA driver (\d+)[\d.]* or newer for NVENC, and "
                                  r"NVIDIA's drivers for the (.+?) end before that version(?: \(installed: [^)]*\))?, so "
                                  r'a driver update does not help and the processor encodes')
+# Lane 186-bridge-x264: bridge_goggles2.X264_TEXT with its advice -> ONE 'notice' event {kind, id 'bridge_processor', n = the
+# fps, advice None | 'driver' (need = the NVIDIA driver) | 'amd' | 'busy' | 'again', gpu None, text}; Home shows home.bridge_processor and, with
+# an advice, home.bridge_processor_<advice> after it. The 13 non-English values are machine translations until a native
+# speaker checks them
+BRIDGE_PROCESSOR_LINE = re.compile(r'The graphics card could not encode the picture, so the processor does it now '
+                                   r'\((\d+) fps, \d+ Mbps\)\.[^\n]*?game may lose frames\.'
+                                   r'(?: With (?:NVIDIA driver (\d+)[\d.]* or newer|the current (AMD) driver)'
+                                   r"| The graphics card's encoder was (busy)| The graphics card did not pass its (test))?")
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'vbv_cut', 'encoder', 'encoder_preset', 'capture',
                  'chain', 'encoder_mbit', 'vbv_bytes')
@@ -468,6 +489,7 @@ class Events:
         self._driver_said = False    # 1.6.7 F2: the NVIDIA driver notice went out (once per session)
         self._mode_said = False      # 1.6.9 C1: the exclusive-fullscreen mode change notice went out (once per session)
         self._noticed = set()        # 1.7.0 lane 3: the ids of notice_line's notices that went out (once per session)
+        self._foreign = {}           # lane 190: the other programs' mods named in this session, by their id
         self._hint = None            # the hint of the last status (a hint line re-sends the same step with its hint)
 
     def _emit(self, name, payload):
@@ -542,11 +564,16 @@ class Events:
             except Exception:  # noqa: BLE001
                 pass
             self.notice_line(s)                        # 1.7.0 lane 3: a notice only; the line's own step still follows
+            self.foreign_line(s)
             if (self.slow_draw_line(s) or self.heavy_film_line(s) or self.nvenc_driver_line(s)
                     or self.mode_change_line(s)):
                 return
             if self._steps is BRIDGE_STEPS and self._bridge_line(s):
                 return
+            for part, step_id, hint in getattr(texts, 'STEP_HINT_LINES', ()):    # B-084: a step with its own hint
+                if s.startswith(part):
+                    self._status(step_id, hint=hint)
+                    return
             for part, hint in texts.AT_THE_MOMENT:      # anywhere in the line: the engine's row carries it inside
                 if part in s:
                     self._status('switch_on', hint=hint)
@@ -636,7 +663,7 @@ class Events:
             return False
 
     def notice_line(self, s):
-        """1.7.0 lane 3: the first game_load / processor / encoder_stall / nvenc_old_card line of the session becomes
+        """1.7.0 lane 3: the first game_load / processor / encoder_stall / nvenc_old_card / bridge_processor line of the session becomes
         its 'notice' event (GAME_LOAD_LINE and the others above). Returns the id or None; never raises."""
         try:
             found = None
@@ -650,6 +677,11 @@ class Events:
                 found = ('processor', {'n': int(PROCESSOR_LINE.search(s).group(1))})
             elif STALL_LINE in s:
                 found = ('encoder_stall', {'n': 0})
+            elif BRIDGE_PROCESSOR_LINE.search(s):
+                fps, need, amd, busy, again = BRIDGE_PROCESSOR_LINE.search(s).groups()
+                found = ('bridge_processor', {'n': int(fps), 'advice': 'driver' if need else 'amd' if amd else
+                                              'busy' if busy else 'again' if again else None,
+                                              'need': int(need) if need else None})
             else:
                 m = NVENC_OLD_CARD_LINE.search(s)
                 if m:
@@ -662,6 +694,27 @@ class Events:
                 self._noticed.add(found[0])
             self._emit('notice', dict({'kind': self.kind, 'id': found[0], 'gpu': None, 'text': s}, **found[1]))
             return found[0]
+        except Exception:  # noqa: BLE001
+            return None
+
+    def foreign_line(self, s):
+        """Lane 190: a note of orchestrator/foreign_mods.py (another program's mod on the goggles) -> 'notice' {id
+        'foreign_mod', n = how many, mods = every one named so far [{mod, name, state, how}]}; Home builds the sentence
+        in the window's language. Returns the mod's id or None; never raises."""
+        try:
+            if ' on these goggles. It and the PC screen can disturb each other' not in s:
+                return None
+            import foreign_mods
+            found = foreign_mods.note_of(s)
+            if found is None:
+                return None
+            with self._slock:
+                if self._closed or found['mod'] in self._foreign:
+                    return found['mod']
+                self._foreign[found['mod']] = found
+                mods = list(self._foreign.values())
+            self._emit('notice', {'kind': self.kind, 'id': 'foreign_mod', 'n': len(mods), 'gpu': None, 'text': s, 'mods': mods})
+            return found['mod']
         except Exception:  # noqa: BLE001
             return None
 

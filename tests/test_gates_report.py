@@ -50,6 +50,20 @@ def test_passing_gate_stays_one_line(monkeypatch, tmp_path, capsys):
     assert out.startswith('G4    PASS rc=0') and '3 passed' in out
 
 
+def test_missing_link_is_a_failed_links_check_not_a_crash(monkeypatch, tmp_path, capsys):
+    # `--only LINKS` with a missing link ended with UnboundLocalError (no time limit set for the in-process check)
+    monkeypatch.setattr(gates, 'ROOT', tmp_path)
+    (tmp_path / 'README.md').write_text('[ok](README.md) and [gone](docs/missing.md)\n', encoding='utf-8')
+    rc = gates.main(['--only', 'LINKS'])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert 'LINKS FAIL rc=1' in out and 'README.md: docs/missing.md' in out
+    assert 'time limit' not in out and out.rstrip().endswith('gates: 1 run, 1 failed (LINKS)')
+    (tmp_path / 'docs').mkdir()
+    (tmp_path / 'docs' / 'missing.md').write_text('here\n', encoding='utf-8')
+    assert gates.main(['--only', 'LINKS']) == 0 and 'LINKS PASS rc=0' in capsys.readouterr().out
+
+
 def test_hung_gate_is_ended_and_names_the_hung_test(monkeypatch, tmp_path, capsys):
     rc, out, took = _run(monkeypatch, tmp_path, capsys, HANGING, '--timeout', '3')
     assert rc == 1

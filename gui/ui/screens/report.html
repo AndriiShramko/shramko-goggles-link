@@ -212,9 +212,11 @@
     kind = ctx.error ? 'Problem' : ctx.request ? 'Idea' : (autoIdea ? 'Problem' : kind);
     autoIdea = !ctx.error && !!ctx.request;
     document.querySelectorAll('#rp-kind input[name="rp-kind"]').forEach(b => (b.checked = b.value === kind));
-    const cur = t.value.trim();
+    // G8 1.8.4 N1: compare with the trimmed automatic text, as cur is trimmed (a request whose last field is empty
+    // ends with a space, "run_log: ", and its note stayed after a later error)
+    const cur = t.value.trim(), prev = lastAuto.trim();
     if (!cur || sentOnce) t.value = auto;
-    else if (lastAuto && cur.indexOf(lastAuto) === 0) t.value = auto + cur.slice(lastAuto.length);
+    else if (prev && cur.indexOf(prev) === 0) t.value = auto + cur.slice(prev.length);
     sentOnce = false; lastAuto = auto;
     ggl.ready.then(() => build($('rp-build'), ctx.error ? 'error' : 'user'));
   });

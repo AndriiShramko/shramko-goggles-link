@@ -381,4 +381,5 @@ def test_simulator_does_not_put_upstream_tests_on_sys_path():
     head = sim.avi_header(fps=60)
     assert head[:4] == b'RIFF' and head[8:12] == b'AVI ' and head.endswith(b'movi')
     assert b'hdrl' in head and b'strh' in head and b'H264' in head
+    assert head[4:8] == head[-8:-4] == b'\xff' * 4         # the open sizes, as FFmpeg leaves them on a pipe
     assert sim.avi_chunk(b'00dc', b'abc') == b'00dc\x03\x00\x00\x00abc\x00'

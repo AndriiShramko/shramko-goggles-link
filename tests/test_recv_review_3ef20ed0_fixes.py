@@ -168,7 +168,7 @@ def test_the_session_shows_the_reason_in_the_status_line(sessions, tmp_path):  #
 def test_the_new_message_is_a_backend_message_in_all_14_languages():
     assert 'shell.rx_msg_goggles_silent' in api_mod.MESSAGES
     langs = sorted(I18N.glob('*.json'))
-    assert len(langs) == 14
+    assert len(langs) == 15
     for lang in langs:
         t = json.loads(lang.read_text(encoding='utf-8'))
         assert t['shell.rx_msg_goggles_silent'].strip(), lang.name

@@ -19,11 +19,34 @@ Model:
 """
 import hashlib
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'orchestrator'))
+import receiver_files  # noqa: E402
 
 # /proc/<watchdog pid>/cgroup on fw 01.00.1400 (t2-s-live H7 layout) after and before the move
 WD_CGROUP_OUTSIDE = '4:memory:/\n3:cpuset:/\n2:cpuacct:/\n1:cpu:/\n0::/\n'
 WD_CGROUP_INSIDE = '4:memory:/\n3:cpuset:/\n2:cpuacct:/uid_0/pid_5009\n1:cpu:/\n0::/\n'
+
+VENDOR_RM = r'^rm -f /vendor/natartos/'      # receiver_files.remove_command: our files by their literal paths
+RECEIVER_LOOK = r'^if \[ -d /vendor/natartos \]'      # receiver_files.LOOK
+
+
+def shipped_files():
+    """{path: sha256} of the receiver as deploy leaves it: every file of today's version and its marks."""
+    return {**{p: h[-1] for p, h in receiver_files.FILES.items()},
+            **{m: hashlib.sha256(b'').hexdigest() for m in receiver_files.MARKS}}
+
+
+def receiver_look(files=None, folders=()):
+    """The answer to receiver_files.LOOK for {path: sha256} (default: our receiver; {}: no folder);
+    `folders`: other folders in it, empty ones too."""
+    files = shipped_files() if files is None else files
+    there = {p: h for p, h in files.items() if p.startswith(receiver_files.DIR + '/')}
+    asked = [*receiver_files.FILES, *receiver_files.UPLOADS]
+    return ''.join([f'dir={1 if there or folders else 0}\n'] + [f'sha {p} {there[p]}\n' for p in asked if p in there]
+                   + [f'file {p}\n' for p in sorted(there)] + [f'folder {p}\n' for p in folders] + ['look=done\n'])
 
 
 class FakeAdb:
@@ -181,6 +204,12 @@ class FakeAdb:
         if m:
             h = self.files.get(m.group(1))
             return f'{h}  {m.group(1)}\n' if h else ''
+        if cmd == receiver_files.LOOK:
+            return receiver_look(self.files)
+        if re.match(VENDOR_RM, cmd):
+            for p in cmd.split(';')[0].split()[2:]:
+                self.files.pop(p, None)
+            return ''
         m = re.match(r'mv -f (\S+) (\S+)$', cmd)
         if m and m.group(1) in self.files:
             self.files[m.group(2)] = self.files.pop(m.group(1))

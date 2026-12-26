@@ -24,6 +24,11 @@ _pin = importlib.util.module_from_spec(_pin_spec)
 _pin_spec.loader.exec_module(_pin)
 FFMPEG = _pin.ffmpeg_to_bundle(ROOT)
 _pin.require_pinned(FFMPEG)
+# And it stops unless this is Python 3.13 (it goes into the installer; packaging/python_pin.py says why).
+_py_spec = importlib.util.spec_from_file_location('python_pin', os.path.join(ROOT, 'packaging', 'python_pin.py'))
+_py_pin = importlib.util.module_from_spec(_py_spec)
+_py_spec.loader.exec_module(_py_pin)
+_py_pin.require_python()
 ADB_DIR = os.environ.get('SHRAMKO_ADB_DIR') or r'C:\dev\_tools\platform-tools'
 
 with open(os.path.join(ROOT, 'shramko_goggles_link.py'), encoding='utf-8') as _f:
@@ -45,18 +50,20 @@ hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_p
 # one-copy guard, notices and device profiles depend on PyInstaller's guess. tests/test_spec_hiddenimports.py
 # checks that every in-repo module the launcher can reach is listed here.
 hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggles2', 'n3_report', 'n3_adb', 'n3_check',  # orchestrator
-                  'n3_firmware', 'n3_video0',   # 181-n3: the N3 firmware gate and the OpenN3Display picture path
+                  'n3_firmware', 'n3_video0', 'n3_screen', 'n3_transport',   # 181-n3 + 187-n3-whole: the firmware gate and the OpenN3Display v0.6.3 picture chain
                   'n3_onebutton',               # 181-n3-onebutton: temp-root -> analog Try, one start
-                  'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win',  # eyepiece-pc (t2-a, t2-b)
+                  'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win', 'capture_pace',  # eyepiece-pc (t2-a, t2-b, 187)
                   'latency', 'health', 'flvdemux', 'reverse_relay',   # reverse_relay: the N3 one-command video path (n3_video)
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a problem (orchestrator, eyepiece-pc)
+hiddenimports += ['foreign_mods', 'receiver_files']   # lane 190: other programs' mods; our own files by name and hash
 hiddenimports += ['tinkerglass_guard', 'tg_coexist']   # the install path stops on goggles that run tinkerglass
 hiddenimports += ['tinkerglass_mode', 'goggles_link', 'tg_usb', 'tg_wire']   # --tinkerglass only (docs/TINKERGLASS.md)
 hiddenimports += ['hand_over']   # 1.6.7 F3: goggles_usb's memory of a Goggles 3 that Windows calls e3t
 hiddenimports += ['simcaps', 'nvcap']   # --sim-cap (eyepiece-pc)
 hiddenimports += ['phone_source']   # #287: experimental `--source phone` (eyepiece-pc), off by default, not in the window
+hiddenimports += ['bridge_intel']     # 1.8.7: Intel Quick Sync on the Goggles 2 / Integra path (orchestrator, imported inside bridge_goggles2)
 hiddenimports += ['integra_native']   # 1.6.9: --experimental-integra-native-capture (orchestrator, imported inside bridge_goggles2)
 # t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
 hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view', 'vr360.view_math',
@@ -82,6 +89,7 @@ hiddenimports += ['gui.sim', 'gui.community', 'gui.ecosystem']
 # answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).
 # tests/test_gui_spec_lane_modules.py: every lane_handler module and every gui/*.py file is listed.
 hiddenimports += ['gui.report', 'gui.update', 'gui.links']
+hiddenimports += ['gui.moves']   # 1.10.0: Million Moves (the card on Home, its screen)
 hiddenimports += ['gui.stats']   # 1.6.9: optional anonymous version statistics (started by gui.host)
 hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
 hiddenimports += ['gui.i18n']    # u161-i18n: the window's languages (a package; its tables are gui/ui/i18n/*.json)
@@ -183,6 +191,7 @@ a = Analysis(
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3'), 'goggles-mods/dist-n3'),  # N3-only 0002 bridge, --experimental-n3-stream
            # N3 receiver n3_video0_rx (OpenN3Display, GPL) with its LICENSE, src/ and build.sh, --experimental-n3-stream
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3-video0'), 'goggles-mods/dist-n3-video0'),
+           (os.path.join(ROOT, 'orchestrator', 'foreign_mods.json'), 'orchestrator'),    # lane 190: _paths.resource_path
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,
     hiddenimports=hiddenimports,
     hookspath=[],

@@ -42,6 +42,7 @@ def test_each_form_is_the_launchers_sentence():
 
 def test_each_form_is_the_deploy_and_bridge_sentence():
     d, b = dg(), bg()
+    assert b.SESSION_HELD_END_TEXT == texts.SESSION_HELD_END_TEXT
     assert d.SILENT_BLOCK_TEXT == texts.SILENT_BLOCK_TEXT and d.LOADER_FAILED == texts.LOADER_FAILED
     assert d.ADB_LOST_SETUP % ('[4/6]', 'error: device offline') == texts.ADB_LOST_SETUP.format(
         where='[4/6]', words='error: device offline')
@@ -49,7 +50,7 @@ def test_each_form_is_the_deploy_and_bridge_sentence():
         assert b.NVENC_OLD_CARD_TEXT % ('610', 'GeForce GTX 1060', inst) == texts.NVENC_OLD_CARD_TEXT.format(
             need='610', card='GeForce GTX 1060', installed=inst)
     assert b.ONLY_IDENTITY_SENT == texts.ONLY_IDENTITY_SENT
-    assert (b.NO_NVIDIA_AMD_MODEL_TEXT % ('DJI Integra', 'ZV901', 'Intel UHD 630', 'DJI Integra', '')
+    assert (b.NO_NVIDIA_AMD_MODEL_TEXT % ('DJI Integra', 'ZV901', 'Intel UHD 630', '')
             == texts.NO_NVIDIA_AMD_MODEL_TEXT.format(model='DJI Integra', code='ZV901', cards='Intel UHD 630'))
 
 
@@ -58,9 +59,22 @@ FORM_KEYS = {'py.texts.adb_not_listed': (), 'py.texts.setup_failed': (), 'py.tex
              'py.texts.setup_link_lost': (), 'py.texts.setup_lost_line': ('n',), 'py.texts.report_fw_line': (),
              'py.texts.report_line': (), 'py.texts.link_drop_hint': (), 'py.texts.link_drop_stop': ('n',),
              'py.texts.link_drop_last': (), 'py.texts.service_mode_stop': ('n',),     # review-39 F1
+             'py.texts.no_answer': (), 'py.texts.still_starting': (),                  # B-084 (1.8.5)
+             'py.texts.session_held_end': (),                                          # train 1.8.6
              'py.texts.silent_block': (), 'py.texts.adb_lost_setup': ('where', 'words'),
              'py.texts.loader_failed': (), 'py.texts.nvenc_old_card': ('card', 'installed', 'need'),
              'py.texts.no_nvidia_amd_model': ('cards', 'code', 'model'), 'py.texts.only_identity': ()}
+
+
+def test_the_end_after_a_refused_session_is_in_every_language():
+    """Train 1.8.6: the sentence names the button of the window, in the words of that language."""
+    said = set()
+    for path in sorted(LANGS.glob('*.json')):
+        table = json.loads(path.read_text(encoding='utf-8'))
+        text = table['py.texts.session_held_end']
+        assert table['home.start'] in text and text.count('\n  ') == 1, path.name
+        said.add(text)
+    assert len(said) == len(list(LANGS.glob('*.json'))) == 15
 
 
 def test_the_forms_are_these_keys():
@@ -105,17 +119,19 @@ def test_a_failed_setup_keeps_the_facts_and_words_of_adb_in_english(xx):
 def test_the_bridge_stops_and_the_adb_rows(xx):
     b = bg()
     tail = ' ' + b.ONLY_IDENTITY_SENT
-    text = b.NO_NVIDIA_AMD_MODEL_TEXT % ('DJI Integra', 'ZV901', 'Intel UHD 630', 'DJI Integra', tail)
+    text = b.NO_NVIDIA_AMD_MODEL_TEXT % ('DJI Integra', 'ZV901', 'Intel UHD 630', tail)
     assert texts.localize(text) == (xx('py.texts.no_nvidia_amd_model', model='DJI Integra', code='ZV901',
                                        cards='Intel UHD 630') + ' ' + xx('py.texts.only_identity'))
-    other = b.NO_NVIDIA_AMD_MODEL_TEXT % ('DJI Integra', 'ZV901', 'Intel UHD 630', 'DJI Goggles 2', '')
-    assert texts.localize(other) == other                  # the model named twice must be the same model
+    why = '\n  The video encoder (processor, libx264) could not encode on this PC'      # lane 186: why the processor failed
+    assert texts.localize(text[:-len(tail)] + why) == xx('py.texts.no_nvidia_amd_model', model='DJI Integra',
+                                                         code='ZV901', cards='Intel UHD 630') + why
     text = b.NVENC_OLD_CARD_TEXT % ('610', 'GeForce GTX 1060', ' (installed: 456.71)')
     assert texts.localize(text) == xx('py.texts.nvenc_old_card', need='610', card='GeForce GTX 1060',
                                       installed=' (installed: 456.71)')
     rows = '\n  Over adb: (nothing)\n  Looked for: DJI Goggles 3'
     assert texts.localize(sl.ADB_NOT_LISTED_TEXT + rows) == xx('py.texts.adb_not_listed') + rows
     assert texts.localize(dg().SILENT_BLOCK_TEXT) == xx('py.texts.silent_block')
+    assert texts.localize(b.SESSION_HELD_END_TEXT) == xx('py.texts.session_held_end')
 
 
 @pytest.mark.parametrize('lang', sorted(p.stem for p in LANGS.glob('*.json')))
