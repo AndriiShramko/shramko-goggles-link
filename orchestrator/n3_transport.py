@@ -64,6 +64,7 @@ class RealN3Device(n3_screen.DevicePort):
         self._adb = None               # deploy_goggles3.Adb over the USB adb device, set lazily
         self._dev_access_ok = False     # enable_developer_access is idempotent: it runs once
         self.monitor = (0, 0)           # the screen to test: its number for OpenN3Display's sender, and for FFmpeg
+        self.dda_device_args = ()        # ffmpeg -init_hw_device args when the monitor is on a second graphics card
         self._encoder_why = {}          # the last encoder test: mode -> why it does not work here
 
     # -- helpers --
@@ -152,7 +153,16 @@ class RealN3Device(n3_screen.DevicePort):
         self._dev_access_ok = True
         return True, ""
 
-    def _enable_adb_over_usb(self, enable_cmd):
+    def run_in_dji_services(self, cmd):
+        """OpenN3Display v0.6.3 run_in_dji_services, over our USB RCE: run `cmd` in the dji_services context.
+        Used by the chain's ensure_scratch to relabel /data/local/tmp on a fresh N3 (ADB root cannot relabel a
+        shell_data_file folder; dji_services can). (rc, err); rc 0 = the command was delivered over MI_04."""
+        code = self._enable_adb_over_usb(cmd, what="the folder unlock")
+        if code:
+            return 1, "the goggles' USB control channel could not be opened"
+        return 0, ""
+
+    def _enable_adb_over_usb(self, enable_cmd, what="developer access enable"):
         """Run `enable_cmd` once over the MI_04 control interface via the blackbox command handler
         (OpenN3Display v0.6.3 run_in_dji_services, adapted to our USB RCE). Returns 0 when the
         command was sent, 1 when the channel could not be opened. Opens nothing on any network; the
@@ -180,11 +190,11 @@ class RealN3Device(n3_screen.DevicePort):
                     break
                 if chunk:
                     reply += chunk
-            self.log("[n3] developer access enable sent over USB (MI_04): %s"
-                     % (duml.describe_n3_replies(reply) or "USB re-enumerating for adb"))
+            self.log("[n3] %s sent over USB (MI_04): %s"
+                     % (what, duml.describe_n3_replies(reply) or "USB re-enumerating for adb"))
         except Exception as exc:  # noqa: BLE001 - expected: the enable drops USB bulk IN mid-request
-            self.log("[n3] USB re-enumerating after the adb enable (%s); waiting for adb over USB"
-                     % type(exc).__name__)
+            self.log("[n3] USB re-enumerating after %s (%s); waiting for the goggles over USB"
+                     % (what, type(exc).__name__))
         finally:
             try:
                 link.close()
@@ -287,7 +297,8 @@ class RealN3Device(n3_screen.DevicePort):
         import n3_encode
         try:
             got, self._encoder_why = n3_encode.detect(self.find_ffmpeg, only=only, first=first, skip=skip,
-                                                             log=self.log, monitor=self.monitor)
+                                                             log=self.log, monitor=self.monitor,
+                                                             device_args=self.dda_device_args)
         except SystemExit as exc:
             raise RuntimeError(str(exc)) from None      # a failed check: nothing was changed on the goggles
         return got
@@ -349,6 +360,12 @@ def choose_monitor(cfg, text=None, log=n3_screen.say, analyse=None):
                 "[n3] Windows names no main monitor: the first one is shown")
             return
         cfg.output_idx, cfg.dda_output_idx = mon["index"], mon["ddagrab_output_idx"] or 0
+        # The monitor's graphics card. ddagrab's output_idx is per adapter; a monitor on DXGI adapter != 0 is
+        # captured only when ffmpeg is told that adapter (-init_hw_device d3d11va=dda:N -filter_hw_device dda),
+        # so carry those args too. Without them ffmpeg grabs adapter 0 and shows the wrong screen (autotune).
+        adapter = int(mon.get("ddagrab_adapter") or 0)
+        cfg.dda_device_args = () if adapter == 0 else ("-init_hw_device", "d3d11va=dda:%d" % adapter,
+                                                       "-filter_hw_device", "dda")
         if len(monitors) > 1:
             log("[n3] monitor %d of %d: %dx%d on %s" % (mon["index"] + 1, len(monitors), mon["width"], mon["height"], mon["adapter"]))
     except Exception as exc:  # noqa: BLE001 - the picture of the first screen is better than none
@@ -372,6 +389,7 @@ def run_screen(firmware=None, encoder=None, log=n3_screen.say, dev=None, monitor
     if dev is None:
         dev = RealN3Device(firmware=firmware, log=log)
     dev.monitor = (cfg.output_idx, cfg.output_idx if cfg.dda_output_idx is None else cfg.dda_output_idx)
+    dev.dda_device_args = tuple(cfg.dda_device_args)
     screen = n3_screen.N3Screen(dev, cfg, log=log)
     try:
         return screen.run()

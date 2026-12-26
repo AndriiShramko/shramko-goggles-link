@@ -99,16 +99,17 @@ def probe_card(ffmpeg, mode):
                  '-c:v', *CARD[mode.split('/')[0]], '-f', 'null', '-'], PROBE_S)
 
 
-def probe_screen(ffmpeg, mode, output_idx=0):
+def probe_screen(ffmpeg, mode, output_idx=0, device_args=()):
     """Three pictures of the screen through the command of the stream itself, thrown away."""
-    real = n3_screen.build_ffmpeg_cmd(ffmpeg, mode, output_idx=output_idx)
+    real = n3_screen.build_ffmpeg_cmd(ffmpeg, mode, output_idx=output_idx, dda_device_args=device_args)
     assert real[-3:] == ['-f', 'h264', 'pipe:1']
     return _run(real[:-3] + ['-frames:v', '3', '-abort_on', 'empty_output', '-f', 'null', '-'], PROBE_S)
 
 
-def detect(find_ffmpeg, only='', first=True, skip=(), log=lambda _t: None, monitor=(0, 0)):
+def detect(find_ffmpeg, only='', first=True, skip=(), log=lambda _t: None, monitor=(0, 0), device_args=()):
     """([modes that work, best first], {mode: why it does not}). `only`: the mode the person chose. `skip`: modes that
-    already failed in this run. `monitor`: its number for the sender, and for FFmpeg."""
+    already failed in this run. `monitor`: its number for the sender, and for FFmpeg. `device_args`: ffmpeg args to
+    pick the monitor's graphics card when it is on a second card (so the probe tests the card the stream will use)."""
     got, black_only, why = [], [], {}
 
     def failed(mode, reason):
@@ -138,7 +139,7 @@ def detect(find_ffmpeg, only='', first=True, skip=(), log=lambda _t: None, monit
                 failed(mode, cards[base][1])
         if not cards[base][0]:
             continue
-        ok, said = probe_screen(ffmpeg, mode, monitor[1])
+        ok, said = probe_screen(ffmpeg, mode, monitor[1], device_args=device_args)
         if ok:
             log('[n3] encoder test: %s works' % mode)
             got.append(mode)

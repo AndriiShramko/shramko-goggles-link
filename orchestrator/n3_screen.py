@@ -99,6 +99,34 @@ X264_BUFSIZE = "1500K"            # one slice of 187 KB at most, far under the r
 DEVICE_SCRATCH = "/data/local/tmp/shramko-n3"
 DEVICE_RX = DEVICE_SCRATCH + "/n3_video0_rx"
 DEVICE_LOG = DEVICE_SCRATCH + "/v0.log"
+
+# ensure_scratch (v0.6.3 device.py ensure_scratch + _UNLOCK_SCRATCH): on a fresh N3 that never ran
+# OpenN3Display, /data/local/tmp can carry Android's usual label shell_data_file, which gives root over
+# ADB (u:r:su:s0) no rights there -- even mkdir is "Permission denied" as root and su cannot relabel it.
+# dji_services can relabel it to system_data_file, the label of the rest of /data; no DJI program loses
+# access by that (docs/AGENT_KT.md, "SELinux Domains on N3"). The relabel touches only the /data/local/tmp
+# node itself and our own folder, never OpenN3Display's odji (D3, hard rule: never touch a user's menu/files).
+UNLOCK_SCRATCH = (
+    "cd /data/local/tmp && L=u:object_r:system_data_file:s0 && chcon -h $L . && "
+    "{ chcon -hR $L shramko-n3 2>/dev/null; true; }"
+)
+
+# OpenN3Display's own Settings > Analog menu session, detected read-only BEFORE anything on the goggles is
+# changed. When a menu session is up, init thinks dji_glasses is stopped yet a UI still holds the 0x1c00
+# mailbox -- the menu supervisor's own dji_glasses instance, which init does not track (v0.6.3 device.py
+# _menu_ui_is_up / MENU_UI_SH). /vendor/mod_n3_menu.so present = the menu is OpenN3Display's. Our stop of
+# the DJI screen cannot see that instance, so it must never run: we refuse here and leave the menu alone.
+MENU_UP_CHECK = (
+    "m=0; [ -e /vendor/mod_n3_menu.so ] && "
+    '[ "$(getprop init.svc.dji_glasses)" = stopped ] && '
+    '[ "$(grep -c 0x1c00 /proc/net/unix 2>/dev/null)" = 1 ] && m=1; echo MENU=$m'
+)
+# The way to leave Analog is OpenN3Display's own (README v0.6.3: "holding Back for 1.2 s leaves Analog"); the
+# PC screen and Analog never run together (README/SAFETY: a PC session is refused while a menu session owns
+# the radio), so the only safe path is to ask the person to leave the menu -- never to stop or change it.
+MENU_REFUSAL_TEXT = ("OpenN3Display's Analog menu is open on the goggles (Settings > Analog). The PC screen "
+                     "and Analog cannot run at the same time, and this never changes your Analog menu. On the "
+                     "goggles, hold the Back button for about 1.2 seconds to leave Analog, then press Start again.")
 # Match our receiver by its folder path (D3: never a bare name, so a separately installed
 # OpenN3Display in its own folder is untouched). For pgrep the first letter is bracketed so the
 # pattern does not match the command line of the shell that asks.
@@ -199,7 +227,7 @@ def frame_au(au: bytes) -> bytes:
 
 def build_ffmpeg_cmd(ffmpeg, encoder="d3d11-nvenc", width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
                      fps=DEFAULT_FPS, bitrate=DEFAULT_BITRATE, bufsize=DEFAULT_BUFSIZE,
-                     gop=DEFAULT_GOP, output_idx=0, dup_frames=True):
+                     gop=DEFAULT_GOP, output_idx=0, dup_frames=True, dda_device_args=()):
     """OpenN3Display v0.6.3 streamer.build_ffmpeg_cmd, verbatim settings (no train-181
     qsv extras, bufsize 400K). GPL-3.0-or-later. Ours: "qsv-sys", "amf-lowlatency", "x264" and a
     name with "/gdi" (the screen taken with gdigrab), see n3_encode.py."""
@@ -234,6 +262,31 @@ def build_ffmpeg_cmd(ffmpeg, encoder="d3d11-nvenc", width=DEFAULT_WIDTH, height=
         return [*common_in, "-f", "gdigrab", "-framerate", str(fps), "-draw_mouse", "1", "-i", "desktop",
                 "-vf", scale, "-pix_fmt", pix, *args, *common_out]
     grab = "ddagrab=output_idx=%d:framerate=%d:draw_mouse=1:dup_frames=%d" % (output_idx, fps, dup)
+    if dda_device_args:
+        # The monitor is on a second graphics card (DXGI adapter != 0). With `-f lavfi -i ddagrab=...`
+        # ffmpeg ignores the filter's D3D11 device and always grabs adapter 0 (eyepiece-pc/autotune.py,
+        # "monitor choice"); the adapter is chosen only with `-init_hw_device d3d11va=dda:N -filter_hw_device
+        # dda` in a -filter_complex graph, and output_idx is then the DXGI output index on that adapter. This
+        # mirrors eyepiece_pc.encoder_command, which already streams the Goggles-3/bridge path from any card.
+        graphs = {
+            "d3d11-nvenc": ("%s,hwdownload,format=bgra,hwupload_cuda,scale_cuda=%d:%d:format=nv12"
+                            % (grab, width, height), nvenc_args),
+            "nvenc-cpu": ("%s,hwdownload,format=bgra,scale=%d:%d,format=yuv420p" % (grab, width, height), nvenc_args),
+            "qsv-zc": ("%s,hwmap=derive_device=qsv:extra_hw_frames=16,vpp_qsv=w=%d:h=%d:format=nv12"
+                       % (grab, width, height), qsv_args),
+            "qsv-sys": ("%s,hwdownload,format=bgra,%s,format=nv12" % (grab, size), qsv_args),
+            "amf-d3d11": ("%s,hwdownload,format=bgra,scale=%d:%d,format=nv12" % (grab, width, height), amf_args),
+            "amf-lowlatency": ("%s,hwdownload,format=bgra,%s,format=nv12" % (grab, size), amf_low_args),
+            "x264": ("%s,hwdownload,format=bgra,%s:out_color_matrix=bt709:out_range=tv,format=yuv420p"
+                     % (grab, size), x264_args),
+        }
+        if encoder not in graphs:
+            raise ValueError("unsupported encoder %r" % encoder)
+        graph, enc_args = graphs[encoder]
+        # Input-format flags (-fflags...) belong to an -i input; a source-filter graph has none, so drop them
+        # the way the qsv-sys -filter_complex branch below does.
+        return [*common_in[:common_in.index("-fflags")], *dda_device_args, "-filter_complex", graph + "[v]",
+                "-map", "[v]", *enc_args, *common_out]
     if encoder == "qsv-sys":
         return [*common_in[:common_in.index("-fflags")], "-filter_complex",
                 "%s,hwdownload,format=bgra,%s,format=nv12[v]" % (grab, size), "-map", "[v]", *qsv_args, *common_out]
@@ -283,6 +336,7 @@ class N3ScreenConfig:
     reconnect_s: float = RECONNECT_S
     output_idx: int = 0                 # the monitor, counted over all graphics cards (config.py output_idx)
     dda_output_idx: Optional[int] = None    # the same monitor in FFmpeg's count (per card); None = output_idx
+    dda_device_args: tuple = ()         # ffmpeg -init_hw_device args to pick the monitor's graphics card; () = card 0
 
     def effective_host(self) -> str:
         """127.0.0.1 for driverless USB ADB forward, else the RNDIS host."""
@@ -303,6 +357,12 @@ class DevicePort:
 
     def shell(self, cmd: str, timeout: float = 20.0) -> tuple[int, str]:
         """One root shell command over session ADB. Only valid once developer access is on."""
+        raise NotImplementedError
+
+    def run_in_dji_services(self, cmd: str) -> tuple[int, str]:
+        """Run one command in the goggles' dji_services context over the USB control path, for the one step
+        root ADB cannot do: relabel /data/local/tmp when a fresh N3's SELinux label blocks even mkdir
+        (v0.6.3 device.py run_in_dji_services). (rc, err); rc 0 = the command was delivered."""
         raise NotImplementedError
 
     def enable_developer_access(self) -> tuple[bool, str]:
@@ -447,7 +507,15 @@ class N3Screen:
 
     def check_analog(self) -> tuple[bool, str]:
         """stream_checks.py: off once nothing runs and its status file stops changing (it stays fresh for 10 s after
-        a stop, so that long we ask again; a file that changes meanwhile means a live session)."""
+        a stop, so that long we ask again; a file that changes meanwhile means a live session).
+
+        First, read-only and before anything on the goggles is changed, refuse if OpenN3Display's own Settings >
+        Analog menu session is up (D3 hard rule: we never stop, change or delete it). That session is not caught
+        by the idle check below -- an open menu that is not receiving runs none of its analog daemons -- so our
+        stop of the DJI screen could not see it and would start our picture over a living menu."""
+        rc, out = self.dev.shell(MENU_UP_CHECK, timeout=6.0)
+        if rc == 0 and "MENU=1" in out:
+            return False, MENU_REFUSAL_TEXT
         cmd = "(%s); echo AT=$(stat -c %%Y /data/local/tmp/odji/analog.status 2>/dev/null)" % ANALOG_IDLE_CHECK
         first, deadline = None, self.dev.now() + 12.0
         while True:
@@ -538,17 +606,48 @@ class N3Screen:
             self.dev.sleep(0.5)
         return False, "Timed out waiting for developer access."
 
+    def ensure_scratch(self) -> tuple[bool, str]:
+        """OpenN3Display v0.6.3 ensure_scratch, ported: create our folder, and if a fresh N3's /data/local/tmp
+        carries a label that blocks even root's mkdir, relabel it once through the dji_services context and try
+        again. Read-only up to the relabel, and a read/push step overall: the DJI screen is still on, so a
+        failure here owes no restore. The relabel never touches OpenN3Display's odji folder (D3)."""
+        create = "mkdir -p %s && [ -w %s ] && [ -x %s ]" % (DEVICE_SCRATCH, DEVICE_SCRATCH, DEVICE_SCRATCH)
+        rc, out = self.dev.shell(create)
+        if rc == 0:
+            return True, ""
+        why = (out or "").strip() or "Permission denied"
+        _, idout = self.dev.shell("id")
+        if "Permission denied" not in why or "uid=0" not in (idout or ""):
+            return False, "could not create %s on the goggles: %s" % (DEVICE_SCRATCH, why)
+        # Blocked as root: a fresh-N3 SELinux label. Relabel through dji_services, which ADB root cannot do.
+        self.log("[n3] the goggles block %s; unlocking it..." % DEVICE_SCRATCH)
+        try:
+            rc2, err = self.dev.run_in_dji_services(UNLOCK_SCRATCH)
+        except NotImplementedError:
+            return False, "could not create %s on the goggles: %s" % (DEVICE_SCRATCH, why)
+        if rc2 != 0:
+            return False, ("the goggles block %s, and unlocking it failed: %s"
+                           % (DEVICE_SCRATCH, err or "rc=%d" % rc2))
+        rc, out = self.dev.shell(create)
+        if rc != 0:
+            why = (out or "").strip() or "Permission denied"
+            return False, "the goggles still block %s after unlocking it: %s" % (DEVICE_SCRATCH, why)
+        return True, ""
+
     def sync_receiver(self) -> tuple[bool, str]:
-        """Push n3_video0_rx to our folder, SHA-256 before push and on the device (review 39)."""
+        """Push n3_video0_rx to our folder, SHA-256 before push and on the device (review 39). ensure_scratch
+        first, so a fresh N3 whose /data/local/tmp label blocks mkdir is unlocked rather than failing the push."""
         data = self.dev.receiver_bytes()
         want = hashlib.sha256(data).hexdigest()
         if want != RECEIVER_SHA256:
             return False, ("the bundled receiver does not match the pinned SHA-256 "
                            "(have %s, want %s); nothing was pushed." % (want[:12], RECEIVER_SHA256[:12]))
+        ok, msg = self.ensure_scratch()
+        if not ok:
+            return False, msg
         rc, cur = self.dev.shell('sha256sum %s 2>/dev/null | cut -d" " -f1' % DEVICE_RX)
         if rc == 0 and cur.strip() == want:
             return True, "receiver up to date (%s)" % want[:12]
-        self.dev.shell("mkdir -p %s" % DEVICE_SCRATCH)
         ok, msg = self.dev.push_file(data, DEVICE_RX)
         if not ok:
             return False, "adb push failed: %s" % msg
@@ -831,7 +930,8 @@ class N3Screen:
         ffmpeg = self.dev.find_ffmpeg()
         cmd = build_ffmpeg_cmd(ffmpeg, encoder, self.cfg.width, self.cfg.height, self.cfg.fps,
                                self.cfg.bitrate, self.cfg.bufsize, self.cfg.gop,
-                               self.cfg.output_idx if self.cfg.dda_output_idx is None else self.cfg.dda_output_idx)
+                               self.cfg.output_idx if self.cfg.dda_output_idx is None else self.cfg.dda_output_idx,
+                               dda_device_args=tuple(self.cfg.dda_device_args))
         sock = self.dev.connect_stream(self._say_start(encoder), self.cfg.port)
         try:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
