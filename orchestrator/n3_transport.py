@@ -50,6 +50,7 @@ import n3_screen
 ENCODER_PROBES = (                 # gpu_probe.py: the mode, then FFmpeg's encoder with the arguments of the probe
     ("d3d11-nvenc", ("h264_nvenc", "-preset", "p1", "-tune", "ull", "-zerolatency", "1")),
     ("qsv-zc", ("h264_qsv", "-preset", "veryfast", "-async_depth", "1")),
+    ("qsv-sys", ("h264_qsv", "-preset", "veryfast", "-async_depth", "1")),
     ("amf-d3d11", ("h264_amf", "-usage", "ultralowlatency", "-quality", "speed")),
 )
 
@@ -300,7 +301,7 @@ class RealN3Device(n3_screen.DevicePort):
                 return subprocess.run(cmd, capture_output=True, timeout=12, creationflags=flags).returncode == 0
             except (OSError, subprocess.TimeoutExpired):
                 return False
-        got, black_only = [], []
+        got = []
         for mode, args in ENCODER_PROBES:
             if only and mode != {"nvenc-cpu": "d3d11-nvenc"}.get(only, only):
                 continue
@@ -309,16 +310,16 @@ class RealN3Device(n3_screen.DevicePort):
                          "-c:v", *args, "-f", "null", "-"]):
                 continue
             # The card encodes. Now the chain of the stream itself, three pictures of the screen: with an Intel processor
-            # and a screen on an AMD card QSV encodes the black picture but cannot take the screen.
+            # and a screen on an AMD card QSV encodes the black picture but cannot take the screen. An encoder that only
+            # passes the black probe must NOT be returned: the goggles are stopped and the stream ends after 0 frames
+            # (HD Graphics 620, qsv-zc, 1.10.0).
             real = n3_screen.build_ffmpeg_cmd(ff, only or mode)
             assert real[-3:] == ["-f", "h264", "pipe:1"]
             if runs(real[:-3] + ["-frames:v", "3", "-f", "null", "-"]):
                 got.append(only or mode)
                 if first:
                     break
-            else:
-                black_only.append(only or mode)
-        return got or black_only
+        return got
 
     def receiver_bytes(self):
         import deploy_goggles3 as deploy

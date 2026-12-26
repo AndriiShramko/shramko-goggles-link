@@ -83,7 +83,15 @@ RESTORE_TIMEOUT_S = 30.0
 
 RNDIS_HOST = "192.168.60.2"       # the goggles over stock RNDIS (rndis-tcp fallback)
 RNDIS_HOST_IP = "192.168.60.1"    # the PC's address on that subnet
-SUPPORTED_ENCODERS = ("d3d11-nvenc", "nvenc-cpu", "qsv-zc", "amf-d3d11")
+SUPPORTED_ENCODERS = ("d3d11-nvenc", "nvenc-cpu", "qsv-zc", "qsv-sys", "amf-d3d11")
+# When a chosen encoder can encode a synthetic frame but cannot take the desktop (ddagrab/vpp_qsv
+# on Intel HD Graphics 620, for instance), try this fallback before refusing the start.
+ENCODER_FALLBACKS = {"qsv-zc": ("qsv-sys",)}
+# Colour (#199): swscale's default for RGB is BT.601 while the goggles decode BT.709; that mismatch
+# turns dark green grey. Same conversion, frame tags and stream tags as eyepiece_pc's copy chain.
+SWS_BT709 = ':out_color_matrix=bt709:out_range=limited'
+FRAME_BT709 = ',setparams=color_primaries=bt709:color_trc=bt709'
+BT709_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
 
 # D3: our own folder, not OpenN3Display's odji. Flat file under /data/local/tmp.
 DEVICE_SCRATCH = "/data/local/tmp/shramko-n3"
@@ -215,6 +223,15 @@ def build_ffmpeg_cmd(ffmpeg, encoder="d3d11-nvenc", width=DEFAULT_WIDTH, height=
                 ("%s,hwmap=derive_device=qsv:extra_hw_frames=16,"
                  "vpp_qsv=w=%d:h=%d:format=nv12" % (grab, width, height)),
                 *qsv_args, *common_out]
+    if encoder == "qsv-sys":
+        # Zero-copy ddagrab -> vpp_qsv fails on some Intel iGPUs (HD 620); downloading the
+        # frame to system memory, scaling, and uploading to QSV works and still encodes on the GPU.
+        # bicubic keeps the text sharp (+9.6 dB PSNR over fast_bilinear) without the multi-second
+        # stalls that lanczos caused when Windows opened a heavy window (Settings).
+        return [*common_in, "-filter_complex",
+                "%s,hwdownload,format=bgra,scale=%d:%d:flags=bicubic%s,format=nv12%s[v]"
+                % (grab, width, height, SWS_BT709, FRAME_BT709),
+                "-map", "[v]", *qsv_args, *BT709_TAGS, *common_out]
     if encoder == "amf-d3d11":
         return [*common_in, "-f", "lavfi", "-i",
                 "%s,hwdownload,format=bgra,scale=%d:%d" % (grab, width, height),
@@ -411,6 +428,10 @@ class N3Screen:
             if mode in avail:
                 self.encoder = mode
                 return True, ""
+            for fallback in ENCODER_FALLBACKS.get(mode, ()):  # e.g. qsv-zc -> qsv-sys on Intel HD 620
+                if fallback in self.dev.detect_encoder(only=fallback, first=True):
+                    self.encoder = fallback
+                    return True, ""
             return False, "The chosen encoder (%s) doesn't work on this PC." % mode
         avail = self.dev.detect_encoder(only="", first=True)
         if not avail:
