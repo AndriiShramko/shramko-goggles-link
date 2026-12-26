@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-C: decoder recovery tests. Every case names the observable transition it pins:
+// Decoder recovery tests. Every case names the observable transition it pins:
 // a missed callback, a refused sample, a nil callback, a late callback from an older
 // generation, hardware skip versus explicit software fallback, and the real stream.
 import CoreMedia
@@ -234,7 +234,7 @@ final class DecoderRecoveryTests: XCTestCase {
         decoder.stop()
     }
 
-    // MARK: shutdown and cancellation (MAC264-C senior integration)
+    // MARK: shutdown and cancellation
 
     /// SIMULATED: a session whose callback never runs. The decode is in flight on another
     /// thread; `snapshot` and `stop` must not wait for it, and the decoding thread must wake,

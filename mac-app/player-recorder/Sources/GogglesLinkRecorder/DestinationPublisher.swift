@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Destination publication for the recorder (issue #264, r7): the finished staging
+// Destination publication for the recorder (issue #264): the finished staging
 // file becomes the user's destination in ONE atomic system call, so there is no
 // moment in which the destination is checked and then acted on, and no moment in
 // which an existing destination is absent.

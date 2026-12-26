@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// The public receive session of issue #264 (MAC264-A): the single deliverable's entry
+// The public receive session of issue #264: the receive library's entry
 // point. A caller supplies arbitrary Annex-B chunks, an explicit rational rate and an
 // optional exact duration limit, and receives supported compressed CoreMedia samples in
 // stream order plus precise input, selection and discontinuity outcomes.
@@ -12,8 +12,9 @@
 // double counting and no dependent picture ever slips out before sync or across a
 // known loss. One build failure surfaces to the caller as a thrown error.
 //
-// Confinement: one session is driven from one thread at a time, like the R7 parser it
-// is adapted from (`@unchecked Sendable` states exactly that and nothing more).
+// Confinement: one session is driven from one thread at a time, like the earlier
+// candidate's parser it is adapted from (`@unchecked Sendable` states exactly that and nothing
+// more).
 import CoreMedia
 import Foundation
 

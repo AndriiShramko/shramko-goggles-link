@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-C: run gates, the serialized session and the pipe reader. The zero-decoded gate,
+// Run gates, the serialized session and the pipe reader. The zero-decoded gate,
 // the empty run, the no-sync end and the required-window failure are separate failures;
 // cancellation is not one. The serialized session counts delivered samples only.
 import CoreMedia
@@ -23,7 +23,7 @@ final class RunTests: XCTestCase {
     }
 
     func testZeroDecodedAtTheEndFails() {
-        // MAC264-C zero-output gate: delivered samples that never became a picture.
+        // Zero-output gate: delivered samples that never became a picture.
         let failures = PlaybackRun.failures(summary(delivered: 42, decoded: 0))
         XCTAssertEqual(failures.count, 1)
         XCTAssertTrue(failures.first?.contains("decoded nothing") == true)
@@ -107,7 +107,7 @@ final class RunTests: XCTestCase {
         reader.close()
     }
 
-    // MARK: exit contract (MAC264-C senior integration)
+    // MARK: exit contract
 
     func testAnUnavailableDecoderIsItsOwnFailureAndNotAZeroOutputDuplicate() {
         var skipped = summary(delivered: 1, decoded: 0, end: .aborted(reason: "decoder unavailable"))

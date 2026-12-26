@@ -1,13 +1,13 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-C: the decode half of the receive direction. A's session hands over validated
+// The decode half of the receive direction. The receive session hands over validated
 // compressed samples; this decoder submits them to VideoToolbox one at a time, with a
 // bounded wait per call. An invalid session, a broken reference or a missed callback marks
-// the decoder degraded, drops the session and waits for a validated IDR (A's `isSync`).
+// the decoder degraded, drops the session and waits for a validated IDR (the sample's `isSync`).
 // Health is a state, never an error count, and a callback belonging to an older call or
 // an older session is discarded instead of being attributed to the current picture.
 //
-// Adapted from the R7 candidate (PR #327, reference only): the lock-protected collector,
+// Adapted from an earlier candidate (PR #327, reference only): the lock-protected collector,
 // the bounded wait and the key-picture resynchronisation; the state is generation-tagged.
 import CoreMedia
 import Foundation

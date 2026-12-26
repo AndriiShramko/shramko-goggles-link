@@ -6,10 +6,10 @@
 // goggles send — from a file, from a pipe, starting anywhere in the stream, with holes and
 // garbage in it — and cuts it into the access units a decoder and a recorder want.
 //
-// Adapted from the R7 candidate (PR #327, reference only): the parsing core is preserved,
+// Adapted from an earlier candidate (PR #327, reference only): the parsing core is preserved,
 // including the corrected unsigned Exp-Golomb read and the exact retention contracts.
-// MAC264-A adds the bounds R7 only documented as residual assumptions — the open access
-// unit's bytes and slice count, and the parameter-set store — so every retention class is
+// This file adds the bounds that candidate only documented as residual assumptions — the open
+// access unit's bytes and slice count, and the parameter-set store — so every retention class is
 // bounded and observable. No experiment switches or display plumbing live here.
 import Foundation
 
@@ -38,7 +38,7 @@ public struct NALUnit: Equatable, Sendable {
 /// front of the picture slices in the byte stream.
 public struct AccessUnit: Equatable, Sendable {
     public let nalUnits: [NALUnit]
-    /// R2-F3: a loss the parser knows about (dropped pending bytes or an
+    /// A loss the parser knows about (dropped pending bytes or an
     /// abandoned access-unit group) happened after the previously emitted
     /// access unit and before this one, in stream order. The receive session
     /// withholds dependent output until the next eligible IDR; it is never a
@@ -61,7 +61,7 @@ public struct AccessUnit: Equatable, Sendable {
 
 /// The parameter sets seen in the stream so far, by their H.264 ids.
 ///
-/// MAC264-A bounds the store (a byte budget across both maps) and detects a changed set:
+/// The store is bounded (a byte budget across both maps) and detects a changed set:
 /// the same id arriving with different bytes marks `changeObserved`, which the receive
 /// session uses to refuse a silent format switch. Repeated identical sets are free.
 /// Ids outside the spec ranges (SPS 0–31, PPS 0–255) are refused and counted, which also
@@ -118,7 +118,7 @@ public struct ParameterSets: Equatable, Sendable {
     public var storeRefusals: Int { storage.storeRefusals }
     /// Bytes currently held across both maps; never exceeds `maxStoredBytes`.
     public var storedBytes: Int { storage.storedBytes }
-    /// Byte budget across both maps (MAC264-A bound; R7 had no store bound).
+    /// Byte budget across both maps (the earlier candidate had no store bound).
     public var maxStoredBytes: Int { storage.maxStoredBytes }
     public var spsByID: [Int: Data] { storage.spsByID }
     public var ppsByID: [Int: Data] { storage.ppsByID }
@@ -150,10 +150,10 @@ public struct ParameterSets: Equatable, Sendable {
 
     /// Reads one ue(v) value starting at `bitOffset`. Returns nil when it does not fit.
     ///
-    /// r5 (F-1): the value is `(2^zeros - 1) + readBits(zeros)` — the leading-zero run
+    /// The value is `(2^zeros - 1) + readBits(zeros)` — the leading-zero run
     /// gives the code number's *length class*, and the next `zeros` bits (after the
     /// terminating 1 bit) are read as one unsigned integer and added to the class base.
-    /// The predecessor started at `(2^zeros - 1)` and then shifted *that base* `zeros`
+    /// An earlier version started at `(2^zeros - 1)` and then shifted *that base* `zeros`
     /// times (`result = result*2 + bit`), which misread every value >= 1 (ue(1) -> 2,
     /// ue(2) -> 3, ue(3) -> 12, …). Malformed input (more than 31 leading zeros) and
     /// truncated input (the bits run out mid-code) both return nil.
@@ -179,23 +179,23 @@ public struct AnnexBParserStats: Equatable, Sendable {
     public var truncatedTailBytes = 0
     /// Bytes dropped because the pending buffer exceeded its bound.
     public var overflowDroppedBytes = 0
-    /// r4 (R4-PARSER): lead-in units (SPS/PPS/SEI) dropped because the lead-in exceeded
+    /// Lead-in units (SPS/PPS/SEI) dropped because the lead-in exceeded
     /// its own bound while no picture arrived.
     public var leadInOverflowDroppedUnits = 0
-    /// Bytes shed with those lead-in units (MAC264-A: byte-class accounting).
+    /// Bytes shed with those lead-in units (byte-class accounting).
     public var leadInShedBytes = 0
     /// Lead-in payload bytes still unused when the stream reaches EOF.
     public var unusedLeadInBytesAtEOF = 0
     /// Highest lead-in size seen, so the bound can be proven.
     public var leadInHighWaterBytes = 0
     /// NAL units the H.264 table does not name as part of a picture or its lead-in
-    /// (MAC264-A: the ignored-unit category, counted as units, never as bytes).
+    /// (the ignored-unit category, counted as units, never as bytes).
     public var unknownUnitCount = 0
     public var pictureSlicesSeen = 0
     /// Highest pending-buffer size seen, so the bound can be proven.
     public var pendingHighWaterBytes = 0
     /// Open access units abandoned because they exceeded the open-AU byte or slice bound
-    /// (MAC264-A). A group event, not a picture count.
+    /// A group event, not a picture count.
     public var abandonedGroups = 0
     /// Bytes discarded with those abandoned groups (byte class, distinct from pictures).
     public var abandonedAUDiscardedBytes = 0
@@ -226,7 +226,7 @@ public struct AnnexBParserStats: Equatable, Sendable {
 /// capped by `ParameterSets.maxStoredBytes` plus the spec id ranges. Every class is
 /// observable in `stats`; byte events and picture/group events are separate counters.
 ///
-/// Loss contract (R2-F3): dropped pending bytes and abandoned groups are losses the
+/// Loss contract: dropped pending bytes and abandoned groups are losses the
 /// parser *knows* about. Each one is attached to the next access unit emitted, in
 /// stream order, as `AccessUnit.followsKnownLoss`, so the receive session can withhold
 /// dependent output across it. The flag is an event, never a count of missing pictures.
@@ -236,12 +236,12 @@ public struct AnnexBParserStats: Equatable, Sendable {
 /// read of `stats`, must be serialized by the caller.
 public final class AnnexBParser: @unchecked Sendable {
     public let maxPendingBytes: Int
-    /// r4 (R4-PARSER): the lead-in (SPS/PPS/SEI waiting for the next picture) is kept
+    /// The lead-in (SPS/PPS/SEI waiting for the next picture) is kept
     /// bounded too, so a stream of metadata with no picture cannot accumulate without end.
-    /// R2-F2 makes the bound hard: even a single unit larger than this cap is dropped
+    /// The bound is hard: even a single unit larger than this cap is dropped
     /// and counted, so retained lead-in memory never exceeds it.
     public let maxLeadInBytes: Int
-    /// MAC264-A: the open access unit is bounded in bytes and slices (R7 documented
+    /// The open access unit is bounded in bytes and slices (the earlier candidate documented
     /// this as a residual assumption about the expected stream but did not enforce it).
     public let maxOpenAUBytes: Int
     public let maxOpenAUSlices: Int
@@ -308,7 +308,7 @@ public final class AnnexBParser: @unchecked Sendable {
     }
 
     /// Ends the stream: the last picture is emitted and the trailing bytes are accounted
-    /// for. Note the exact truncation contract (r4, R4-PARSER): a final run of at least
+    /// for. Note the exact truncation contract: a final run of at least
     /// two bytes *is* emitted as the last unit even when the transport cut it mid-payload
     /// — Annex-B has no lengths, so complete and truncated tails are indistinguishable —
     /// while a shorter tail is withheld and counted in `truncatedTailBytes`.
@@ -337,11 +337,11 @@ public final class AnnexBParser: @unchecked Sendable {
         return bytes
     }
 
-    /// r4 (R4-PARSER): keeps the lead-in within its bound by dropping the oldest units
+    /// Keeps the lead-in within its bound by dropping the oldest units
     /// first (they are the least likely to describe the picture still to come). The
     /// parameter sets themselves are remembered by `ParameterSets` regardless.
     private func shedLeadIn() {
-        // R2-F2: the cap is hard. Oldest units go first, and a single unit that
+        // The cap is hard. Oldest units go first, and a single unit that
         // is itself larger than the cap is dropped and counted too — the
         // parameter sets it carried are still remembered by `ParameterSets`.
         while leadInBytes > maxLeadInBytes, !leadIn.isEmpty {
@@ -395,7 +395,7 @@ public final class AnnexBParser: @unchecked Sendable {
         }
         if final {
             if let start = openUnitPayloadStart, start < pending.count {
-                // r4 (R4-PARSER), the exact contract: the stream ends inside this unit and
+                // The exact contract: the stream ends inside this unit and
                 // Annex-B carries no lengths, so a cut mid-payload cannot be detected. A
                 // tail of at least two bytes (a header byte plus something) is emitted as
                 // the last unit *as it stands* — possibly truncated, callers that cannot
@@ -484,7 +484,7 @@ public final class AnnexBParser: @unchecked Sendable {
             syncParameterSetStats()
             leadIn.append(unit)
             leadInBytes += unit.bytes.count
-            shedLeadIn()                    // r4 (R4-PARSER): the lead-in stays bounded
+            shedLeadIn()                    // The lead-in stays bounded
             stats.leadInHighWaterBytes = max(stats.leadInHighWaterBytes, leadInBytes)
         case 1...5:
             stats.pictureSlicesSeen += 1
@@ -524,7 +524,7 @@ public final class AnnexBParser: @unchecked Sendable {
         if bytes > maxOpenAUBytes || sliceCount > maxOpenAUSlices {
             stats.abandonedGroups += 1
             stats.abandonedAUDiscardedBytes += bytes
-            // R2-F3: a group the parser abandons is a picture it knows it lost.
+            // A group the parser abandons is a picture it knows it lost.
             knownLossPending = true
         } else {
             pictureUnits = units
@@ -542,7 +542,7 @@ public final class AnnexBParser: @unchecked Sendable {
     private func abandonOpenGroup() {
         stats.abandonedGroups += 1
         stats.abandonedAUDiscardedBytes += pictureUnitBytes
-        // R2-F3: this picture is lost and the parser knows it.
+        // This picture is lost and the parser knows it.
         knownLossPending = true
         resetOpenGroup()
     }
@@ -612,8 +612,8 @@ public final class AnnexBParser: @unchecked Sendable {
 }
 
 /// Reads bits and unsigned Exp-Golomb codes from a byte array. `ParameterSets.expGolomb`
-/// delegates here so the r5 (F-1) corrected read has exactly one implementation, which the
-/// R5-F1 regression pins against the predecessor's accumulation.
+/// delegates here so the corrected read has exactly one implementation, which the
+/// regression test pins against the earlier accumulation.
 struct BitReader {
     let bytes: [UInt8]
     var position: Int

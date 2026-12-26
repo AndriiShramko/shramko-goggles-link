@@ -1,9 +1,9 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-C: the run side of playback. A's ReceiveSession is one-thread-at-a-time, so every
+// The run side of playback. ReceiveSession is one-thread-at-a-time, so every
 // call goes through `SerializedReceiveSession`, which counts only the samples a call
-// actually returned: when `feed` throws, the samples it had built are A's diagnostic
-// `outcomes.samplesEmitted` and were never delivered. `ChunkReader` reads a file or pipe
+// actually returned: when `feed` throws, the samples it had built are only the session's
+// diagnostic `outcomes.samplesEmitted` and were never delivered. `ChunkReader` reads a file or pipe
 // with a short bounded poll so a cancel leaves a blocked pipe promptly without closing a
 // descriptor another thread is reading. `PlaybackRun.failures` holds the exit gates.
 import CoreMedia

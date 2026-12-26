@@ -1,10 +1,9 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Publication controls for MAC264-D: the R7-01…R7-16 DestinationPublisher checks,
-// the R7-17…R7-21 recorder publication path, the R4/R5 destination-protection
-// controls (E8/E9, R5-F3, R5-F5) and the EXDEV/permission fault injections —
-// re-applied on A's public receive API. Every check runs in a disposable
-// directory this test owns; nothing here touches a user path.
+// Publication controls for the recorder: the DestinationPublisher checks,
+// the recorder publication path, the destination-protection controls and the
+// EXDEV/permission fault injections — run on the receive library's public API. Every check runs
+// in a disposable directory this test owns; nothing here touches a user path.
 import AVFoundation
 import CoreMedia
 import Foundation
@@ -51,7 +50,7 @@ final class PublicationTests: XCTestCase {
     }
 
     /// The recorder instance for tests that need to interleave filesystem events
-    /// with the run (R7-18, R7-20): start + feed are the caller's job.
+    /// with the run: start + feed are the caller's job.
     private func openRecorder(
         to destination: URL, overwrite: Bool = false
     ) throws -> StreamRecorder {
@@ -62,7 +61,7 @@ final class PublicationTests: XCTestCase {
         return recorder
     }
 
-    // MARK: R7-01…R7-05 create-only publication
+    // MARK: create-only publication
 
     func testR7_01CreateOnlyPublishesToAFreeDestinationAndConsumesStaging() throws {
         try withScratch("r7-01") { dir in
@@ -128,7 +127,7 @@ final class PublicationTests: XCTestCase {
         }
     }
 
-    // MARK: R7-06…R7-08 staging validation
+    // MARK: staging validation
 
     func testR7_06_08InvalidStagingFilesAreNeverPublished() throws {
         try withScratch("r7-06..08") { dir in
@@ -169,7 +168,7 @@ final class PublicationTests: XCTestCase {
         }
     }
 
-    // MARK: R7-09…R7-13 authorised overwrite
+    // MARK: authorised overwrite
 
     func testR7_09_13AuthorisedOverwriteReplacesEntriesAndRefusesDirectories() throws {
         try withScratch("r7-09..13") { dir in
@@ -177,7 +176,7 @@ final class PublicationTests: XCTestCase {
             let target = dir.appendingPathComponent("target.mp4")
             scratchWrite(target, "user's target")
 
-            // R7-09: a regular file is replaced; the staging name is consumed.
+            // A regular file is replaced; the staging name is consumed.
             scratchWrite(staging, "finished recording")
             let fileDestination = dir.appendingPathComponent("file.mp4")
             scratchWrite(fileDestination, "user's file")
@@ -186,7 +185,7 @@ final class PublicationTests: XCTestCase {
             XCTAssertEqual(scratchText(fileDestination), "finished recording")
             XCTAssertNil(scratchText(staging), "the move consumes staging")
 
-            // R7-10: a live symlink is replaced as a link; its target survives.
+            // A live symlink is replaced as a link; its target survives.
             scratchWrite(staging, "finished recording")
             let linkDestination = dir.appendingPathComponent("link.mp4")
             try? FileManager.default.createSymbolicLink(
@@ -197,7 +196,7 @@ final class PublicationTests: XCTestCase {
             XCTAssertEqual(scratchText(linkDestination), "finished recording")
             XCTAssertEqual(scratchText(target), "user's target")
 
-            // R7-11: a dangling symlink is replaced without creating its target.
+            // A dangling symlink is replaced without creating its target.
             scratchWrite(staging, "finished recording")
             let danglingDestination = dir.appendingPathComponent("dangling.mp4")
             let absentTarget = dir.appendingPathComponent("never.mp4")
@@ -209,7 +208,7 @@ final class PublicationTests: XCTestCase {
             XCTAssertEqual(scratchText(danglingDestination), "finished recording")
             XCTAssertFalse(FileManager.default.fileExists(atPath: absentTarget.path))
 
-            // R7-12: a directory is refused even with authorisation; staging and
+            // A directory is refused even with authorisation; staging and
             // the directory's child survive.
             scratchWrite(staging, "finished recording")
             let directoryDestination = dir.appendingPathComponent("adir")
@@ -224,7 +223,7 @@ final class PublicationTests: XCTestCase {
                 scratchText(directoryDestination.appendingPathComponent("keep")), "keep")
             XCTAssertEqual(scratchText(staging), "finished recording")
 
-            // R7-13: a missing staging file leaves the destination intact.
+            // A missing staging file leaves the destination intact.
             let destination = dir.appendingPathComponent("out.mp4")
             scratchWrite(destination, "user's file")
             let missing = dir.appendingPathComponent("no-such-staging")
@@ -236,7 +235,7 @@ final class PublicationTests: XCTestCase {
         }
     }
 
-    // MARK: R7-14 EXDEV and R7-15 permission fault injections
+    // MARK: EXDEV and permission fault injections
 
     func testR7_14CrossDevicePublicationPreservesDestinationAndStaging() throws {
         // The second directory comes only from GL_RECORD_TEST_EXDEV_DIR (which
@@ -310,7 +309,7 @@ final class PublicationTests: XCTestCase {
         }
     }
 
-    // MARK: R7-16 repeated publication
+    // MARK: repeated publication
 
     func testR7_16RepeatedPublicationsRefuseIdenticallyThenPublish() throws {
         try withScratch("r7-16") { dir in
@@ -347,7 +346,7 @@ final class PublicationTests: XCTestCase {
         }
     }
 
-    // MARK: R7-17…R7-19 the recorder's own publication path
+    // MARK: the recorder's own publication path
 
     func testR7_17SuccessfulRecordingPublishesAtomicallyAndLeavesNoStaging() throws {
         let data = try fixture("a_idr_start.h264")
@@ -397,7 +396,7 @@ final class PublicationTests: XCTestCase {
             XCTAssertEqual(scratchEntries(dir),
                            ["out.mp4", retainedURL.lastPathComponent].sorted(),
                            "exactly the destination and the reported retention")
-            // R7-19: the retention is in the error message, never silent.
+            // The retention is in the error message, never silent.
             XCTAssertTrue(String(describing: caught!).contains("kept at \(retained)"),
                           String(describing: caught!))
         }
@@ -431,7 +430,7 @@ final class PublicationTests: XCTestCase {
         }
     }
 
-    // MARK: R4/R5 destination protection
+    // MARK: destination protection
 
     func testE8ExistingDestinationIsRefusedAndLeftUntouched() throws {
         try withScratch("e8") { dir in

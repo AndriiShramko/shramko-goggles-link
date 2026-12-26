@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-C: the player pipeline tests. The bounded display queue, the accounting of every
+// The player pipeline tests. The bounded display queue, the accounting of every
 // decoded picture, the stale-generation discard, the sync window and the "enqueue is not
 // presentation" rule are each pinned here.
 import CoreMedia
@@ -17,8 +17,9 @@ final class PlaybackPipelineTests: XCTestCase {
         XCTAssertEqual(samples.count, 90)
     }
 
-    /// A player whose decode result is simulated but whose samples and timestamps are A's
-    /// real ones. `policy` is the simulated decode session's per-submit behaviour.
+    /// A player whose decode result is simulated but whose samples and timestamps are the
+    /// receive library's real ones. `policy` is the simulated decode session's per-submit
+    /// behaviour.
     private func player(_ sink: TestDisplaySink, driver: FakeSessionDriver,
                         scheduler: ManualScheduler? = nil,
                         budget: StreamPlayer.Budget = .init(),
@@ -129,7 +130,7 @@ final class PlaybackPipelineTests: XCTestCase {
         XCTAssertEqual(player.stats.queuedFrames, 3)
 
         // A known loss invalidates the display generation: the queued frames belong to the
-        // old decode and must never reach the layer. (MAC264-C generation check.)
+        // old decode and must never reach the layer. (Generation check.)
         player.noteSyncRequired(reason: "frame_num discontinuity", heldPictures: 0, rate: rate30)
         scheduler.runAll()
         player.stop()
@@ -217,7 +218,7 @@ final class PlaybackPipelineTests: XCTestCase {
         assertAccounting(player.stats)
     }
 
-    // MARK: sync window and run continuation (MAC264-C senior integration)
+    // MARK: sync window and run continuation
 
     private let rate30 = try! VideoRate.parse("30").get()
 

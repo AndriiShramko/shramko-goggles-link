@@ -1,10 +1,10 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-A-R2 regression checks for the three accepted corrections:
-// R2-F1 the sample clock and the duration cutoff after known in-range picture
+// Regression checks for three receive-library corrections:
+// the sample clock and the duration cutoff after known in-range picture
 // exclusions (elapsed source time is preserved, the origin stays the first
-// eligible IDR, and no unobserved picture is ever invented), R2-F2 the hard
-// lead-in memory limit including a single oversized unit, and R2-F3 the
+// eligible IDR, and no unobserved picture is ever invented), the hard
+// lead-in memory limit including a single oversized unit, and the
 // parser-to-session known-loss contract that withholds dependent output.
 // Hand-built byte streams only; every rate and limit used here is declared by
 // this file, never assumed from a device.
@@ -25,7 +25,7 @@ final class ReceiveCorrectionsTests: XCTestCase {
         CMSampleBufferGetPresentationTimeStamp(sample.sample)
     }
 
-    /// The reference stream of R2-F1: an observed discontinuity withholds the
+    /// The reference stream for the sample clock: an observed discontinuity withholds the
     /// jumping picture and its dependent successor until the next eligible IDR.
     /// Pictures 0, 1, 2 are emitted, pictures 3 and 4 are excluded, pictures 5
     /// (IDR) and 6 resume output.
@@ -43,7 +43,7 @@ final class ReceiveCorrectionsTests: XCTestCase {
         return stream
     }
 
-    // MARK: R2-F1 — sample clock and duration cutoff
+    // MARK: sample clock and duration cutoff
 
     // A known in-range picture exclusion must not compress the timeline: the two
     // observed pictures between the discontinuity and the re-sync IDR keep their
@@ -151,10 +151,10 @@ final class ReceiveCorrectionsTests: XCTestCase {
         assertAccounting(session.outcomes)
     }
 
-    // MARK: R2-F2 — hard lead-in capacity
+    // MARK: hard lead-in capacity
 
     // The lead-in never exceeds `maxLeadInBytes`: a single unit larger than the
-    // cap is dropped and counted (R1 retained it), the units that fit are kept
+    // cap is dropped and counted (an earlier version retained it), the units that fit are kept
     // exactly as before, and every retained byte stays inside the cap.
     func testHardLeadInLimitHoldsForASingleOversizedUnit() {
         let cap = 64
@@ -162,7 +162,7 @@ final class ReceiveCorrectionsTests: XCTestCase {
         let oversized = Streams.nal(6, refIDC: 0, [UInt8](repeating: 0x88, count: 200))
         _ = parser.feed(oversized)
         // The AUD closes the oversized unit into the lead-in. At this moment the
-        // lead-in holds that single unit alone — exactly the case R1 documented
+        // lead-in holds that single unit alone — exactly the case an earlier version documented
         // as an exception and retained beyond the cap.
         _ = parser.feed(Streams.aud)
         XCTAssertEqual(parser.stats.leadInOverflowDroppedUnits, 1,
@@ -185,7 +185,7 @@ final class ReceiveCorrectionsTests: XCTestCase {
         XCTAssertLessThanOrEqual(parser.retainedBytes, cap)
     }
 
-    // MARK: R2-F3 — parser loss and session synchronisation
+    // MARK: parser loss and session synchronisation
 
     // A loss the parser knows about — an abandoned access-unit group — must
     // withhold dependent output until the next eligible IDR, even when the

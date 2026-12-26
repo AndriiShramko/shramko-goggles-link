@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Test-only fixture generation for MAC264-A: deterministic, hand-built Annex-B byte
+// Test-only fixture generation for the receive library: deterministic, hand-built Annex-B byte
 // streams with no encoder, no media binaries and no network. Everything here is
 // usable in a clean checkout: the seven supplied encoder-output vectors are tracked
 // in this target's `Fixtures/` directory, bundled as SwiftPM resources and loaded

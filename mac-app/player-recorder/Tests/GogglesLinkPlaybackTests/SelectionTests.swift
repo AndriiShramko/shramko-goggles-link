@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Selection-state checks for MAC264-A: origin, sync withholding, the reference-only
+// Selection-state checks for the receive library: origin, sync withholding, the reference-only
 // frame_num observation matrix (wrap, discontinuity, IDR reset, permitted gaps,
 // non-reference suppression) and the end statuses — pure value logic, no parsing.
 import XCTest
@@ -54,7 +54,7 @@ final class SelectionTests: XCTestCase {
         XCTAssertEqual(selection.emittedCount, 2)
     }
 
-    // R2-F1: the timeline slot advances once per observed picture from the
+    // The timeline slot advances once per observed picture from the
     // origin — emitted or excluded — and a re-sync never rewinds it, so elapsed
     // source time survives known in-range exclusions.
     func testTimelineSlotAdvancesOncePerObservedPictureFromTheOrigin() {

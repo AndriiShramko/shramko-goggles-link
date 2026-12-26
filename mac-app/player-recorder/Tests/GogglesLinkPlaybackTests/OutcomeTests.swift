@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Outcome-accounting checks for MAC264-A: every picture lands in exactly one
+// Outcome-accounting checks for the receive library: every picture lands in exactly one
 // bucket, byte events and picture counts stay separate classes, refused bytes are
 // counted apart from fed bytes, and every retention cap holds under a
 // pathological stream. No event history exists to overflow — only counters.
@@ -141,7 +141,7 @@ final class OutcomeTests: XCTestCase {
         _ = try session.finish()
         let stats = session.outcomes.parser
         XCTAssertLessThanOrEqual(stats.pendingHighWaterBytes, limits.maxPendingBytes)
-        // R2-F2: the lead-in cap is hard — no slack for a single oversized unit.
+        // The lead-in cap is hard — no slack for a single oversized unit.
         XCTAssertLessThanOrEqual(stats.leadInHighWaterBytes, limits.maxLeadInBytes)
         XCTAssertLessThanOrEqual(stats.openAUHighWaterBytes, limits.maxOpenAUBytes)
         XCTAssertLessThanOrEqual(stats.openAUSliceHighWater, limits.maxOpenAUSlices)
