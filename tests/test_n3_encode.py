@@ -185,6 +185,8 @@ class Dev(n3_screen.DevicePort):
 
     def shell(self, cmd, timeout=20.0):
         self.shells.append(cmd)
+        if cmd.startswith("id;"):                       # the _receiver_again root guard (review 1.10.1 point 5)
+            return 0, "uid=0(root)\nDEV=e3t_zv300\n"
         return 0, {"getprop init.svc.dji_glasses": "stopped", "grep -c 0x1c00 /proc/net/unix 2>/dev/null": "0"}.get(
             cmd, "LISTEN" if cmd.startswith("grep -i") else "")
 
