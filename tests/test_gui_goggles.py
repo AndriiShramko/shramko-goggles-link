@@ -205,6 +205,8 @@ def test_screens_call_only_contract_methods_and_never_inject_markup(screen):
     html = (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'screens' / (screen + '.html')).read_text(encoding='utf-8')
     called = set(re.findall(r'api\.(\w+)\.(\w+)\(', html))
     allowed = {('goggles', m) for m in js.public_methods(js.GogglesApi)} | {('home', 'status'), ('home', 'stop')}
+    if screen == 'goggles':
+        allowed |= {('home', 'monitors')}                # 1101-n3: the N3 card's choice of the screen (read only)
     assert called and called <= allowed
     assert 'innerHTML' not in html                       # bus names and texts from Python go in as textContent only
     assert '#scr-%s ' % screen in html and 'ggl.on(' in html
@@ -212,7 +214,9 @@ def test_screens_call_only_contract_methods_and_never_inject_markup(screen):
         assert "start_bridge($('gg-risk').checked === true)" in html and "n3_report($('gg-n3ack').checked === true)" in html
         # 172-n3: the experimental N3 picture is wired to the contract method and gated by its own consent box;
         # 181-n3: and by the firmware pick, which goes along to the backend gate
-        assert "n3_stream($('gg-n3streamack').checked === true, fw)" in html
+        # 1101-n3: and by the picked screen, null while the card shows no choice
+        assert "n3_stream($('gg-n3streamack').checked === true, fw, mon)" in html
+        assert "const mon = $('gg-n3monbox').hidden ? null : $('gg-n3mon').value || null;" in html
     else:
         assert "watch('deovr')" in html and 'api.goggles.pose()' in html
 
@@ -273,6 +277,32 @@ def test_n3_stream_passes_an_allowed_pick_on_as_the_canonical_number():
     assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG, '--n3-firmware=01.00.0400'])]
 
 
+def test_n3_stream_passes_the_picked_monitor_on():
+    # 1101-n3 (OpenN3Display lets the person pick the monitor); neg control: n3_stream took no monitor in 1.10.0
+    import shramko_goggles_link as sl
+    for picked in ('1', '0', '12'):
+        api, session = make_api([])
+        assert api.n3_stream(True, '01.00.0900', picked)['ok'] is True
+        assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG, '--n3-firmware=01.00.0900', '--monitor=' + picked])]
+
+
+@pytest.mark.parametrize('bad', [None, '', ' ', '1 ', '-1', '1.0', 'DISPLAY1', '1 --stop', '1\n', '\u0661', '1234', 1, True, ['1']])
+def test_n3_stream_drops_a_monitor_that_is_not_a_row_id(bad):
+    # no pick, or anything but a short number: exactly the options of a start without a choice, nothing added
+    import shramko_goggles_link as sl
+    api, session = make_api([])
+    assert api.n3_stream(True, '01.00.0900', bad)['ok'] is True
+    assert session.calls == [('n3_stream', [sl.N3_STREAM_FLAG, '--n3-firmware=01.00.0900'])]
+
+
+def test_a_picked_monitor_opens_no_gate():
+    api, session = make_api([])
+    assert api.n3_stream(False, '01.00.0900', '1')['error']['code'] == 'risk_not_accepted'
+    assert api.n3_stream(True, '', '1')['error']['code'] == 'n3_firmware_missing'
+    assert api.n3_stream(True, '01.00.1100', '1')['error']['code'] == 'n3_firmware_blocked'
+    assert session.calls == []
+
+
 def test_n3_firmware_help_opens_the_firmware_page():
     import n3_firmware
     from gui import goggles as gg
@@ -313,29 +343,33 @@ RISK_KEY = 'goggles.this_turns_on_root_adb_on_the_n3'
 
 
 def test_the_n3_risk_note_tells_the_truth_in_every_language():
-    # Lead decision 1 (review 39, High): the risk note must say plainly, in all 14 window languages, that
-    # a ROOT command channel is opened on the goggles for the session (the old note dropped the word root
-    # and the channel entirely). Every language keeps the technical word "root"; English, the note the
-    # rules are written against, names the channel, the copied receiver, the paused screen, that off/on
-    # returns everything, and that nothing starts at boot.
+    # Lead decision 1 (review 39, High): the risk note must say plainly, in every window language, that root is
+    # opened on the goggles. 1101-n3: since 1.8.7 that is root adb over the USB cable (n3_transport.
+    # enable_developer_access), not a command channel, and Stop does not end it (on_stop undoes nothing there; the
+    # USB composition is not persisted), so the note says it stays on until the goggles are switched off and on.
+    # English, the note the rules are written against, also names the copied receiver, its folder, the paused
+    # screen, what Stop does, the driver question of Windows, and that nothing starts at boot.
     import json
     from pathlib import Path
     files = sorted((Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n').glob('*.json'))
     assert len(files) == 15
     for p in files:
         note = json.loads(p.read_text(encoding='utf-8'))[RISK_KEY]
-        assert 'root' in note.lower(), p.stem          # the root channel is named, not hidden
+        assert 'root' in note.lower() and 'adb' in note.lower(), p.stem          # root adb is named, not hidden
     en = json.loads((files[[q.stem for q in files].index('en')]).read_text(encoding='utf-8'))[RISK_KEY]
     low = en.lower()
-    assert 'root command channel' in low
-    assert 'receiver' in low                           # a small receiver is copied to the goggles
-    assert 'pauses the dji screen' in low              # the DJI screen is paused
-    assert 'closes the root command channel' in low    # Stop closes the channel (decision 1)
-    assert 'off and on' in low                         # power-off returns everything
+    assert 'developer access (root adb)' in low and 'over the usb cable' in low
+    assert 'a small receiver is copied into their temporary folder' in low
+    assert 'the dji screen is paused' in low
+    assert 'nothing is written to the system area' in low
+    assert 'stop brings the dji screen back and removes the receiver' in low
+    assert 'stays on until you switch the goggles off and on' in low   # Stop does not close it
+    assert 'closes the root' not in low
+    assert 'usb driver' in low and 'only dji device on usb' in low
     assert 'nothing starts when the goggles are switched on' in low   # nothing at boot
     # the HTML default card carries the same truthful note
     html = (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'screens' / 'goggles.html').read_text(encoding='utf-8')
-    assert 'opens a root command channel on the goggles' in html
+    assert 'turns on developer access (root adb) in the goggles' in html
 
 
 def test_the_screen_asks_the_firmware_before_the_n3_start():

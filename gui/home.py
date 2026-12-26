@@ -57,8 +57,8 @@ E3T_NODRIVER_TEXT = ('DJI goggles found ({name}): a Goggles 3 or a Goggles Integ
 # line and the way to the Goggles screen, where the experimental N3 picture (gui/goggles.n3_stream) lives.
 N3_DEVICE = 'DJI Goggles N3'
 N3_CODE = 'zv300'
-N3_HOME_TEXT = ('DJI Goggles N3 found. N3 support is experimental and community-tested on some firmware. Open '
-                'the Goggles screen to try the experimental N3 picture.')
+N3_HOME_TEXT = ('DJI Goggles N3 found. The PC picture on the N3 is experimental. Open the Goggles screen and press '
+                '"Show my screen on the N3".')
 N3_SCREEN = 'goggles'
 # u161-ux S2 item 4: only the steps that really matter, per detected model (gui/texts.py, diag-a.md section 9)
 from gui.texts import BEFORE_START_BRIDGE as BEFORE_START_VF  # noqa: E402
