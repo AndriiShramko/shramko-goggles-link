@@ -4,8 +4,6 @@ import os
 import sys
 import types
 
-import pytest
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for p in (ROOT, os.path.join(ROOT, 'orchestrator'), os.path.join(ROOT, 'eyepiece-pc')):
     if p not in sys.path:
