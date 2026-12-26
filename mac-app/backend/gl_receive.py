@@ -228,8 +228,10 @@ class GogglesOff(Exception):
 
 class ReachStatus:
     """gl_session's events on the way to service mode, as the tab's lines: each state a `receive` line (phase
-    'waiting_link' while no goggles are on USB, else 'preparing'; message = the state; detail = the last text), each
-    text a `log` line. The app reads both already (GogglesLinkCore/ReceiveStream.swift)."""
+    'waiting_link' while no goggles are on USB, else 'preparing'; message = the state; detail = the last text, but
+    on the waiting_link line only an explicit one: any non-empty detail there replaces the tab's cable advice,
+    ReceiveStream.waitingLinkNotice), each text a `log` line. The app reads both already
+    (GogglesLinkCore/ReceiveStream.swift)."""
 
     def __init__(self, events, clock=time.monotonic):
         self._events, self._clock = events, clock
@@ -248,8 +250,11 @@ class ReachStatus:
 
     def state(self, name, detail=None):
         self.states.append(name)
+        # The last log text (a device line, a guard or busy message) must not become the detail of the
+        # waiting_link line -- the tab shows any non-empty detail in place of its cable advice; only a reason
+        # given explicitly belongs there. The preparing lines keep the last text, as before.
         self._events.emit('receive', phase='waiting_link' if name == 'waiting_usb' else 'preparing', message=name,
-                          detail=detail or self.detail)
+                          detail=(detail or '') if name == 'waiting_usb' else (detail or self.detail))
 
     def silent(self, seconds):
         """service_mode.reach is sure the goggles are silent (SILENT_HINT_S): a `receive` line with message

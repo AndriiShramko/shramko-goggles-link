@@ -743,6 +743,26 @@ class ServiceMode(unittest.TestCase):
         tee = gl_receive.tee_source(types.SimpleNamespace(name='adb', dropped=0, stopped_key='share_paused'), None)
         self.assertEqual(tee.stopped_key, 'share_paused')
 
+    def test_waiting_usb_carries_no_log_text_as_detail(self):
+        # The tab replaces its cable advice with *any* non-empty detail of a waiting_link line
+        # (ReceiveStream.waitingLinkNotice), so the last log text of the way to service mode -- a device line,
+        # a guard or busy message -- must not become that detail; only an explicit reason belongs there.
+        def reach(adb, wait, say, on_state, on_device, sleep, clock, usb, guard, on_silent=None):
+            wait()
+            on_device({'model': 'DJI Goggles 3', 'firmware': '01.00.16.00'})   # -> a "device: ..." log line
+            say('Service mode: looking for the goggles on USB.')
+            on_state('waiting_usb')
+            on_state('enabling_service')
+            raise Refused('service_mode_failed', 'The goggles did not switch to service mode.')
+
+        self.assertEqual(self.choose(reach, FakeAdb('/app/bin/adb'), udp=lambda: 'rndis'), 'rndis')
+        lines = events_of(self.err, 'receive')
+        waiting = [e for e in lines if e['phase'] == 'waiting_link']
+        self.assertEqual([w['message'] for w in waiting], ['waiting_usb'])
+        self.assertEqual(waiting[0]['detail'], '')               # the tab keeps its cable advice
+        preparing = [e for e in lines if e['message'] == 'enabling_service'][0]
+        self.assertIn('Service mode: looking for the goggles', preparing['detail'])   # preparing: unchanged
+
 
 def on_port(bus, ports):
     """A stand-in for a pyusb device at a physical position: the finder reads bus/port_numbers and nothing else."""
