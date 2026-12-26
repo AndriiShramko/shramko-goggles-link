@@ -24,7 +24,7 @@ WinUSB pieces are the proven ones shared with the Goggles 3 / analog paths, not 
     rndis-tcp (video straight to 192.168.60.2:5572) stays in n3_screen as the fallback.
   * shell / push / adb forward: orchestrator/deploy_goggles3.Adb over the USB adb device
     (unpinned while the N3 is the one device on adb, as v0.6.3's _goggles_serial is).
-  * encoder probe and ffmpeg: eyepiece-pc/eyepiece_pc.py.
+  * encoder tests: orchestrator/n3_encode.py (OpenN3Display's own sender first, then FFmpeg).
 
 NOT proven here: nothing in this file was run against a real N3 (no goggles on this PC). The
 chain it drives is proven faithful by the twin (tests/test_n3_screen_twin.py); the driver step
@@ -47,13 +47,6 @@ import time
 import n3_screen
 
 
-ENCODER_PROBES = (                 # gpu_probe.py: the mode, then FFmpeg's encoder with the arguments of the probe
-    ("d3d11-nvenc", ("h264_nvenc", "-preset", "p1", "-tune", "ull", "-zerolatency", "1")),
-    ("qsv-zc", ("h264_qsv", "-preset", "veryfast", "-async_depth", "1")),
-    ("amf-d3d11", ("h264_amf", "-usage", "ultralowlatency", "-quality", "speed")),
-)
-
-
 # adb.exe's own words for "I asked no device", on a line of their own.
 NOBODY_ASKED = re.compile(r"(?m)^(?:adb: )?error: (?:more than one device|device '[^']*' not found|"
                           r"no device with transport id)")
@@ -70,6 +63,8 @@ class RealN3Device(n3_screen.DevicePort):
         self.log = log
         self._adb = None               # deploy_goggles3.Adb over the USB adb device, set lazily
         self._dev_access_ok = False     # enable_developer_access is idempotent: it runs once
+        self.monitor = (0, 0)           # the screen to test: its number for OpenN3Display's sender, and for FFmpeg
+        self._encoder_why = {}          # the last encoder test: mode -> why it does not work here
 
     # -- helpers --
     def _ensure_adb(self):
@@ -284,41 +279,32 @@ class RealN3Device(n3_screen.DevicePort):
         import n3_adb
         return n3_adb.ensure_host_ip(log=self.log)
 
-    def detect_encoder(self, only="", first=True):
-        """The encoder modes that work on this PC, in OpenN3Display's order (gpu_probe.py detect_best_encoder): each one
-        encodes one small picture. [] = none; the chain then stops before anything on the goggles changes. 1.8.7 to
-        1.9.1 asked about Intel only and answered NVIDIA for every other PC, so a PC with an AMD card got no picture."""
-        import subprocess
+    def detect_encoder(self, only="", first=True, skip=()):
+        """The encoder modes that work on this PC, best first (n3_encode.detect). [] = none; the chain then stops before
+        anything on the goggles changes. 1.8.7 to 1.9.1 asked about Intel only, 1.10.0 about FFmpeg's encoders only."""
+        import n3_encode
         try:
-            ff = self.find_ffmpeg()
+            got, self._encoder_why = n3_encode.detect(self.find_ffmpeg, only=only, first=first, skip=skip,
+                                                             log=self.log, monitor=self.monitor)
         except SystemExit as exc:
             raise RuntimeError(str(exc)) from None      # a failed check: nothing was changed on the goggles
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        return got
 
-        def runs(cmd):
-            try:
-                return subprocess.run(cmd, capture_output=True, timeout=12, creationflags=flags).returncode == 0
-            except (OSError, subprocess.TimeoutExpired):
-                return False
-        got, black_only = [], []
-        for mode, args in ENCODER_PROBES:
-            if only and mode != {"nvenc-cpu": "d3d11-nvenc"}.get(only, only):
-                continue
-            if not runs([ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
-                         "color=c=black:s=256x256:r=60:d=0.05", "-frames:v", "1", "-pix_fmt", "nv12",
-                         "-c:v", *args, "-f", "null", "-"]):
-                continue
-            # The card encodes. Now the chain of the stream itself, three pictures of the screen: with an Intel processor
-            # and a screen on an AMD card QSV encodes the black picture but cannot take the screen.
-            real = n3_screen.build_ffmpeg_cmd(ff, only or mode)
-            assert real[-3:] == ["-f", "h264", "pipe:1"]
-            if runs(real[:-3] + ["-frames:v", "3", "-f", "null", "-"]):
-                got.append(only or mode)
-                if first:
-                    break
-            else:
-                black_only.append(only or mode)
-        return got or black_only
+    def encoder_reasons(self):
+        return self._encoder_why
+
+    def encoder_fps(self, encoder, wanted):
+        """The processor gets a rate it keeps up with; a graphics card the usual one."""
+        if encoder.split("/")[0] != "x264":
+            return wanted
+        import n3_encode
+        fps, ms = n3_encode.processor_fps(self.find_ffmpeg(), wanted)
+        self.log("[n3] the processor encodes: %s ms a picture in the test, so %d pictures a second" % (ms, fps))
+        return fps
+
+    def find_sender(self):
+        import n3_encode
+        return n3_encode.sender_path()
 
     def receiver_bytes(self):
         import deploy_goggles3 as deploy
@@ -343,7 +329,31 @@ class RealN3Device(n3_screen.DevicePort):
         return None
 
 
-def run_screen(firmware=None, encoder=None, log=n3_screen.say, dev=None):
+def choose_monitor(cfg, text=None, log=n3_screen.say, analyse=None):
+    """The monitor of this session into `cfg`: `text` as --monitor takes it (a number of --list-monitors or a name), without
+    it the main one, as on Goggles 3. OpenN3Display counts desktop screens over all graphics cards, FFmpeg per card. When
+    the list cannot be read, or has no such monitor, the first screen stays."""
+    try:
+        if analyse is None:
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "eyepiece-pc"))
+            import autotune
+            analyse = autotune.analyse
+        monitors = analyse()["monitors"]
+        wanted = str(text or "").strip().lower()
+        mon = next((m for m in monitors if (str(m["index"]) == wanted or wanted in
+                    (m["name"].lower(), m["name"].lower().split("\\")[-1]) if wanted else m["primary"])), None)
+        if mon is None:
+            log("[n3] there is no monitor %r here: the first one is shown" % text if wanted else
+                "[n3] Windows names no main monitor: the first one is shown")
+            return
+        cfg.output_idx, cfg.dda_output_idx = mon["index"], mon["ddagrab_output_idx"] or 0
+        if len(monitors) > 1:
+            log("[n3] monitor %d of %d: %dx%d on %s" % (mon["index"] + 1, len(monitors), mon["width"], mon["height"], mon["adapter"]))
+    except Exception as exc:  # noqa: BLE001 - the picture of the first screen is better than none
+        log("[n3] the monitors could not be read (%s): the first one is shown" % type(exc).__name__)
+
+
+def run_screen(firmware=None, encoder=None, log=n3_screen.say, dev=None, monitor=None):
     """Entry the launcher calls for the N3 picture button: drive the v0.6.3 chain over real hardware.
 
     The firmware gate has already refused off-list firmware before this is reached (launcher). Default
@@ -356,8 +366,10 @@ def run_screen(firmware=None, encoder=None, log=n3_screen.say, dev=None):
     cfg = n3_screen.N3ScreenConfig(transport="usb-adb")
     if encoder:
         cfg.encoder = encoder
+    choose_monitor(cfg, monitor, log=log)
     if dev is None:
         dev = RealN3Device(firmware=firmware, log=log)
+    dev.monitor = (cfg.output_idx, cfg.output_idx if cfg.dda_output_idx is None else cfg.dda_output_idx)
     screen = n3_screen.N3Screen(dev, cfg, log=log)
     try:
         return screen.run()

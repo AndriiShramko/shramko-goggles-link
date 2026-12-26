@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "orchestrator"))
 
+import n3_encode  # noqa: E402
 import n3_screen  # noqa: E402
 import n3_transport  # noqa: E402
 
@@ -126,34 +127,12 @@ def test_two_phones_are_never_taken_for_goggles():
     assert dev.shell("id")[0] != 0 and all("getprop" in cmd for _who, cmd in dev._adb.ran)
 
 
-@pytest.mark.parametrize("cards, screen, only, want", [       # the cards that encode, the ones that can take the screen
-    ("nvenc qsv", "nvenc qsv", "", ["d3d11-nvenc"]),
-    ("qsv", "qsv", "", ["qsv-zc"]),
-    ("amf", "amf", "", ["amf-d3d11"]),                   # was "d3d11-nvenc" up to 1.9.1
-    ("qsv amf", "amf", "", ["amf-d3d11"]),               # an Intel processor, the screen on the AMD card
-    ("qsv", "", "", ["qsv-zc"]),                         # nobody can now (a locked screen): start as the original does
-    ("", "", "", []),
-    ("nvenc", "nvenc", "nvenc-cpu", ["nvenc-cpu"]),
-    ("nvenc", "nvenc", "amf-d3d11", []),
-])
-def test_the_encoder_is_one_that_works_here(monkeypatch, cards, screen, only, want):
-    dev = device(N3)
-
-    def run(cmd, **_k):
-        card = cmd[cmd.index("-c:v") + 1].replace("h264_", "")
-        assert cmd[-3:] == ["-f", "null", "-"] and "pipe:1" not in cmd and "-frames:v" in cmd    # it ends by itself
-        ok = card in (screen if any("ddagrab" in a for a in cmd) else cards).split()
-        return subprocess.CompletedProcess(cmd, 0 if ok else 1)
-    monkeypatch.setattr(dev, "find_ffmpeg", lambda: "ffmpeg")
-    monkeypatch.setattr(subprocess, "run", run)
-    assert dev.detect_encoder(only=only) == want
-
-
 def test_a_pc_without_ffmpeg_ends_in_a_failed_check(monkeypatch):
     dev = device(N3)
 
     def missing():
         raise SystemExit("ffmpeg not found; set SHRAMKO_FFMPEG")
     monkeypatch.setattr(dev, "find_ffmpeg", missing)
+    monkeypatch.setattr(n3_encode, "probe_sender", lambda *_: (False, "no NVIDIA card"))
     with pytest.raises(RuntimeError, match="ffmpeg not found"):
         dev.detect_encoder()

@@ -122,7 +122,7 @@ class FakeN3(n3_screen.DevicePort):
         self._rec("bind_winusb")
         return True, ""
 
-    def detect_encoder(self, only="", first=True):
+    def detect_encoder(self, only="", first=True, skip=()):
         self._rec("detect_encoder: only=%r" % only)
         return ["d3d11-nvenc"]
 
@@ -160,7 +160,9 @@ class FakeN3(n3_screen.DevicePort):
 # derived from n3_screen's own constants, so if the module's command text, order or waits
 # drift from this transcript the twin fails. Every command, in order, with every wait.
 EXPECTED_USB_ADB = [
-    # run_checks: usb, adb(=enable developer access), compat, analog, encoder, (network skipped)
+    # run_checks: usb (asks adb first: stream_checks.check_usb), adb(=enable developer access), compat, analog, encoder,
+    # (network skipped)
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "usb_state",
     "shell: id; echo DEV=$(getprop ro.product.device)",
     "enable_developer_access",
@@ -190,8 +192,9 @@ EXPECTED_USB_ADB = [
     'sha256sum /data/local/tmp/shramko-n3/n3_video0_rx | cut -d" " -f1',
     # verify_device_receiver: SHA again right before launch
     'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
-    # stop any old receiver of ours (D3: by folder path; pgrep bracketed so it never self-matches)
-    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    # stop any old receiver of ours (D3: by folder path; bracketed so it never matches the shell that runs it), and
+    # before it the helper that brings the DJI screen back after a lost PC (device.py _stop_video0_receiver)
+    "shell: pkill -f '[n]3_v0_restore' 2>/dev/null; pkill -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null || true",
     "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
     # stop_stock_ui
     "shell: setprop dji.glasses_service 0",
@@ -208,7 +211,7 @@ EXPECTED_USB_ADB = [
 ]
 
 EXPECTED_RESTORE = [
-    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    "shell: pkill -f '[n]3_v0_restore' 2>/dev/null; pkill -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null || true",
     "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
     "adb-remove-forward: tcp:5572",
     "shell: rm -rf /data/local/tmp/shramko-n3",
@@ -223,6 +226,7 @@ EXPECTED_RESTORE = [
 # prompt): check_network sets the host address and pings instead of the USB forward; the video
 # goes to 192.168.60.2. Literal transcript, independent of n3_screen's constants.
 EXPECTED_RNDIS = [
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "usb_state",
     "shell: id; echo DEV=$(getprop ro.product.device)",
     "enable_developer_access",
@@ -252,7 +256,7 @@ EXPECTED_RNDIS = [
     'shell: chmod 755 /data/local/tmp/shramko-n3/n3_video0_rx && '
     'sha256sum /data/local/tmp/shramko-n3/n3_video0_rx | cut -d" " -f1',
     'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
-    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    "shell: pkill -f '[n]3_v0_restore' 2>/dev/null; pkill -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null || true",
     "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
     "shell: setprop dji.glasses_service 0",
     "shell: getprop init.svc.dji_glasses",
@@ -280,6 +284,15 @@ def test_twin_start_matches_openn3display_v063_usb_adb_chain():
     ok, msg = screen.start_receiver()
     assert ok, msg
     assert fake.trace == EXPECTED_USB_ADB, "\nGOT:\n  " + "\n  ".join(fake.trace)
+
+
+def test_a_second_start_with_adb_up_never_asks_about_the_usb_driver():
+    """stream_checks.check_usb: goggles that answer over adb need no driver step, so Windows asks nothing (1.10.0 did)."""
+    fake = FakeN3()
+    fake._adb_on = True
+    ok, msg = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None).start_receiver()
+    assert ok, msg
+    assert not {"usb_state", "bind_winusb", "enable_developer_access"} & set(fake.trace)
 
 
 def test_twin_restore_brings_the_dji_screen_back():

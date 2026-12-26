@@ -715,7 +715,8 @@ def usage():
             '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
             '                            goggles over the stock USB link; Ctrl+C stops it, the goggles go back\n'
             '                            to their stock screen and the root command channel is closed\n'
-            '                            optional --n3-encoder=NAME: qsv-zc (Intel), amf-d3d11 (AMD); default NVIDIA\n'
+            '                            optional --n3-encoder=NAME: dxgi-nvenc (NVIDIA), qsv-zc (Intel), amf-d3d11 (AMD), x264 (the\n'
+            '                            processor); without it the best one that works on this PC\n'
             '  --experimental-n3-sweep   N3: probe the fw 11/13 activation wall (body=d6) by sending a short,\n'
             '                            read-only list of command strings and logging how each is answered\n'
             '  --about, --version, --help\n'
@@ -4053,6 +4054,7 @@ def n3_stream_mode(argv):
             % (encoder, ', '.join(n3_screen.SUPPORTED_ENCODERS)))
         return 1
     fw = n3_firmware.canonical(firmware) or firmware
+    log_only(environment_report())     # B-127: up to 1.10.0 a report of an N3 session named no Windows and no graphics card
     dev = n3_transport.RealN3Device(firmware=fw, log=say)
     # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run over an installed
     # Analog FPV (Keep) on this N3. Read-only (getprop + one `ls -d`). The chain asks it after its own checks, when adb
@@ -4077,7 +4079,8 @@ def n3_stream_mode(argv):
                     request_stop=lambda _adb, timeout: dev.emergency_restore(timeout),
                     keep_alive=lambda _adb: None)
     try:
-        return n3_transport.run_screen(firmware=fw, encoder=encoder, log=say, dev=dev)
+        return n3_transport.run_screen(firmware=fw, encoder=encoder, log=say, dev=dev,
+                                       monitor=n3_analog_arg(argv, '--monitor'))
     finally:
         session['streaming'] = False
 
