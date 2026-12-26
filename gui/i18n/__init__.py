@@ -63,6 +63,14 @@ def match(tag, available):
     for cand in (t, region, ALIASES.get(region, ''), parts[0].lower()):
         if cand and cand.lower() in low:
             return low[cand.lower()]
+    # issue #455: a same-language file from another region is closer to the user than English (pt_PT -> pt-BR).
+    # Languages ALIASES names by script keep their own rule (zh_TW must not fall back to zh-Hans), and a tag
+    # without a region already had its language tried above.
+    if len(parts) > 1 and region not in ALIASES:
+        lang = parts[0].lower()
+        for c in available:
+            if c.split('-')[0].lower() == lang:
+                return c
     return None
 
 
