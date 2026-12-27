@@ -1362,11 +1362,8 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
             if foreign_mods.raven_runs(adb, log=lambda s: log('      ' + s)):
                 raise tg_coexist.TgRefused('raven', foreign_mods.RAVEN_TEXT)
             raise tg_coexist.TgRefused('analog_in_memory', ANALOG_IN_MEMORY_TEXT)
-        # B-001: with wtfosG3 left in memory the connection ended some seconds after the picture; a power cycle ends it
-        if kind == 'deploy' and foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s)):
-            if not paused:
-                SESSION['tg_refused'] = True
-            raise tg_coexist.TgRefused('wtfos', foreign_mods.WTFOS_TEXT)
+        if kind == 'deploy':
+            wtfos_gate(adb, log)
         return 'today'
     if not tg_coexist.LOCK.held:            # a caller without main()'s lock L (mac backend; Windows until C1f)
         log('      tinkerglass found; this run holds no analog lock: B6n')
@@ -1419,6 +1416,16 @@ def _vendor_rw(adb, log=print):
     if tg_coexist.vendor_rw_refused(out if isinstance(out, str) else ''):
         log('      /vendor is locked by Analog FPV (tinkerglass) or its lock could not be read: B10, not remounted')
         raise tg_coexist.refusal('B10', bool(SESSION.get('tg_paused')), changed=True)
+
+
+def wtfos_gate(adb, log):
+    """B-001: with wtfosG3 left in memory the goggles dropped the connection some seconds after the picture; a power cycle
+    ends it. Asked twice in one setup: before anything is written, and again after the SELinux write, because under
+    enforcing the PC may not see another program's process (rule E). Read-only. It never sets 'tg_refused': what this run
+    or an earlier round of it owes the goggles (SELinux, the receiver) is still undone by the stop hook, and a run that
+    wrote nothing owes nothing (stop_once)."""
+    if foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s), boot=SESSION.get('boot_id')):
+        raise tg_coexist.TgRefused('wtfos', foreign_mods.WTFOS_TEXT)
 
 
 def deploy(adb, log=print, warn=None, buttons=False, ask=None):
@@ -1481,6 +1488,8 @@ def deploy(adb, log=print, warn=None, buttons=False, ask=None):
             if not _stale_receiver_gone(adb):    # never remount,rw beside it: the unwind below sets back
                 raise SystemExit(STALE_LEFT)
             log('      the earlier receiver has ended')
+        if not SESSION.get('tg_installed'):
+            wtfos_gate(adb, log)        # permissive now, so its process can be seen
         log('[2/6] remount /vendor rw + dirs...')
         _done(DONE_VENDOR_RW)
         _vendor_rw(adb, log=log)        # rule V (C1e): behind the /vendor lock check while tinkerglass is installed

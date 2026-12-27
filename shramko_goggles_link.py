@@ -2655,7 +2655,8 @@ def main(argv=None, hooks=None):
     args.play360_info = play360_info     # contract 15: the sender does not probe the file again
     FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}
-    MODS_SEEN.update(state=None, tries=0, notes=())
+    global MODS_SEEN                     # a new one: a look of the run before that ends late writes into its own
+    MODS_SEEN = {'state': None, 'tries': 0, 'notes': ()}
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
                  % (probe[0], probe[1], os.environ.get(LATPROBE_SESSION_ENV) or '(none: %s not set)'
@@ -3395,8 +3396,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             RECONNECT.update(in_row=dropped, last_code=drop_code(seen, e))
             if dropped >= LINK_DROP_HINT_AT and not hinted:
                 hinted = True
-                # B-001: another program's mod on the goggles is the likelier cause than the cable, so it is said last,
-                # where the window shows it
+                # B-001: another program's mod on the goggles is the likelier cause than the cable, so it is said last;
+                # the window shows it on the waiting card (home.html home-wait-foreign, from the first note's event)
                 say(LINK_DROP_HINT)
                 for text in MODS_SEEN.get('notes') or ():
                     say(text)

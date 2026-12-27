@@ -63,6 +63,8 @@ RAVEN_TEXT = ('Raven is running on these goggles, and only one program can use t
 # mods line have no wtfosG3 and no drop before 64 s. That is a strong sign, not a proof: nobody has measured what drops it.
 # It is not installed there, so a power cycle ends it. Same words as gui/stream.py WTFOS_RUNNING_TEXT (a test keeps them equal).
 WTFOS = 'wtfosg3'
+WTFOS_SAID = []         # the power-on (boot id) this process stopped a start in, see wtfos_in_memory
+DEFAULT_PROP = '/vendor/default.prop'     # wtfosG3 / ThirdParty can name its start file there (tinkerglass other-mods.ts)
 WTFOS_TEXT = ('wtfosG3 / ThirdParty is still running on these goggles, and it can cut the connection after some seconds, '
               'so the PC screen did not start. Switch the goggles off and on, do not start the other program again, '
               'then press Start.')
@@ -177,7 +179,7 @@ def _path_answers(lines, paths):
         elif 'No such file' in ln:
             for p in re.findall(r'/[\w./+-]+', ln):
                 p = p.rstrip(':')
-                if p in got:
+                if p in got and got[p] != 'yes':
                     got[p] = 'no'
     return got
 
@@ -310,7 +312,7 @@ def scan(adb, log=None, limit=SCAN_LIMIT_S, data=None):
 
 def new_memo():
     """One run of the program: what `beside` and `now` already did."""
-    return {'state': None, 'tries': 0}
+    return {'state': None, 'tries': 0, 'notes': ()}
 
 
 def now(adb, say, log, memo):
@@ -338,25 +340,43 @@ def beside(adb, say, log, memo):
 
 
 def memory_command(m):
-    """The short read-only look before a start: does a program of `m` run, and is any of its folders there."""
-    return 'echo run=$(pidof %s 2>/dev/null); ls -1d %s 2>&1; echo memory_check=done' % (
-        ' '.join(m['processes']), ' '.join(m['installed']))
+    """The short read-only look before a start: does a program of `m` run, is any of its folders there, does the goggles'
+    own list of start properties name another start file."""
+    return 'echo run=$(pidof %s 2>/dev/null); ls -1d %s 2>&1; echo prop=$(grep -c "ro[.]boot[.]init_rc" %s 2>&1); echo memory_check=done' % (
+        ' '.join(m['processes']), ' '.join(m['installed']), DEFAULT_PROP)
 
 
-def wtfos_in_memory(adb, log=None):
-    """B-001: True only when wtfosG3 runs on the goggles and every folder of it answered "not there": then it lives in the
-    memory of this power-on alone and a power cycle ends it. Installed, not running, no answer or any doubt: False, the
-    start goes on as before (a refusal there could come back after every power cycle). Never raises."""
+def wtfos_in_memory(adb, log=None, boot=None):
+    """B-001: True only when wtfosG3 runs on the goggles and nothing on them can start it again: then a power cycle ends it.
+
+    The short look (every start, about 0.1 s) finds the process, no folder of it and no other start file. Only then the whole
+    scan is asked (5 s at most): the goggles' own boot library, no start command, no other program. Installed, not running, no
+    answer or any doubt: False, the start goes on as before. `boot` is this power-on's id (/proc boot_id): a program that
+    is there again after the power cycle this program asked for is not refused a second time, so nobody is shut out for good
+    (WTFOS_SAID, per process). Never raises."""
+    def say(text):
+        if log is not None:
+            log(text)
     try:
         m = next(x for x in load()['mods'] if x['id'] == WTFOS)
         lines = [ln.strip() for ln in adb.shell(memory_command(m), timeout=SCAN_LIMIT_S).splitlines()]
-        if not lines or lines[-1] != 'memory_check=done':
+        if not lines or lines[-1] != 'memory_check=done' or not any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines):
             return False
-        runs = any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines)
-        absent = all(v == 'no' for v in _path_answers(lines, m['installed']).values())
-        if runs and log is not None:
-            log('mods: %s runs before the start, %s' % (m['id'], 'only in memory' if absent else 'installed or not read'))
-        return runs and absent
+        absent = all('ls: %s: No such file or directory' % p in lines and p not in lines for p in m['installed'])
+        if not absent or 'prop=0' not in lines:
+            say('mods: %s runs, and it is installed or that could not be read: the start goes on' % m['id'])
+            return False
+        res = scan(adb, log=log)
+        if not res or [(x['id'], state) for x, state in res['mods']] != [(WTFOS, 'running')] or res['gps'] != 'stock' \
+                or res['start'] or res['foreign_libs']:
+            say('mods: %s runs, and something on the goggles may start it: the start goes on' % m['id'])
+            return False
+        if WTFOS_SAID and (boot is None or WTFOS_SAID[-1] != boot):     # no id read: said once, never twice
+            say('mods: %s runs again after a power cycle: the start goes on' % m['id'])
+            return False
+        WTFOS_SAID[:] = [boot]
+        say('mods: %s runs only in the memory of this power-on: the start stops' % m['id'])
+        return True
     except Exception:  # noqa: BLE001 - today's path
         return False
 
