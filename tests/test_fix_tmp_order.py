@@ -240,7 +240,9 @@ def test_open_folder_sends_the_commands_of_1_5_0_plus_the_probe(kind):
         rm = [i for i, c in enumerate(calls) if c.startswith('rm -f /vendor/natartos/')]
         assert calls.count(look) == 2 and calls[rm[0] - 2] == look and len(rm) == 1
         calls[rm[0]] = 'rm -rf /vendor/natartos'
-        calls = [c for c in calls if c != look]
+        # B-133: one read of the loader's state files in /data after the second look; none there, so nothing more
+        assert calls.count(dg.receiver_files.STATE_LOOK) == 1 and dg.receiver_files.STATE_REMOVE not in calls
+        calls = [c for c in calls if c not in (look, dg.receiver_files.STATE_LOOK)]
         end = ' 2>/dev/null; echo left=done'       # and the last list says that it was answered
         assert sum(c.endswith(end) for c in calls) == 1
         calls = [c[:-len('; echo left=done')] if c.endswith(end) else c for c in calls]
