@@ -70,7 +70,7 @@ mirrored to a computer that runs Shramko Goggles Link (way B of the phone apps).
 | **Android** | — | — | — | — | research (#229) | prototype (Shramko Goggles Link for Android); cable route is research |
 | **iPhone** | — | — | — | — | research (#229) | prototype (Shramko Goggles Link for iPhone); through a computer first, cable is research |
 
-N3: in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; we have no N3 and did not check it ourselves. Mac and Linux: not yet.
+N3: in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; try it on yours and press Report a problem in either case, also when it works. Mac and Linux: not yet.
 
 ## Where "Our projects" and "Build it with us" sit in each app (proposal)
 
