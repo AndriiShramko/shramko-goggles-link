@@ -5,6 +5,7 @@ The device is a fake: `Device` holds what lies and runs on the goggles and answe
 the real probe text in a real shell over a folder tree. Every entry of foreign_mods.json is covered by itself, so a new
 vendor needs no new test. No goggles, no adb."""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -22,6 +23,7 @@ import tg_coexist as tc
 import tinkerglass_guard as tgg
 from gui import analog, jsapi, stream
 from test_analog_coexist_1412c import GONE
+from test_fix_tmp_order import Unit
 from test_launcher_passes_tuning import rig  # noqa: F401 - the fixture
 from test_tg_coexist_detect import base
 from watchdog_harness import find_sh
@@ -416,7 +418,209 @@ def test_an_installed_raven_that_does_not_run_starts_as_today(monkeypatch):
         monkeypatch.setitem(dg.SESSION, k, False)
     adb = Gate(base(**GONE), Device(RAVEN))
     dg.coexist_gate(adb, log=lambda *_: None, wd_sha='a' * 64, kind='deploy')
-    assert adb.calls == [tc.TG_STATE]                                         # no extra read before the picture
+    assert adb.calls == [tc.TG_STATE, MEMORY]                                 # one short read more before the picture (B-001)
+
+
+# ---- B-001 (report A-20261227-0006): wtfosG3 left in the goggles' memory cut the connection after 17, 28 and 29 s -------
+MEMORY = fm.memory_command(ENTRY['wtfosg3'])
+WTFOS_DIRS = ENTRY['wtfosg3']['installed']
+SCAN = fm.probe_command(DATA)
+LOADER = {'pluginloaderd': '/data/x/pluginloaderd'}
+
+
+def memory(run='4711', there=(), denied=(), prop='0', tail='memory_check=done'):
+    """The goggles' answer to memory_command, as toybox gives it."""
+    return '\n'.join(['run=%s' % run, *('ls: %s: Permission denied' % p if p in denied else p if p in there else
+                                        'ls: %s: No such file or directory' % p for p in WTFOS_DIRS), 'prop=%s' % prop, tail]) + '\n'
+
+
+class Loaded(Gate):
+    """Goggles with wtfosG3 running: the gate's read, the short look, then the whole scan of `dev`."""
+    def __init__(self, short, dev=None):
+        super().__init__(base(**GONE), dev or Device(procs=LOADER))
+        self.short = short
+
+    def shell(self, cmd, check=False, timeout=60):
+        if cmd != MEMORY:
+            return super().shell(cmd, check, timeout)
+        self.calls.append(cmd)
+        if isinstance(self.short, Exception):
+            raise self.short
+        return self.short
+
+
+@pytest.fixture
+def start_gate(monkeypatch, tmp_path):
+    monkeypatch.setattr(dg, 'ANALOG_SEEN', lambda: False)
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    for k in ('tg_installed', 'selinux_owner', 'tg_paused', 'tg_refused'):
+        monkeypatch.setitem(dg.SESSION, k, False)
+
+    def go(adb, kind='deploy', boot='b1'):
+        log = []
+        monkeypatch.setattr(tc, 'parse_tg_state', lambda out, _p=PARSE: {**_p(out), 'boot_id': boot})
+        try:
+            return dg.coexist_gate(adb, log=log.append, wd_sha='a' * 64, kind=kind), log
+        except tc.TgRefused as e:
+            return e, log
+    return go
+
+
+PARSE = tc.parse_tg_state
+
+
+@pytest.mark.parametrize('run, dev', [
+    ('4711', None), ('4711 4712', None), ('4711', Device(['/vendor/%d/x' % i for i in range(fm.VENDOR_PLAIN)], procs=LOADER)),
+    ('4711', Device(procs=LOADER, ui_libs=['/data/x/plugin.so']))])         # its library in the goggles' screen starts nothing
+def test_wtfos_only_in_memory_stops_the_start_before_anything_is_written(start_gate, run, dev):
+    adb = Loaded(memory(run), dev)
+    e, log = start_gate(adb)
+    assert isinstance(e, tc.TgRefused) and e.code == 'wtfos' and str(e) == stream.WTFOS_RUNNING_TEXT
+    assert adb.calls == [tc.TG_STATE, MEMORY, SCAN]                           # three reads, no write
+    assert dg.SESSION['tg_refused'] is False                                  # what an earlier round owes is still undone
+    assert any('only in the memory of this power-on' in x for x in log)
+
+
+@pytest.mark.parametrize('answer', [
+    memory(''), memory('', there=WTFOS_DIRS), memory('x'), memory(tail=''), '', 'error: closed',
+    'adb timed out after 5 s', OSError('gone'), None, b'run=1'])
+def test_not_running_or_no_answer_starts_as_before_with_one_read(start_gate, answer):
+    adb = Loaded(answer)
+    assert start_gate(adb)[0] == 'today' and adb.calls == [tc.TG_STATE, MEMORY]
+
+
+@pytest.mark.parametrize('answer', [
+    memory(there=WTFOS_DIRS[:1]), memory(denied=WTFOS_DIRS[:1]), memory(prop='1'),
+    memory(prop='grep: /vendor/default.prop: Permission denied'),
+    memory() .replace('run=', '%s\nrun=' % WTFOS_DIRS[0])])                    # a path answered twice: there wins
+def test_an_installed_wtfos_starts_as_before(start_gate, answer):
+    adb = Loaded(answer)
+    assert start_gate(adb)[0] == 'today' and adb.calls == [tc.TG_STATE, MEMORY]
+
+
+@pytest.mark.parametrize('dev', [
+    Device(procs=LOADER, gps='e' * 64), Device(procs=LOADER, gps='e' * 64, gps_words=['pluginloader', 'thirdparty']),
+    Device(procs=LOADER, gps=None), Device([DATA['start_command']], procs=LOADER, start=['wtfos']),
+    Device([DATA['start_command']], procs=LOADER), Device(['/vendor/openg3/x'], procs=LOADER), Device(['/data/raven/raven.conf'], procs=LOADER),
+    Device(['/vendor/%d/x' % i for i in range(fm.VENDOR_PLAIN + 1)], procs=LOADER), Device(procs=LOADER, denied=['/vendor']),
+    Device(), 'adb timed out after 5 s', OSError('gone')])
+def test_a_wtfos_that_something_may_start_again_is_never_refused(start_gate, dev):
+    adb = Loaded(memory(), dev)                     # adversary A: the refusal would come back after every power cycle
+    assert start_gate(adb)[0] == 'today' and adb.calls == [tc.TG_STATE, MEMORY, SCAN]
+
+
+def test_nobody_is_shut_out_for_good(start_gate):
+    """Whatever starts it: after the power cycle this program asked for, the same finding starts as before."""
+    assert start_gate(Loaded(memory()), boot='b1')[0].code == 'wtfos'
+    assert start_gate(Loaded(memory()), boot='b1')[0].code == 'wtfos'          # no power cycle yet: said again
+    assert start_gate(Loaded(memory()), boot='b2')[0] == 'today'
+    assert start_gate(Loaded(memory()), boot='b3')[0] == 'today'
+    fm._asked_file().unlink()
+    assert start_gate(Loaded(memory()), boot=None)[0].code == 'wtfos'           # the power-on's id was not read
+    assert start_gate(Loaded(memory()), boot=None)[0] == 'today'
+
+
+def test_the_question_is_remembered_in_a_file_for_a_day(start_gate):
+    """Adversary round 2: on a Mac and in a console every start is a new process, so nothing may live in its memory only."""
+    assert start_gate(Loaded(memory()), boot='b1')[0].code == 'wtfos'
+    f = fm._asked_file()
+    assert f.read_text(encoding='ascii') == 'b1' and f.parent.name == 'ShramkoGogglesLink'
+    assert [k for k, v in vars(fm).items() if isinstance(v, list)] == []          # no such memory in the module
+    old = f.stat().st_mtime - fm.ASKED_S - 5
+    assert start_gate(Loaded(memory()), boot='b2')[0] == 'today'
+    os.utime(f, (old, old))
+    assert start_gate(Loaded(memory()), boot='b3')[0].code == 'wtfos'             # another day, another finding
+
+
+def test_a_pc_that_cannot_remember_never_stops_a_start(start_gate, monkeypatch, tmp_path):
+    (tmp_path / 'file').write_text('x')
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'file'))                    # no folder can be made in it
+    adb = Loaded(memory())
+    e, log = start_gate(adb)
+    assert e == 'today'
+    # Windows says "no such file" for a path through a file, POSIX "not a directory": there it counts as asked already
+    assert os.name != 'nt' or any('cannot remember' in x for x in log)
+
+
+def test_a_wtfos_that_starts_late_is_refused_once_a_day_too(start_gate):
+    """Adversary round 3: the look before the picture finds nothing, wtfosG3 comes up later and round 2 of the same Start sees it."""
+    assert start_gate(Loaded(memory()), boot='b1')[0].code == 'wtfos'
+    for boot in ('b2', 'b3'):
+        assert start_gate(Loaded(memory('')), boot=boot)[0] == 'today'
+        assert start_gate(Loaded(memory()), boot=boot)[0] == 'today'
+
+
+def test_an_uninstall_is_not_stopped_by_wtfos(start_gate):
+    adb = Loaded(memory())
+    assert start_gate(adb, kind='uninstall')[0] == 'today' and adb.calls == [tc.TG_STATE]
+
+
+class WtfosUnit(Unit):
+    """The setup tests' Goggles 3 with wtfosG3 in memory; blind=True: its process is seen only once SELinux is permissive."""
+    def __init__(self, blind, silent=0):
+        super().__init__(closed=False)
+        self.blind, self.silent, self.scan_dev = blind, silent, Device(procs=LOADER)
+
+    def shell(self, cmd, check=False, timeout=60):
+        if cmd == MEMORY:
+            self.calls.append(cmd)
+            self.silent -= 1
+            return '' if self.silent >= 0 else memory('' if self.blind and self._enforcing() else '4711')
+        if cmd == SCAN:
+            self.calls.append(cmd)
+            return self.scan_dev.answer()
+        return super().shell(cmd, check, timeout)
+
+
+@pytest.fixture
+def session(monkeypatch, tmp_path):
+    for k, v in {**dg.SESSION, **dg.RUN_FLAGS, 'selinux_wrote': False, 'selinux_addr': None, 'blocked': False,
+                 'receiver_started': False}.items():
+        monkeypatch.setitem(dg.SESSION, k, v)
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+
+
+def test_wtfos_seen_only_under_permissive_stops_the_setup_and_the_protection_comes_back(session):
+    adb, log = WtfosUnit(blind=True), []
+    with pytest.raises(tc.TgRefused) as e:
+        dg.deploy(adb, log=log.append)
+    assert e.value.code == 'wtfos' and adb.calls.count(MEMORY) == 2
+    assert not any('remount,rw' in c or 'inject.sh' in c and 'setsid' in c or c.startswith('push ') and 'natartos_watchdog' not in c
+                   for c in adb.calls), adb.calls                              # nothing installed, nothing injected
+    assert adb._enforcing() and dg.SESSION['selinux_wrote'] is False
+
+
+def test_a_refusal_in_a_later_round_still_undoes_the_earlier_one(session):
+    """Review and adversary: round 1's look got no answer and its receiver ran; the lost link left SELinux permissive."""
+    adb, log = WtfosUnit(blind=False, silent=2), []
+    dg.deploy(adb, log=log.append)
+    assert not adb._enforcing() and dg.SESSION['selinux_wrote'] is True
+    dg.SESSION['receiver_started'] = False                                     # the lost-path stop, no answer over adb
+    with pytest.raises(tc.TgRefused) as e:
+        dg.deploy(adb, log=log.append)
+    assert e.value.code == 'wtfos'
+    del log[:]
+    dg.stop_receiver(adb, log=log.append)                                      # the launcher's finally
+    assert adb._enforcing() and dg.SESSION['selinux_wrote'] is False
+    assert not any('changed nothing' in x for x in log)
+
+
+def test_the_memory_look_only_reads_and_works_in_a_real_shell(tmp_path):
+    assert not re.search(r'[^2]>|\b(rm|mv|cp|kill|setprop|start|stop|chmod|mount|echo [^rm])\b', MEMORY)
+    sh = find_sh()
+    if not sh:
+        pytest.skip('no sh')
+    (tmp_path / 'pidof').write_bytes(b'#!/bin/sh\necho 4711\n')
+    env = {**os.environ, 'PATH': str(tmp_path) + os.pathsep + os.environ['PATH']}
+    r = subprocess.run([sh, '-c', 'PATH="%s:$PATH"; chmod +x "%s/pidof"; %s' % (
+        (tmp_path.as_posix(),) * 2 + (MEMORY,))], capture_output=True, text=True, env=env, timeout=30)
+    lines = r.stdout.splitlines()
+    assert lines[0].startswith('run=') and lines[-1] == 'memory_check=done' and len(lines) == len(WTFOS_DIRS) + 3
+
+
+def test_wtfos_words_are_the_same_everywhere():
+    assert stream.WTFOS_RUNNING_TEXT == fm.WTFOS_TEXT and stream._KNOWN[fm.WTFOS_TEXT] == 'py.stream.wtfos_running'
+    assert ENTRY['wtfosg3']['name'] in fm.WTFOS_TEXT and fm.note_of(fm.WTFOS_TEXT) is None
 
 
 def test_ravens_words_are_the_same_everywhere():
@@ -478,7 +682,8 @@ def test_home_shows_it_in_every_language():
     home = (ROOT / 'gui' / 'ui' / 'screens' / 'home.html').read_text(encoding='utf-8')
     need = {'home.foreign_mod': ('{name}', '{how}'), 'home.foreign_running': ('{name}',),
             'home.foreign_how_button': ('{program}', '{button}'), 'home.foreign_how_file': ('{program}', '{button}'),
-            'home.foreign_how_own': (), 'home.foreign_how_page': ('{program}',), 'py.stream.raven_running': ('More > Uninstall Raven', 'Remove RAVEN')}
+            'home.foreign_how_own': (), 'home.foreign_how_page': ('{program}',), 'py.stream.raven_running': ('More > Uninstall Raven', 'Remove RAVEN'),
+            'py.stream.wtfos_running': ('wtfosG3 / ThirdParty',)}
     tables = sorted((ROOT / 'gui' / 'ui' / 'i18n').glob('*.json'))
     assert len(tables) == 15
     for p in tables:
@@ -491,8 +696,10 @@ def test_home_shows_it_in_every_language():
     assert (en['home.foreign_mod'], en['home.foreign_running']) == (fm.INSTALLED, fm.RUNNING)
     assert {k: en['home.foreign_how_' + k] for k in fm.HOW} == fm.HOW
     assert "'foreign_mod'" in jsapi.EVENTS['notice'] and 'home.foreign_mod' in jsapi.EVENTS['notice']
-    for el in ('home-pic-foreign', 'home-err-foreign'):
-        assert 'id="%s" hidden' % el in home and 'id="%s-text"' % el in home
+    for el in ('home-wait-foreign', 'home-pic-foreign', 'home-err-foreign'):
+        assert re.search('id="%s"[^>]* hidden>' % el, home) and 'id="%s-text"' % el in home
+    assert "for (const el of ['home-wait-foreign', 'home-pic-foreign', 'home-err-foreign'])" in home      # and it is filled
+    assert 'id="home-wait-foreign" data-when="starting waiting"' in home      # not beside the stop, which goes on by itself
     assert 'foreign = []; showForeign();' in home            # a new start begins without the last one's note
 
 

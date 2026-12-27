@@ -5,7 +5,8 @@ One read-only shell command (probe_command), its answer (parse), what it means (
 so for a problem report (report_line), and one plain note per mod (notes). Which programs and which words: the data
 file foreign_mods.json; a new vendor is one entry there. Design and sources: docs/wip/190-foreign-mods.md.
 
-It only informs. Nothing here changes what a start does:
+It informs, and one program stops a start (wtfos_in_memory: B-001, wtfosG3 left in the goggles' memory). The scan itself
+changes nothing a start does:
 - the launcher runs it beside the running picture (`beside`), after the first picture is on the display, in its own
   thread, so no start waits for it; after a failed setup, and where the start is refused anyway (Raven), it is waited for;
 - it writes nothing on the goggles, and every failure (no answer, too slow, refused, unreadable data file) is one log
@@ -21,9 +22,11 @@ Names: the goggles compare the names in the folders with the known ones themselv
 others. So no name of a person's file reaches the log or a report, and a name with a line break cannot pose as an answer.
 """
 import json
+import os
 import re
 import threading
 import time
+from pathlib import Path
 
 import receiver_files
 from _paths import resource_path
@@ -57,6 +60,18 @@ NOTE_PART = ' on these goggles. It and the PC screen can disturb each other'    
 RAVEN_TEXT = ('Raven is running on these goggles, and only one program can use their screen, so the PC screen did not '
               'start. Remove Raven first: on the goggles press "More > Uninstall Raven", or in its web flasher press '
               '"Remove RAVEN". Then switch the goggles off and on and start again.')
+# B-001 (report A-20261227-0006): wtfosG3 left in the goggles' memory by another program. The picture came at 90-97
+# pictures a second and the goggles dropped the connection after 17, 28 and 29 s, every time; the five other reports with a
+# mods line have no wtfosG3 and no drop before 64 s. That is a strong sign, not a proof: nobody has measured what drops it.
+# It is not installed there, so a power cycle ends it. Same words as gui/stream.py WTFOS_RUNNING_TEXT (a test keeps them equal).
+WTFOS = 'wtfosg3'
+ASKED = 'wtfos-power-cycle.txt'     # in the program's data folder: the power-on in which a start was stopped (wtfos_in_memory)
+ASKED_S = 24 * 3600     # so a program that starts by itself in a way nobody knows costs one power cycle a day, never the picture
+VENDOR_PLAIN = 8        # names in /vendor the usual list lacks, on all nine goggles whose scan we have (reports and ours)
+DEFAULT_PROP = '/vendor/default.prop'     # wtfosG3 / ThirdParty can name its start file there (tinkerglass other-mods.ts)
+WTFOS_TEXT = ('wtfosG3 / ThirdParty is still running on these goggles, and it can cut the connection after some seconds, '
+              'so the PC screen did not start. Switch the goggles off and on, do not start the other program again, '
+              'then press Start.')
 
 _data = None
 
@@ -168,7 +183,7 @@ def _path_answers(lines, paths):
         elif 'No such file' in ln:
             for p in re.findall(r'/[\w./+-]+', ln):
                 p = p.rstrip(':')
-                if p in got:
+                if p in got and got[p] != 'yes':
                     got[p] = 'no'
     return got
 
@@ -301,7 +316,7 @@ def scan(adb, log=None, limit=SCAN_LIMIT_S, data=None):
 
 def new_memo():
     """One run of the program: what `beside` and `now` already did."""
-    return {'state': None, 'tries': 0}
+    return {'state': None, 'tries': 0, 'notes': ()}
 
 
 def now(adb, say, log, memo):
@@ -312,7 +327,8 @@ def now(adb, say, log, memo):
     res = scan(adb, log=log)
     memo['state'] = 'done' if res else None
     try:
-        for text in notes(res):
+        memo['notes'] = notes(res)
+        for text in memo['notes']:
             say(text)
     except Exception:  # noqa: BLE001 - a note is never a reason to stop
         pass
@@ -325,6 +341,81 @@ def beside(adb, say, log, memo):
     th = threading.Thread(target=now, args=(adb, say, log, memo), name='ggl-mods', daemon=True)
     th.start()
     return th
+
+
+def memory_command(m):
+    """The short read-only look before a start: does a program of `m` run, is any of its folders there, does the goggles'
+    own list of start properties name another start file."""
+    return 'echo run=$(pidof %s 2>/dev/null); ls -1d %s 2>&1; echo prop=$(grep -c "ro[.]boot[.]init_rc" %s 2>&1); echo memory_check=done' % (
+        ' '.join(m['processes']), ' '.join(m['installed']), DEFAULT_PROP)
+
+
+def _asked_file():
+    return Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / ASKED
+
+
+def _asked():
+    """The power-on (boot id, or 'unread') a start was stopped in during the last day, else None. A file, because on a Mac and
+    in a console every start is a new process. There but not readable: said already, so the start goes on."""
+    f = _asked_file()
+    try:
+        if time.time() - f.stat().st_mtime >= ASKED_S:
+            return None
+        return f.read_text(encoding='ascii').strip() or 'unread'
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return 'unread'
+
+
+def _ask(boot):
+    """Remember it; False when that is not possible (then no start is stopped: it could not be told from the next one)."""
+    try:
+        f = _asked_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(boot or 'unread', encoding='ascii')
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def wtfos_in_memory(adb, log=None, boot=None):
+    """B-001: True only when wtfosG3 runs on the goggles and nothing on them can start it again: then a power cycle ends it.
+
+    The short look (every start, about 0.1 s) finds the process, no folder of it and no other start file. Only then the whole
+    scan is asked (5 s at most): the goggles' own boot library, no start command, no other program, no new name in /vendor.
+    Installed, not running, no answer or any doubt: False, the start goes on as before. `boot` is this power-on's id (/proc
+    boot_id): a program that is there again after the power cycle this program asked for is not refused a second time within
+    a day, so nobody is shut out for good (_asked; nothing deletes that file early: a program that starts late would be
+    refused again in every power-on). Never raises."""
+    def say(text):
+        if log is not None:
+            log(text)
+    try:
+        m = next(x for x in load()['mods'] if x['id'] == WTFOS)
+        lines = [ln.strip() for ln in adb.shell(memory_command(m), timeout=SCAN_LIMIT_S).splitlines()]
+        if not lines or lines[-1] != 'memory_check=done' or not any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines):
+            return False
+        absent = all('ls: %s: No such file or directory' % p in lines and p not in lines for p in m['installed'])
+        if not absent or 'prop=0' not in lines:
+            say('mods: %s runs, and it is installed or that could not be read: the start goes on' % m['id'])
+            return False
+        res = scan(adb, log=log)
+        if not res or [(x['id'], state) for x, state in res['mods']] != [(WTFOS, 'running')] or res['gps'] != 'stock' \
+                or res['start'] or res['vendor'] is None or res['vendor'] > VENDOR_PLAIN:     # a library loaded now starts nothing
+            say('mods: %s runs, and something on the goggles may start it: the start goes on' % m['id'])
+            return False
+        asked = _asked()
+        if asked is not None and (boot is None or asked != boot):     # no id read: asked once, never twice
+            say('mods: %s runs again after a power cycle: the start goes on' % m['id'])
+            return False
+        if not _ask(boot):
+            say('mods: %s runs, and this PC cannot remember a stopped start: the start goes on' % m['id'])
+            return False
+        say('mods: %s runs only in the memory of this power-on: the start stops' % m['id'])
+        return True
+    except Exception:  # noqa: BLE001 - today's path
+        return False
 
 
 def raven_runs(adb, log=None):

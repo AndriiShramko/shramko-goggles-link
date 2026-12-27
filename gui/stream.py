@@ -96,6 +96,10 @@ ANALOG_GATE_TEXTS = {'after_try': ANALOG_AFTER_TRY_TEXT, 'keep': ANALOG_KEEP_TEX
 RAVEN_RUNNING_TEXT = ('Raven is running on these goggles, and only one program can use their screen, so the PC screen did not '
                       'start. Remove Raven first: on the goggles press "More > Uninstall Raven", or in its web flasher press '
                       '"Remove RAVEN". Then switch the goggles off and on and start again.')
+# B-001: wtfosG3 left in the goggles' memory. = orchestrator/foreign_mods.py WTFOS_TEXT (pinned equal by a test)
+WTFOS_RUNNING_TEXT = ('wtfosG3 / ThirdParty is still running on these goggles, and it can cut the connection after some '
+                      'seconds, so the PC screen did not start. Switch the goggles off and on, do not start the other '
+                      'program again, then press Start.')
 # 172-keep-screen: a PC screen start on goggles with Analog FPV (Keep) asks P1 (orchestrator/tg_coexist.py TEXTS['P1'],
 # the same words; tests/test_gui_keep_screen_172.py pins them) instead of the Remove text. The page (shell.html
 # analogPause) shows it with Continue / Cancel; Continue = home.pause_analog(True), then the same start again.
@@ -300,6 +304,7 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           ANALOG_KEEP_TEXT: 'analog_keep', ANALOG_KEEP_MODEL_TEXT: 'analog_keep_model',
           ANALOG_POWER_CYCLE_TEXT: 'analog_power_cycle',   # lane 171-analog 6a item 1
           RAVEN_RUNNING_TEXT: 'raven_running',                                                # lane 190 H1
+          WTFOS_RUNNING_TEXT: 'wtfos_running',                                                # B-001
           ANALOG_PAUSE_TEXT: 'analog_pause',                                                  # 172-keep-screen
           ANALOG_PAUSE_END_TEXT: 'analog_pause_end',                                          # 172-c m5
           RECEIVING_TEXT: 'receiving'}                                                        # lane 181-recv

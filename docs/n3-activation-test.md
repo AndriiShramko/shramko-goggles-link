@@ -1,6 +1,6 @@
 # Call for N3 owners: a 10-minute USB test
 
-The N3 is in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; we have no N3 and did not check it ourselves. Owners can help the research with the experimental tools (off by default).
+The N3 is in beta since 1.7.2: the PC screen starts from the window on firmware 01.00.0900; try it on yours and press Report a problem in either case, also when it works. Owners can help the research with the experimental tools (off by default).
 If you own **DJI Goggles N3** and a Windows PC, you can help us with one short test.
 Nothing needs to work perfectly — a report that says "it did not work, here is the log" is just
 as valuable, because the log tells us what to fix next.
