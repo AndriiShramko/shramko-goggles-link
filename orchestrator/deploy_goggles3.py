@@ -1418,13 +1418,13 @@ def _vendor_rw(adb, log=print):
         raise tg_coexist.refusal('B10', bool(SESSION.get('tg_paused')), changed=True)
 
 
-def wtfos_gate(adb, log):
+def wtfos_gate(adb, log, sure=False):
     """B-001: with wtfosG3 left in memory the goggles dropped the connection some seconds after the picture; a power cycle
     ends it. Asked twice in one setup: before anything is written, and again after the SELinux write, because under
     enforcing the PC may not see another program's process (rule E). Read-only. It never sets 'tg_refused': what this run
     or an earlier round of it owes the goggles (SELinux, the receiver) is still undone by the stop hook, and a run that
     wrote nothing owes nothing (stop_once)."""
-    if foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s), boot=SESSION.get('boot_id')):
+    if foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s), boot=SESSION.get('boot_id'), sure=sure):
         raise tg_coexist.TgRefused('wtfos', foreign_mods.WTFOS_TEXT)
 
 
@@ -1489,7 +1489,7 @@ def deploy(adb, log=print, warn=None, buttons=False, ask=None):
                 raise SystemExit(STALE_LEFT)
             log('      the earlier receiver has ended')
         if not SESSION.get('tg_installed'):
-            wtfos_gate(adb, log)        # permissive now, so its process can be seen
+            wtfos_gate(adb, log, sure=True)        # permissive now, so its process can be seen
         log('[2/6] remount /vendor rw + dirs...')
         _done(DONE_VENDOR_RW)
         _vendor_rw(adb, log=log)        # rule V (C1e): behind the /vendor lock check while tinkerglass is installed

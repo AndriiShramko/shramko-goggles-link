@@ -22,9 +22,11 @@ Names: the goggles compare the names in the folders with the known ones themselv
 others. So no name of a person's file reaches the log or a report, and a name with a line break cannot pose as an answer.
 """
 import json
+import os
 import re
 import threading
 import time
+from pathlib import Path
 
 import receiver_files
 from _paths import resource_path
@@ -63,7 +65,9 @@ RAVEN_TEXT = ('Raven is running on these goggles, and only one program can use t
 # mods line have no wtfosG3 and no drop before 64 s. That is a strong sign, not a proof: nobody has measured what drops it.
 # It is not installed there, so a power cycle ends it. Same words as gui/stream.py WTFOS_RUNNING_TEXT (a test keeps them equal).
 WTFOS = 'wtfosg3'
-WTFOS_SAID = []         # the power-on (boot id) this process stopped a start in, see wtfos_in_memory
+ASKED = 'wtfos-power-cycle.txt'     # in the program's data folder: the power-on in which a start was stopped (wtfos_in_memory)
+ASKED_S = 24 * 3600     # so a program that starts by itself in a way nobody knows costs one power cycle a day, never the picture
+VENDOR_PLAIN = 8        # names in /vendor the usual list lacks, on all nine goggles whose scan we have (reports and ours)
 DEFAULT_PROP = '/vendor/default.prop'     # wtfosG3 / ThirdParty can name its start file there (tinkerglass other-mods.ts)
 WTFOS_TEXT = ('wtfosG3 / ThirdParty is still running on these goggles, and it can cut the connection after some seconds, '
               'so the PC screen did not start. Switch the goggles off and on, do not start the other program again, '
@@ -346,21 +350,55 @@ def memory_command(m):
         ' '.join(m['processes']), ' '.join(m['installed']), DEFAULT_PROP)
 
 
-def wtfos_in_memory(adb, log=None, boot=None):
+def _asked_file():
+    return Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / ASKED
+
+
+def _asked():
+    """The power-on (boot id, or 'unread') a start was stopped in during the last day, else None. A file, because on a Mac and
+    in a console every start is a new process. There but not readable: said already, so the start goes on."""
+    f = _asked_file()
+    try:
+        if time.time() - f.stat().st_mtime >= ASKED_S:
+            return None
+        return f.read_text(encoding='ascii').strip() or 'unread'
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return 'unread'
+
+
+def _ask(boot):
+    """Remember it; False when that is not possible (then no start is stopped: it could not be told from the next one)."""
+    try:
+        f = _asked_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(boot or 'unread', encoding='ascii')
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def wtfos_in_memory(adb, log=None, boot=None, sure=False):
     """B-001: True only when wtfosG3 runs on the goggles and nothing on them can start it again: then a power cycle ends it.
 
     The short look (every start, about 0.1 s) finds the process, no folder of it and no other start file. Only then the whole
-    scan is asked (5 s at most): the goggles' own boot library, no start command, no other program. Installed, not running, no
-    answer or any doubt: False, the start goes on as before. `boot` is this power-on's id (/proc boot_id): a program that
-    is there again after the power cycle this program asked for is not refused a second time, so nobody is shut out for good
-    (WTFOS_SAID, per process). Never raises."""
+    scan is asked (5 s at most): the goggles' own boot library, no start command, no other program, no new name in /vendor.
+    Installed, not running, no answer or any doubt: False, the start goes on as before. `boot` is this power-on's id (/proc
+    boot_id): a program that is there again after the power cycle this program asked for is not refused a second time within
+    a day, so nobody is shut out for good (_asked). `sure`: SELinux is permissive, so "not running" is a fact and the power
+    cycle did its work: the next finding is a new one. Never raises."""
     def say(text):
         if log is not None:
             log(text)
     try:
         m = next(x for x in load()['mods'] if x['id'] == WTFOS)
         lines = [ln.strip() for ln in adb.shell(memory_command(m), timeout=SCAN_LIMIT_S).splitlines()]
-        if not lines or lines[-1] != 'memory_check=done' or not any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines):
+        if not lines or lines[-1] != 'memory_check=done':
+            return False
+        if not any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines):
+            if sure and lines[0] == 'run=':
+                _asked_file().unlink(missing_ok=True)
             return False
         absent = all('ls: %s: No such file or directory' % p in lines and p not in lines for p in m['installed'])
         if not absent or 'prop=0' not in lines:
@@ -368,13 +406,16 @@ def wtfos_in_memory(adb, log=None, boot=None):
             return False
         res = scan(adb, log=log)
         if not res or [(x['id'], state) for x, state in res['mods']] != [(WTFOS, 'running')] or res['gps'] != 'stock' \
-                or res['start'] or res['foreign_libs']:
+                or res['start'] or res['vendor'] is None or res['vendor'] > VENDOR_PLAIN:     # a library loaded now starts nothing
             say('mods: %s runs, and something on the goggles may start it: the start goes on' % m['id'])
             return False
-        if WTFOS_SAID and (boot is None or WTFOS_SAID[-1] != boot):     # no id read: said once, never twice
+        asked = _asked()
+        if asked is not None and (boot is None or asked != boot):     # no id read: asked once, never twice
             say('mods: %s runs again after a power cycle: the start goes on' % m['id'])
             return False
-        WTFOS_SAID[:] = [boot]
+        if not _ask(boot):
+            say('mods: %s runs, and this PC cannot remember a stopped start: the start goes on' % m['id'])
+            return False
         say('mods: %s runs only in the memory of this power-on: the start stops' % m['id'])
         return True
     except Exception:  # noqa: BLE001 - today's path
