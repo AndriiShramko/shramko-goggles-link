@@ -35,7 +35,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
-__version__ = '1.10.1'
+__version__ = '1.10.2'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -2655,7 +2655,7 @@ def main(argv=None, hooks=None):
     args.play360_info = play360_info     # contract 15: the sender does not probe the file again
     FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}
-    MODS_SEEN.update(state=None, tries=0)
+    MODS_SEEN.update(state=None, tries=0, notes=())
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
                  % (probe[0], probe[1], os.environ.get(LATPROBE_SESSION_ENV) or '(none: %s not set)'
@@ -3019,7 +3019,7 @@ LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped
 DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)
 # what the report file says about this run's reconnects (feedback group 2, technical; no names, no paths)
 RECONNECT = {'count': 0, 'in_row': 0, 'last_code': None}
-MODS_SEEN = {'state': None, 'tries': 0}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
+MODS_SEEN = {'state': None, 'tries': 0, 'notes': ()}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
 # B-001 (lead): after a stream the goggles may stay on their home screen (stock USB mode) and reach_service_mode sent
 # 0x64 for ever. stream_rounds sets the limit 's' (deploy_goggles3.REACH_AGAIN_S) around the reach of a round after a
 # stream; None = no limit (every other caller, and the stop round after LINK_DROP_LAST).
@@ -3395,7 +3395,11 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             RECONNECT.update(in_row=dropped, last_code=drop_code(seen, e))
             if dropped >= LINK_DROP_HINT_AT and not hinted:
                 hinted = True
+                # B-001: another program's mod on the goggles is the likelier cause than the cable, so it is said last,
+                # where the window shows it
                 say(LINK_DROP_HINT)
+                for text in MODS_SEEN.get('notes') or ():
+                    say(text)
             if dropped >= LINK_DROP_MAX:     # no reconnect: the next round only reaches the goggles for the stop
                 log_only('short connections in a row: %d; last code: %s; no reconnect'
                          % (dropped, RECONNECT['last_code'] or 'none'))

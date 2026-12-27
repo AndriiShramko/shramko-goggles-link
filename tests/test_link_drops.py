@@ -41,6 +41,18 @@ def test_five_short_connections_stop_after_the_sixth_reach_and_before_a_sixth_in
     assert ended[1] < r.said.index(sl.LINK_DROP_HINT) < ended[2]                  # at the 2nd short one
 
 
+def test_the_other_program_on_the_goggles_is_named_after_the_cable_hint(counted, monkeypatch):
+    note = 'wtfosG3 / ThirdParty is running on these goggles. ...'
+    monkeypatch.setattr(sl, 'MODS_SEEN', {'state': None, 'tries': 0, 'notes': ['of the run before']})
+
+    def found(args, clock):                  # the look beside the picture found it (foreign_mods.now)
+        sl.MODS_SEEN['notes'] = [note]
+        clock[0] += 15
+    r = counted(*[found] * 3)
+    assert 'of the run before' not in r.said
+    assert r.said[r.said.index(sl.LINK_DROP_HINT) + 1] == note and r.said.count(note) == 1
+
+
 def test_long_connections_give_no_hint_and_no_stop(counted):
     r = counted(*[lasting(600)] * 7)
     assert isinstance(r.end, Enough) and r.deploys == 8 and sl.LINK_DROP_HINT not in r.said

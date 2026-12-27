@@ -233,7 +233,10 @@ def test_open_folder_sends_the_commands_of_1_5_0_plus_the_probe(kind):
     tg = [i for i, c in enumerate(calls) if c.startswith(TG_HEAD)]
     assert len(tg) == 1
     assert not any(WRITES.search(c) for c in calls[:tg[0]]) and tg[0] < calls.index(dg.WD_STOP)
-    calls = [c for i, c in enumerate(calls) if i not in tg]      # the rest is 1.5.0's list, byte for byte
+    # B-001: a deploy asks right after it, before any write, whether wtfosG3 is left in memory (one read-only command)
+    look = [i for i, c in enumerate(calls) if c.endswith('echo memory_check=done')]
+    assert look == ([tg[0] + 1] if kind == 'deploy' else []) and not any(WRITES.search(calls[i]) for i in look)
+    calls = [c for i, c in enumerate(calls) if i not in tg + look]      # the rest is 1.5.0's list, byte for byte
     assert calls.count(PROBE) == 1 and calls[calls.index(PROBE) - 1] == dg.WD_STOP
     if kind == 'uninstall':      # lane 190: two reads of the receiver folder, and our files by name, not `rm -rf`
         look = dg.receiver_files.LOOK

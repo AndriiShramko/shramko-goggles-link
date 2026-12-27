@@ -107,6 +107,11 @@ IN_MEMORY = {
 }
 
 
+# B-001: a start that goes on as today asks one short read more, whether wtfosG3 is left in memory (read-only; this StateAdb
+# does not answer it, and no answer is today's path; tests/test_190_foreign_mods.py has the answers)
+WTFOS_LOOK = foreign_mods.memory_command(next(m for m in foreign_mods.load()['mods'] if m['id'] == foreign_mods.WTFOS))
+
+
 @pytest.mark.parametrize('name', sorted(IN_MEMORY))
 def test_folder_gone_with_the_analog_in_memory_refuses_with_the_power_cycle_text(name, session, monkeypatch):
     got, calls = gate(base(**dict(GONE, **IN_MEMORY[name])), monkeypatch)
@@ -120,7 +125,7 @@ def test_folder_gone_with_the_analog_in_memory_refuses_with_the_power_cycle_text
 
 def test_folder_gone_with_nothing_in_memory_is_today(session, monkeypatch):
     got, calls = gate(base(**GONE), monkeypatch, seen=True)
-    assert got == 'today' and calls == [tc.TG_STATE]
+    assert got == 'today' and calls == [tc.TG_STATE, WTFOS_LOOK]
     assert session['tg_installed'] is False
 
 
@@ -130,7 +135,7 @@ def test_a_failed_read_counts_as_in_memory_only_where_the_panel_saw_the_analog(c
     got, _ = gate(text, monkeypatch, seen=True)
     assert isinstance(got, tc.TgRefused) and got.text == dg.ANALOG_IN_MEMORY_TEXT
     got, calls = gate(text, monkeypatch, seen=False)
-    assert got == 'today' and calls == [tc.TG_STATE]
+    assert got == 'today' and calls == [tc.TG_STATE, WTFOS_LOOK]
 
 
 def test_the_uninstall_path_keeps_todays_decision(session, monkeypatch):

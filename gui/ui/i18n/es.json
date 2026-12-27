@@ -5,6 +5,7 @@
   "home.foreign_how_file": "en la carpeta de {program} abre «{button}»",
   "home.foreign_how_page": "la página web de {program} explica cómo",
   "home.foreign_how_own": "usa el programa que lo instaló",
+  "py.stream.wtfos_running": "wtfosG3 / ThirdParty sigue ejecutándose en estas gafas y puede cortar la conexión a los pocos segundos, por lo que la pantalla del PC no se inició. Apaga y enciende las gafas, no vuelvas a abrir el otro programa y pulsa Iniciar.",
   "py.stream.raven_running": "Raven se está ejecutando en estas gafas y solo un programa puede usar su pantalla, por lo que la pantalla del PC no se inició. Quita primero Raven: en las gafas pulsa «More > Uninstall Raven», o en su web flasher pulsa «Remove RAVEN». Luego apaga y enciende las gafas y vuelve a empezar.",
   "language.name": "Español",
   "shell.language": "Idioma",

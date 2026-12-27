@@ -5,6 +5,7 @@ The device is a fake: `Device` holds what lies and runs on the goggles and answe
 the real probe text in a real shell over a folder tree. Every entry of foreign_mods.json is covered by itself, so a new
 vendor needs no new test. No goggles, no adb."""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -416,7 +417,70 @@ def test_an_installed_raven_that_does_not_run_starts_as_today(monkeypatch):
         monkeypatch.setitem(dg.SESSION, k, False)
     adb = Gate(base(**GONE), Device(RAVEN))
     dg.coexist_gate(adb, log=lambda *_: None, wd_sha='a' * 64, kind='deploy')
-    assert adb.calls == [tc.TG_STATE]                                         # no extra read before the picture
+    assert adb.calls == [tc.TG_STATE, MEMORY]                                 # one short read more before the picture (B-001)
+
+
+# ---- B-001 (report A-20261227-0006): wtfosG3 left in the goggles' memory cut the connection after 17, 28 and 29 s -------
+MEMORY = fm.memory_command(ENTRY['wtfosg3'])
+WTFOS_DIRS = ENTRY['wtfosg3']['installed']
+
+
+def memory(run='4711', there=(), denied=(), tail='memory_check=done'):
+    """The goggles' answer to memory_command, as toybox gives it."""
+    return '\n'.join(['run=%s' % run, *('ls: %s: Permission denied' % p if p in denied else p if p in there else
+                                        'ls: %s: No such file or directory' % p for p in WTFOS_DIRS), tail]) + '\n'
+
+
+def start_gate(monkeypatch, answer, kind='deploy'):
+    monkeypatch.setattr(dg, 'ANALOG_SEEN', lambda: False)
+    for k in ('tg_installed', 'selinux_owner', 'tg_paused', 'tg_refused'):
+        monkeypatch.setitem(dg.SESSION, k, False)
+    adb, log = Gate(base(**GONE), answer), []
+    try:
+        return dg.coexist_gate(adb, log=log.append, wd_sha='a' * 64, kind=kind), adb, log
+    except tc.TgRefused as e:
+        return e, adb, log
+
+
+@pytest.mark.parametrize('run', ['4711', '4711 4712'])
+def test_wtfos_only_in_memory_stops_the_start_before_anything_is_written(monkeypatch, run):
+    e, adb, log = start_gate(monkeypatch, memory(run))
+    assert isinstance(e, tc.TgRefused) and e.code == 'wtfos' and str(e) == stream.WTFOS_RUNNING_TEXT
+    assert dg.SESSION['tg_refused'] is True and adb.calls == [tc.TG_STATE, MEMORY]          # two reads, no write
+    assert any('wtfosg3 runs before the start, only in memory' in x for x in log)
+
+
+@pytest.mark.parametrize('answer', [
+    memory(''), memory('', there=WTFOS_DIRS),                                 # it does not run
+    memory(there=WTFOS_DIRS[:1]), memory(denied=WTFOS_DIRS[:1]),              # installed or not known: a power cycle may
+    memory(tail=''), memory('x'), '', 'error: closed',                        # not end it, so no refusal could be left
+    'adb timed out after 5 s', OSError('gone'), None])
+def test_every_doubt_about_wtfos_starts_as_before(monkeypatch, answer):
+    got, adb, _ = start_gate(monkeypatch, answer)
+    assert got == 'today' and adb.calls == [tc.TG_STATE, MEMORY]
+
+
+def test_an_uninstall_is_not_stopped_by_wtfos(monkeypatch):
+    got, adb, _ = start_gate(monkeypatch, memory(), kind='uninstall')
+    assert got == 'today' and adb.calls == [tc.TG_STATE]
+
+
+def test_the_memory_look_only_reads_and_works_in_a_real_shell(tmp_path):
+    assert not re.search(r'[^2]>|\b(rm|mv|cp|kill|setprop|start|stop|chmod|mount|echo [^rm])\b', MEMORY)
+    sh = find_sh()
+    if not sh:
+        pytest.skip('no sh')
+    (tmp_path / 'pidof').write_bytes(b'#!/bin/sh\necho 4711\n')
+    env = {**os.environ, 'PATH': str(tmp_path) + os.pathsep + os.environ['PATH']}
+    r = subprocess.run([sh, '-c', 'PATH="%s:$PATH"; chmod +x "%s/pidof"; %s' % (
+        (tmp_path.as_posix(),) * 2 + (MEMORY,))], capture_output=True, text=True, env=env, timeout=30)
+    lines = r.stdout.splitlines()
+    assert lines[0].startswith('run=') and lines[-1] == 'memory_check=done' and len(lines) == len(WTFOS_DIRS) + 2
+
+
+def test_wtfos_words_are_the_same_everywhere():
+    assert stream.WTFOS_RUNNING_TEXT == fm.WTFOS_TEXT and stream._KNOWN[fm.WTFOS_TEXT] == 'py.stream.wtfos_running'
+    assert ENTRY['wtfosg3']['name'] in fm.WTFOS_TEXT and fm.note_of(fm.WTFOS_TEXT) is None
 
 
 def test_ravens_words_are_the_same_everywhere():
@@ -478,7 +542,8 @@ def test_home_shows_it_in_every_language():
     home = (ROOT / 'gui' / 'ui' / 'screens' / 'home.html').read_text(encoding='utf-8')
     need = {'home.foreign_mod': ('{name}', '{how}'), 'home.foreign_running': ('{name}',),
             'home.foreign_how_button': ('{program}', '{button}'), 'home.foreign_how_file': ('{program}', '{button}'),
-            'home.foreign_how_own': (), 'home.foreign_how_page': ('{program}',), 'py.stream.raven_running': ('More > Uninstall Raven', 'Remove RAVEN')}
+            'home.foreign_how_own': (), 'home.foreign_how_page': ('{program}',), 'py.stream.raven_running': ('More > Uninstall Raven', 'Remove RAVEN'),
+            'py.stream.wtfos_running': ('wtfosG3 / ThirdParty',)}
     tables = sorted((ROOT / 'gui' / 'ui' / 'i18n').glob('*.json'))
     assert len(tables) == 15
     for p in tables:

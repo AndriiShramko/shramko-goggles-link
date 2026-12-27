@@ -5,7 +5,8 @@ One read-only shell command (probe_command), its answer (parse), what it means (
 so for a problem report (report_line), and one plain note per mod (notes). Which programs and which words: the data
 file foreign_mods.json; a new vendor is one entry there. Design and sources: docs/wip/190-foreign-mods.md.
 
-It only informs. Nothing here changes what a start does:
+It informs, and one program stops a start (wtfos_in_memory: B-001, wtfosG3 left in the goggles' memory). The scan itself
+changes nothing a start does:
 - the launcher runs it beside the running picture (`beside`), after the first picture is on the display, in its own
   thread, so no start waits for it; after a failed setup, and where the start is refused anyway (Raven), it is waited for;
 - it writes nothing on the goggles, and every failure (no answer, too slow, refused, unreadable data file) is one log
@@ -57,6 +58,14 @@ NOTE_PART = ' on these goggles. It and the PC screen can disturb each other'    
 RAVEN_TEXT = ('Raven is running on these goggles, and only one program can use their screen, so the PC screen did not '
               'start. Remove Raven first: on the goggles press "More > Uninstall Raven", or in its web flasher press '
               '"Remove RAVEN". Then switch the goggles off and on and start again.')
+# B-001 (report A-20261227-0006): wtfosG3 left in the goggles' memory by another program. The picture came at 90-97
+# pictures a second and the goggles dropped the connection after 17, 28 and 29 s, every time; the five other reports with a
+# mods line have no wtfosG3 and no drop before 64 s. That is a strong sign, not a proof: nobody has measured what drops it.
+# It is not installed there, so a power cycle ends it. Same words as gui/stream.py WTFOS_RUNNING_TEXT (a test keeps them equal).
+WTFOS = 'wtfosg3'
+WTFOS_TEXT = ('wtfosG3 / ThirdParty is still running on these goggles, and it can cut the connection after some seconds, '
+              'so the PC screen did not start. Switch the goggles off and on, do not start the other program again, '
+              'then press Start.')
 
 _data = None
 
@@ -312,7 +321,8 @@ def now(adb, say, log, memo):
     res = scan(adb, log=log)
     memo['state'] = 'done' if res else None
     try:
-        for text in notes(res):
+        memo['notes'] = notes(res)
+        for text in memo['notes']:
             say(text)
     except Exception:  # noqa: BLE001 - a note is never a reason to stop
         pass
@@ -325,6 +335,30 @@ def beside(adb, say, log, memo):
     th = threading.Thread(target=now, args=(adb, say, log, memo), name='ggl-mods', daemon=True)
     th.start()
     return th
+
+
+def memory_command(m):
+    """The short read-only look before a start: does a program of `m` run, and is any of its folders there."""
+    return 'echo run=$(pidof %s 2>/dev/null); ls -1d %s 2>&1; echo memory_check=done' % (
+        ' '.join(m['processes']), ' '.join(m['installed']))
+
+
+def wtfos_in_memory(adb, log=None):
+    """B-001: True only when wtfosG3 runs on the goggles and every folder of it answered "not there": then it lives in the
+    memory of this power-on alone and a power cycle ends it. Installed, not running, no answer or any doubt: False, the
+    start goes on as before (a refusal there could come back after every power cycle). Never raises."""
+    try:
+        m = next(x for x in load()['mods'] if x['id'] == WTFOS)
+        lines = [ln.strip() for ln in adb.shell(memory_command(m), timeout=SCAN_LIMIT_S).splitlines()]
+        if not lines or lines[-1] != 'memory_check=done':
+            return False
+        runs = any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines)
+        absent = all(v == 'no' for v in _path_answers(lines, m['installed']).values())
+        if runs and log is not None:
+            log('mods: %s runs before the start, %s' % (m['id'], 'only in memory' if absent else 'installed or not read'))
+        return runs and absent
+    except Exception:  # noqa: BLE001 - today's path
+        return False
 
 
 def raven_runs(adb, log=None):

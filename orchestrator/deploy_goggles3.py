@@ -1362,6 +1362,11 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
             if foreign_mods.raven_runs(adb, log=lambda s: log('      ' + s)):
                 raise tg_coexist.TgRefused('raven', foreign_mods.RAVEN_TEXT)
             raise tg_coexist.TgRefused('analog_in_memory', ANALOG_IN_MEMORY_TEXT)
+        # B-001: with wtfosG3 left in memory the connection ended some seconds after the picture; a power cycle ends it
+        if kind == 'deploy' and foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s)):
+            if not paused:
+                SESSION['tg_refused'] = True
+            raise tg_coexist.TgRefused('wtfos', foreign_mods.WTFOS_TEXT)
         return 'today'
     if not tg_coexist.LOCK.held:            # a caller without main()'s lock L (mac backend; Windows until C1f)
         log('      tinkerglass found; this run holds no analog lock: B6n')
