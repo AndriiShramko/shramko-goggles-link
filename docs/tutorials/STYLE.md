@@ -119,8 +119,8 @@ Check every frame for these before you publish, and blur or crop:
 - Show exactly what the lesson's issue asks, with the real result on screen. If your version shows something else,
   show what you see and put your version on the title card.
 - Mark experimental and test features with their plate. Shramko Goggles Link works with DJI Goggles 3 and DJI Goggles
-  Integra (Integra without head tracking); DJI Goggles 2 is experimental. DJI Goggles N3 is not supported by Goggles
-  Link: leave it out of tutorials. Film Analog FPV Link lessons on DJI Goggles 3 with the version its panel
+  Integra (Integra without head tracking); DJI Goggles 2 and DJI Goggles N3 are experimental: leave them out of
+  tutorials for now. Film Analog FPV Link lessons on DJI Goggles 3 with the version its panel
   recommends; its N3 and Goggles 2 support is a test version, so leave it out too.
 - Screen Cast and the goggles' Network settings wait for a recommended version. When their lessons open, they say it
   on screen: the network stream has no password or encryption (your own network only); with Screen Cast on, the
