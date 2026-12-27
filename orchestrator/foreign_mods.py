@@ -379,26 +379,22 @@ def _ask(boot):
         return False
 
 
-def wtfos_in_memory(adb, log=None, boot=None, sure=False):
+def wtfos_in_memory(adb, log=None, boot=None):
     """B-001: True only when wtfosG3 runs on the goggles and nothing on them can start it again: then a power cycle ends it.
 
     The short look (every start, about 0.1 s) finds the process, no folder of it and no other start file. Only then the whole
     scan is asked (5 s at most): the goggles' own boot library, no start command, no other program, no new name in /vendor.
     Installed, not running, no answer or any doubt: False, the start goes on as before. `boot` is this power-on's id (/proc
     boot_id): a program that is there again after the power cycle this program asked for is not refused a second time within
-    a day, so nobody is shut out for good (_asked). `sure`: SELinux is permissive, so "not running" is a fact and the power
-    cycle did its work: the next finding is a new one. Never raises."""
+    a day, so nobody is shut out for good (_asked; nothing deletes that file early: a program that starts late would be
+    refused again in every power-on). Never raises."""
     def say(text):
         if log is not None:
             log(text)
     try:
         m = next(x for x in load()['mods'] if x['id'] == WTFOS)
         lines = [ln.strip() for ln in adb.shell(memory_command(m), timeout=SCAN_LIMIT_S).splitlines()]
-        if not lines or lines[-1] != 'memory_check=done':
-            return False
-        if not any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines):
-            if sure and lines[0] == 'run=':
-                _asked_file().unlink(missing_ok=True)
+        if not lines or lines[-1] != 'memory_check=done' or not any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines):
             return False
         absent = all('ls: %s: No such file or directory' % p in lines and p not in lines for p in m['installed'])
         if not absent or 'prop=0' not in lines:

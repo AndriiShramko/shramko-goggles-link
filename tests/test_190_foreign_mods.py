@@ -540,12 +540,12 @@ def test_a_pc_that_cannot_remember_never_stops_a_start(start_gate, monkeypatch, 
     assert e == 'today' and any('cannot remember' in x for x in log)
 
 
-def test_a_power_cycle_that_helped_is_forgotten_only_when_the_look_is_sure(start_gate):
-    start_gate(Loaded(memory()), boot='b1')
-    assert fm.wtfos_in_memory(Loaded(memory('')), boot='b2') is False and fm._asked() == 'b1'      # enforcing: maybe not seen
-    for answer in ('', memory('x'), memory('', tail='')):
-        assert fm.wtfos_in_memory(Loaded(answer), boot='b2', sure=True) is False and fm._asked() == 'b1'
-    assert fm.wtfos_in_memory(Loaded(memory('')), boot='b2', sure=True) is False and fm._asked() is None
+def test_a_wtfos_that_starts_late_is_refused_once_a_day_too(start_gate):
+    """Adversary round 3: the look before the picture finds nothing, wtfosG3 comes up later and round 2 of the same Start sees it."""
+    assert start_gate(Loaded(memory()), boot='b1')[0].code == 'wtfos'
+    for boot in ('b2', 'b3'):
+        assert start_gate(Loaded(memory('')), boot=boot)[0] == 'today'
+        assert start_gate(Loaded(memory()), boot=boot)[0] == 'today'
 
 
 def test_an_uninstall_is_not_stopped_by_wtfos(start_gate):
