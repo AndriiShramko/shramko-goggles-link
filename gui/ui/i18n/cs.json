@@ -83,6 +83,7 @@
  "home.nvenc_old_card": "FFmpeg tohoto programu potřebuje ovladač NVIDIA {need} nebo novější k kódování na grafické kartě, a ovladače NVIDIA pro {card} končí před touto verzí, takže obraz kóduje procesor. Aktualizace ovladače zde nepomůže. Zvolte 50 v Kvalita > Ruční nastavení > Snímky za sekundu: nechá hře více procesoru.",
  "home.game_load": "Obraz klesl na {fps} snímků za sekundu, protože tento počítač posílal jen {n} za sekundu. Něco jiného v tomto počítači možná používá grafickou kartu (často hra bez fps limitu). Omezení frame rate hry nechá více karty pro obraz.",
  "home.low_fps_link": "Do brýlí dorazí jen {n} snímků za sekundu: snímky se cestou ztrácejí. Zkuste jiný USB port nebo kabel, bez rozbočovače.",
+ "home.capture_low": "Obraz klesl z {of} na {fps} snímků za sekundu, protože snímání a kódování obrazovky dávalo jen {n} za sekundu. Rovnoměrných {fps} vypadá plynuleji než nerovnoměrných {of}. Když přenos zůstane stabilní, program sám znovu zkusí {of}. Pokud běží hra, může pomoci omezit její počet snímků za sekundu.",
  "home.processor": "Tento obraz kóduje procesor (x264) při {n} snímcích za sekundu, ne grafická karta. Hra bere procesoru čas: pokud obraz seká, omezte frame rate hry nebo zvolte 50 v Kvalita > Ruční nastavení > Snímky za sekundu.",
  "home.bridge_processor": "Grafická karta nedokázala zakódovat obraz, proto to teď dělá procesor ({n} snímků za sekundu). Obraz může být pomalejší a hra může ztrácet snímky.",
  "home.bridge_processor_driver": "S ovladačem NVIDIA {need} nebo novějším to grafická karta zase zvládne.",

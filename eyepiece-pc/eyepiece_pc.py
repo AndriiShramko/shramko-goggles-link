@@ -601,7 +601,8 @@ def session_gpu_chain(encoder, display, gpu_paths):
 CAPTURE_AT_REFRESH = True
 PROVEN_RATES = (30, 50, 60, 100)
 # review 34 M2 (lead): the plain desktop lowers only to 50/60 Hz; at 30 Hz each picture would wait for the next AUD
-# (no sized hand-over there), never measured on the desktop path. --web360 keeps PROVEN_RATES.
+# (no sized hand-over there), never measured on the desktop path. --web360 keeps PROVEN_RATES. B-132: the step policy
+# still lowers a desktop to 30 when its capture gives less than that at 50 (autotune.STEP_EVEN_FPS).
 DESKTOP_PROVEN_RATES = (50, 60)
 
 
@@ -2924,6 +2925,7 @@ class FlowWatch:
                      first_key=self._delta('first', stats.get('before_first_key_dropped', 0)),
                      goggles=self._delta('goggles', stats.get('dropped', 0)))
         w = flow_numbers(enc, drops, self._delta('sent', stats.get('sent', 0)), dt, fps, mbit)
+        stats['captured_fps'] = w['frames'] / w['dt'] if fc is not None else None    # B-132: autotune.STEP_EVEN_FPS
         out = [flow_line(w)]
         cause = flow_cause(w) if judge else None
         self.run = (cause, self.run[1] + 1 if cause and cause == self.run[0] else 1)
