@@ -42,13 +42,14 @@ class _FakeDev:
 
 def _pass_preflight(monkeypatch):
     monkeypatch.setattr(n3_transport, "RealN3Device", _FakeDev)
+    monkeypatch.setattr(sgl, "environment_report", lambda: "Graphics: a card")       # it reads this PC's USB list
 
 
 def test_button_runs_the_new_chain_not_the_old_path(monkeypatch):
     _pass_preflight(monkeypatch)
     calls = {}
     monkeypatch.setattr(n3_transport, "run_screen",
-                        lambda firmware=None, encoder=None, log=None, dev=None: calls.update(run_screen=firmware) or 0)
+                        lambda firmware=None, encoder=None, log=None, dev=None, monitor=None: calls.update(run_screen=firmware) or 0)
     monkeypatch.setattr(n3_video0, "run", _no_old_path)
     monkeypatch.setattr(deadman, "install", lambda *a, **k: None)
 
@@ -98,13 +99,26 @@ def test_button_passes_the_encoder_choice_through(monkeypatch):
     _pass_preflight(monkeypatch)
     got = {}
     monkeypatch.setattr(n3_transport, "run_screen",
-                        lambda firmware=None, encoder=None, log=None, dev=None: got.update(encoder=encoder) or 0)
+                        lambda firmware=None, encoder=None, log=None, dev=None, monitor=None: got.update(encoder=encoder) or 0)
     monkeypatch.setattr(deadman, "install", lambda *a, **k: None)
     base = [sgl.N3_STREAM_FLAG, "%s=01.00.0900" % sgl.N3_FW_FLAG]
     sgl.n3_stream_mode(base)
     assert got.get("encoder") is None                      # default: the chain picks the encoder
     sgl.n3_stream_mode(base + ["%s=qsv-zc" % sgl.N3_ENCODER_FLAG])
     assert got.get("encoder") == "qsv-zc"                  # an explicit choice is honoured
+
+
+def test_button_passes_the_monitor_and_writes_the_pc_into_the_log(monkeypatch):
+    _pass_preflight(monkeypatch)
+    got, logged = [], []
+    monkeypatch.setattr(n3_transport, "run_screen", lambda **k: got.append(k["monitor"]) or 0)
+    monkeypatch.setattr(deadman, "install", lambda *a, **k: None)
+    monkeypatch.setattr(sgl, "log_only", logged.append)
+    base = [sgl.N3_STREAM_FLAG, "%s=01.00.0900" % sgl.N3_FW_FLAG]
+    sgl.n3_stream_mode(base)
+    sgl.n3_stream_mode(base + ["--monitor=1"])
+    sgl.n3_stream_mode(base + ["--monitor", "2"])
+    assert got == [None, "1", "2"] and "Graphics: a card" in logged       # B-127: the N3 reports named no graphics card
 
 
 def test_button_refuses_an_unknown_encoder_before_any_device(monkeypatch):

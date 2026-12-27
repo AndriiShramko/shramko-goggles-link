@@ -20,6 +20,7 @@ import http.client
 import json
 from pathlib import Path
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -69,6 +70,7 @@ N3_FW_OTHER_TEXT = ('The experimental picture runs only on N3 firmware 01.00.090
                     'and nobody has confirmed it is safe elsewhere. How to check or roll back your firmware is on '
                     'the N3 firmware help page. Nothing was started.')
 N3_FIRMWARE_URL = 'https://github.com/AndriiShramko/shramko-goggles-link/blob/main/docs/n3-firmware.md'   # = community n3_firmware
+MONITOR_ID = re.compile(r'[0-9]{1,3}')     # 1101-n3: a row id of home.monitors() (the `--list-monitors` number), nothing else
 CHOOSE_TEXT = ('Several DJI devices are on USB. Click the Goggles 2 / Integra in the table first, then press the '
                'button again. Nothing was started.')
 NO_POSE_TEXT = 'No head pose yet.'
@@ -758,7 +760,7 @@ class GogglesApi(js.GogglesApi):
             return js.fail('risk_not_accepted', tr('py.goggles.risk', RISK_TEXT))
         return self._session.run_session('n3_report', [_launcher().N3_REPORT_FLAG])
 
-    def n3_stream(self, risk_ack, firmware=None):
+    def n3_stream(self, risk_ack, firmware=None, monitor=None):
         """172-n3 / 181-n3: the experimental N3 picture, from the window. Same session mechanism and the same
         flag the console uses (--experimental-n3-stream). Before any session starts, the firmware gate (bug
         B-063) refuses unless the user picked a firmware where a user got the picture (01.00.0900 / 01.00.0400):
@@ -768,7 +770,10 @@ class GogglesApi(js.GogglesApi):
         touched. The launcher runs the whole OpenN3Display v0.6.3 chain (orchestrator/n3_screen.py over
         orchestrator/n3_transport.py), not the old n3_video0/n3_adb picture path. Stop is the normal Session
         stop: the chain brings the DJI screen back and removes the receiver; the receiver also restores the DJI
-        screen itself if the PC link drops."""
+        screen itself if the PC link drops.
+        1101-n3: `monitor` = the id of the screen the person picked (a home.monitors() row; the card asks only when
+        the PC has more than one). It goes on as --monitor=ID; no pick, or anything that is not such a number,
+        leaves the options as they were and the launcher takes the main screen."""
         if risk_ack is not True:
             return js.fail('risk_not_accepted', tr('py.goggles.risk', RISK_TEXT))
         launcher = _launcher()             # puts orchestrator/ on the path for n3_firmware
@@ -782,7 +787,10 @@ class GogglesApi(js.GogglesApi):
         if not n3_firmware.is_allowed(key):
             return dict(js.fail('n3_firmware_blocked', tr('py.goggles.n3_firmware_blocked', N3_FW_BLOCKED_TEXT, fw=key)),
                         help=True)
-        return self._session.run_session('n3_stream', [launcher.N3_STREAM_FLAG, '%s=%s' % (launcher.N3_FW_FLAG, key)])
+        options = [launcher.N3_STREAM_FLAG, '%s=%s' % (launcher.N3_FW_FLAG, key)]
+        if isinstance(monitor, str) and MONITOR_ID.fullmatch(monitor):
+            options.append('--monitor=%s' % monitor)
+        return self._session.run_session('n3_stream', options)
 
     def n3_analog(self, risk_ack, firmware=None):
         """181-n3-onebutton: ONE start for the N3 analog Try, as a Goggles 3 runs it. The firmware preflight first

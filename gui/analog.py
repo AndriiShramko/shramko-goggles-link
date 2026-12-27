@@ -569,8 +569,13 @@ def model_kept_on(shell, view=None):
     except Exception:  # noqa: BLE001 - an adb that fails answers nothing
         return []
     m = models.get(product) if product else None
+    # B-127 (1.10.1): a folder under /data/local/tmp is a staging folder that goes on a reboot, not a kept install, and
+    # the N3 one (odji) is OpenN3Display's own. An N3 owner for whom OpenN3Display works has it, so counting it here
+    # refused the very goggles 1.10.1 is meant to reach ("Analog FPV (Keep) is installed"). A really running Analog is
+    # still caught by n3_screen's check_analog (its status file keeps changing); a kept install lives in /vendor.
     paths = sorted({ch._bare(w)[0] for fw in (m or {}).get('firmwares', {}).values() for v in fw['versions']
-                    for w in v['writes'] if ch.model_write_allowed(w, product)})
+                    for w in v['writes'] if ch.model_write_allowed(w, product)
+                    and not any(ch._under(ch._bare(w)[0], d) for d in ch.MODEL_TMP_ALLOWED_DIRS)})
     if not paths:
         return []
     try:

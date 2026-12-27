@@ -61,6 +61,7 @@ FORM_KEYS = {'py.texts.adb_not_listed': (), 'py.texts.setup_failed': (), 'py.tex
              'py.texts.link_drop_last': (), 'py.texts.service_mode_stop': ('n',),     # review-39 F1
              'py.texts.no_answer': (), 'py.texts.still_starting': (),                  # B-084 (1.8.5)
              'py.texts.session_held_end': (),                                          # train 1.8.6
+             'py.texts.no_usb_driver': (), 'py.texts.nothing_changed': (), 'py.texts.usb_back_late': (),   # B-009
              'py.texts.silent_block': (), 'py.texts.adb_lost_setup': ('where', 'words'),
              'py.texts.loader_failed': (), 'py.texts.nvenc_old_card': ('card', 'installed', 'need'),
              'py.texts.no_nvidia_amd_model': ('cards', 'code', 'model'), 'py.texts.only_identity': ()}
