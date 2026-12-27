@@ -1,6 +1,6 @@
 """Experimental N3 readiness checker (behind `--experimental-n3-check`).
 
-The N3 is not supported and the team cannot test on one, so an owner runs this on their own PC. It answers two
+The N3 is experimental and the team cannot test on one, so an owner runs this on their own PC. It answers two
 questions in one click, in order, and writes nothing to the goggles at any point:
   1. are the goggles in the state the read needs (the one-time preparation step already done by the owner, with the
      community tool), shown as a calm line even when they are not, and where the same facts can be collected by hand;
