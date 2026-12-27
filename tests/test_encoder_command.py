@@ -15,6 +15,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'eyepiece-pc'))
 import eyepiece_pc as ep_pc  # noqa: E402
+from h264_test_stream import WITH_AUD  # noqa: E402
 
 
 def _cmd(**kw):
@@ -161,6 +162,7 @@ def test_stand_in_probe_is_never_asked_for_the_gpu_path(monkeypatch):
 def test_probe_gpu_path_refuses_a_wide_screen(monkeypatch):
     class R:
         returncode = 0
+        stdout = WITH_AUD
         stderr = b'[Parsed_ddagrab_0 @ 0] Opened dxgi output 0 with dimensions 3440x1440\n'
     seen = []
     monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: seen.append(cmd) or R())
@@ -254,7 +256,7 @@ def test_owner_scale_probe_takes_no_low_power_from_the_copy_path(monkeypatch):
 
     def run(cmd, **k):
         seen.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, b'', b'')
+        return subprocess.CompletedProcess(cmd, 0, WITH_AUD, b'')
     monkeypatch.setattr(ep_pc.subprocess, 'run', run)
     assert ep_pc.probe_owner_scale('ffmpeg', 'h264_qsv', 'intel', 100, 0) == (True, '')
     assert len(seen) == 1 and '-low_power' not in seen[0], seen
@@ -282,7 +284,7 @@ def test_qsv_probe_tries_low_power_first(monkeypatch):
         runs.append('-low_power' in cmd)
         if outcome == 'timeout':
             raise subprocess.TimeoutExpired(cmd, 25)
-        return subprocess.CompletedProcess(cmd, 0 if outcome == 'ok' else 1, b'', b'' if outcome == 'ok' else
+        return subprocess.CompletedProcess(cmd, 0 if outcome == 'ok' else 1, WITH_AUD, b'' if outcome == 'ok' else
                                            b'[h264_qsv @ 0] Error: low power mode unsupported')
 
     for first, second, want_ok, want_lp, want_runs in (
