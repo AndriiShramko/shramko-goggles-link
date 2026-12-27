@@ -1,14 +1,14 @@
 {
  "schema": 1,
- "serial": 32,
- "latest": "1.10.1",
+ "serial": 33,
+ "latest": "1.10.2",
  "date": "2026-12-27",
  "safety": true,
  "fixed": [
   "If you have 1.8.4 or older: Goggles 3 could stay in relaxed security mode after Stop, fixed in 1.8.5",
+  "Goggles 3 that disconnect while another program (wtfosG3) runs on them: Start says what to do",
   "Goggles N3 with a GeForce GTX 900 or GTX 10 card: a new sender, 1.10.0 found no video encoder",
-  "Goggles Integra on a PC without a USB driver: the program sets it up, Windows asks once",
-  "New in 1.10.0: Million Moves, a game for people who have an AI agent. Your agent builds, you fly"
+  "Goggles Integra on a PC without a USB driver: the program sets it up, Windows asks once"
  ],
  "rollout_percent": 100
 }
