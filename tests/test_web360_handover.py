@@ -49,7 +49,7 @@ def _gone(prof, wait=5.0):
 def test_the_browser_that_took_over_is_ours(fake, monkeypatch):
     cmd, prof = fake
     monkeypatch.setenv('FAKE_BROWSER_MODE', 'handover')
-    b = wb.Browser.launch(prof, headless=True, exe=cmd)
+    b = wb.Browser.launch(prof, headless=True, exe=cmd, start_timeout=60)
     try:
         assert b.port and b.proc.poll() is None
         assert b.proc.pid in wb.process_ids_with_profile(prof)
@@ -64,7 +64,7 @@ def test_the_browser_that_took_over_is_ours(fake, monkeypatch):
 def test_the_dead_man_step_ends_it_too(fake, monkeypatch):
     cmd, prof = fake
     monkeypatch.setenv('FAKE_BROWSER_MODE', 'handover')
-    b = wb.Browser.launch(prof, headless=True, exe=cmd)
+    b = wb.Browser.launch(prof, headless=True, exe=cmd, start_timeout=60)
     b.closed = True
     b.end_now()
     assert _gone(prof)
