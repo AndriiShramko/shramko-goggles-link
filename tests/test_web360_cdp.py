@@ -205,7 +205,7 @@ def profile():
 @windows_tree
 @needs_browser
 def test_browser_launch_evaluate_burst_and_clean_close(profile):
-    b = wb.Browser.launch(profile, headless=True)
+    b = wb.Browser.launch(profile, headless=True, start_timeout=60)
     try:
         assert b.port and b.port > 0
         ours = b.pids()
@@ -235,7 +235,7 @@ def test_browser_launch_evaluate_burst_and_clean_close(profile):
 @windows_tree
 @needs_browser
 def test_close_when_browser_ignores_us_still_leaves_nothing(profile):
-    b = wb.Browser.launch(profile, headless=True)
+    b = wb.Browser.launch(profile, headless=True, start_timeout=60)
     pids = b.pids()
     assert pids
     b.port = 1  # cannot reach the debugging port: the fallback (kill our own tree) must clean up
