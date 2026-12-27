@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'eyepiece-pc'))
 
 import eyepiece_pc as ep  # noqa: E402
+from h264_test_stream import WITH_AUD  # noqa: E402
 
 
 def test_the_background_retest_keeps_the_running_sessions_usage(monkeypatch):
@@ -21,7 +22,7 @@ def test_the_background_retest_keeps_the_running_sessions_usage(monkeypatch):
     def run(cmd, **kw):
         word = cmd[cmd.index('-usage') + 1] if '-usage' in cmd else None
         ok = word == 'lowlatency' and not any('ddagrab' in str(c) for c in cmd)      # only gdigrab + lowlatency works
-        return subprocess.CompletedProcess(cmd, 0 if ok else 1, b'',
+        return subprocess.CompletedProcess(cmd, 0 if ok else 1, WITH_AUD if ok else b'',
                                            b'' if ok else b'Encoder initialization failed with error 3')
     monkeypatch.setattr(ep.subprocess, 'run', run)
     ok, _ = ep.probe('ffmpeg', 'desktop', 'gdigrab', 'h264_amf', 100, 0)
