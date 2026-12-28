@@ -220,6 +220,8 @@
 "Receiving stopped: %@" = "Empfang beendet: %@";
 "Saved: %@" = "Gespeichert: %@";
 "Recording failed: %@" = "Aufnahme fehlgeschlagen: %@";
+"Recording was not started: %@" = "Aufnahme wurde nicht gestartet: %@";
+"Recording is incomplete: %@" = "Aufnahme ist unvollständig: %@";
 "Press Start when the goggles are ready." = "Drücke Starten, wenn die Brille bereit ist.";
 "Looking for the goggles on USB. Use a data cable. Is “OTG Wired Connection to Computer” on? DJI lets you change it only with the cable out." = "Suche die Brille am USB. Nimm ein Datenkabel. Ist „OTG Wired Connection to Computer“ an? DJI lässt es nur bei abgezogenem Kabel umschalten.";
 "The picture stopped. Asking the goggles for it again." = "Das Bild ist stehen geblieben. Die Brille wird erneut danach gefragt.";

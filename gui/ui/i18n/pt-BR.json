@@ -641,6 +641,8 @@
  "shell.rx_msg_no_ffmpeg": "O ffmpeg não foi encontrado neste PC.",
  "shell.rx_msg_saved": "Gravação salva.",
  "shell.rx_msg_record_failed": "A gravação falhou.",
+ "shell.rx_msg_record_refused": "A gravação não foi iniciada: o disco ainda está ocupado com gravações anteriores. Espere elas terminarem e tente de novo.",
+ "shell.rx_msg_record_incomplete": "Gravação salva, mas algumas imagens nunca chegaram: o arquivo está incompleto.",
  "shell.rx_msg_error": "Algo deu errado.",
  "shell.rx_src_h": "Fonte de vídeo",
  "shell.rx_src_live": "DJI Live View (cabo OTG)",

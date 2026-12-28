@@ -49,6 +49,7 @@ if _ROOT not in sys.path:
 
 from gui.recv.h264 import pictures as _pictures  # noqa: E402
 from gui.recv.live_protocol import LiveProtocol  # noqa: E402
+from gui.recv import rawwriter  # noqa: E402  (the same async raw-file writer the window's receiver uses)
 from gui.recv.source import (GOGGLES_HOST, GOGGLES_PORT, LOCAL_PORT, PC_ADDRESS,  # noqa: E402,F401
                              STALL_SECONDS, NOT_LISTENING as _NOT_LISTENING,
                              link_address as _link_address, open_socket as _open_socket)
@@ -56,28 +57,43 @@ from stream_sink import FORMAT_NAMES, FORMATS, StreamSink  # noqa: E402
 
 
 class _Recorder:
-    """The file being written (none with --no-record) and the count of what went into it."""
+    """The file being written (none with --no-record) and the count of what went into it.
+
+    The file is written on one thread of its own (gui/recv/rawwriter.py, as in the window): a slow or stuck
+    disk never stalls the receiving, the accepted bytes stay an exact prefix of the stream, and a store
+    failure -- the backlog limit, a write/close error, the stop store limit -- makes the recording failed
+    (self.failed names the first cause): the raw is kept as far as written, never called done.
+    """
 
     def __init__(self, path):
         self.path = Path(path) if path else None
         self.bytes = self.units = self.pictures = 0
         self.dropped = 0        # units that never arrived whole, left out of the file
         self.seconds = 0.0      # time during which video was arriving, stalls left out
+        self.failed = ''        # the first store failure's cause ('' while the raw file is sound)
+        self.said = False       # the failure was printed already (it is reported once)
         self._last = None
-        self._file = None
+        self._writer = None
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._file = self.path.open('xb')       # never over an earlier recording
+            self._writer = rawwriter.RawWriter(self.path.open('xb'))     # never over an earlier recording
 
     def write(self, unit, now):
-        if self._file is not None:
-            self._file.write(unit)
+        """Accept one unit for the file; False when the recording has failed (accepted data stays queued to be
+        written; the failure is in self.failed, reported once by the caller)."""
+        if self.failed:
+            return False
+        problem = self._writer.offer(unit, now) if (self._writer is not None and unit) else ''
         self.bytes += len(unit)
         self.units += 1
         self.pictures += _pictures(unit)
         if self._last is not None and now - self._last < STALL_SECONDS:
             self.seconds += now - self._last
         self._last = now
+        if problem:
+            self.failed = self.failed or problem
+            return False
+        return True
 
     def rate(self):
         """Pictures a second, or None when the recording is too short to tell."""
@@ -86,15 +102,26 @@ class _Recorder:
         return (self.pictures - 1) / self.seconds
 
     def close(self):
-        """Close the file; one that got no video is removed."""
-        if self._file is None:
+        """Close the file, within the one stop limit (WAIT_LIMIT_S from here, counted once): later than that,
+        or on a write/close error, the recording is failed and the raw kept as far as written. One that got no
+        video is removed."""
+        if self._writer is None:
             return
-        try:
-            self._file.close()
-        except OSError as error:
-            print('Could not finish the file: %s' % error)
-        self._file = None
-        if not self.units:
+        self._writer.end()
+        ok, cause = self._writer.wait_done(time.monotonic() + rawwriter.WAIT_LIMIT_S)
+        if ok is None and not self.failed:
+            self.failed = ('the disk did not store and close the file within the %g s limit after the stop'
+                           % rawwriter.WAIT_LIMIT_S)
+            print('\nRecording failed: %s; the raw file is kept as far as it was written: %s'
+                  % (self.failed, self.path))
+            self.said = True
+        elif not ok and not self.failed:
+            self.failed = cause
+            print('\nCould not finish the file: %s; the raw file is kept as far as it was written: %s'
+                  % (cause, self.path))
+            self.said = True
+        self._writer = None
+        if not self.units and not self.failed:
             self.path.unlink(missing_ok=True)
 
 
@@ -108,10 +135,13 @@ def _print_checklist():
 def _deliver(unit, now, recorder, streams):
     """Give one video unit to the file recorder and to every network stream.
 
-    A file that cannot be written raises OSError, as before. A stream that stops is
-    taken out of `streams` with one line; the recording goes on without it.
+    A recording whose store failed is reported once and ends (the receiving goes on, its accepted bytes are
+    kept as far as the disk took them); a stream that stops is taken out of `streams` with one line.
     """
-    recorder.write(unit, now)
+    if not recorder.write(unit, now) and not recorder.said:
+        recorder.said = True
+        print('\nRecording failed: %s; the raw file is kept as far as it was written: %s'
+              % (recorder.failed, recorder.path))
     for sink in list(streams):
         try:
             sink.write(unit, now)
@@ -184,11 +214,7 @@ def _receive(sock, recorder, duration, timeout, streams=()):
                 pass
         if result.video is not None:
             last_unit = time.monotonic()
-            try:
-                _deliver(result.video, last_unit, recorder, streams)
-            except OSError as error:
-                print('\nCould not write the file (%s); the recording stops here.' % error)
-                return 1
+            _deliver(result.video, last_unit, recorder, streams)
             if had_streams and not streams and recorder.path is None:
                 print('Nothing is recorded or streamed any more; stopping.')
                 return 1
@@ -248,6 +274,10 @@ def record_live(host, port, local_port, record_path, duration, timeout, streams=
         recorder.close()
         _close_streams(streams)
 
+    if recorder.failed:
+        # a failed recording never ends as a success: no 'Recorded', exit non-zero (the failure line above
+        # names the first cause; the raw file is kept as far as it was written)
+        return 1
     if not recorder.units:
         print('No picture arrived, so nothing was recorded.')
         return 1

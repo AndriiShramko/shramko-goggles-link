@@ -14,7 +14,8 @@ from gui.recv import session as session_mod
 from gui.recv.source import Source
 
 STATE_KEYS = {'phase', 'message', 'detail', 'vars', 'preview_url', 'recording', 'record_file', 'folder', 'stats',
-              'can_start', 'net', 'source', 'sources', 'step', 'fallback'}   # step, fallback: G8 59c28050 F1/F2a
+              'can_start', 'net', 'source', 'sources', 'step', 'fallback', 'recordings'}   # step, fallback: G8
+              # 59c28050 F1/F2a; recordings: every ended recording's result
 STATS_KEYS = {'width', 'height', 'fps', 'mbps', 'pictures', 'dropped', 'seconds'}
 
 
@@ -76,7 +77,7 @@ def wait_for(check, timeout=5.0):
 def test_the_contract_namespace_and_its_implementation():
     assert js.NAMESPACES['receive'] is js.ReceiveApi and issubclass(api_mod.ReceiveApi, js.ReceiveApi)
     assert js.public_methods(api_mod.ReceiveApi) == js.public_methods(js.ReceiveApi)
-    assert len(api_mod.MESSAGES) == 29 and all(m.startswith('shell.rx_msg_') for m in api_mod.MESSAGES)
+    assert len(api_mod.MESSAGES) == 31 and all(m.startswith('shell.rx_msg_') for m in api_mod.MESSAGES)
 
 
 def test_the_idle_state_has_the_contract_shape(make_api, tmp_path):

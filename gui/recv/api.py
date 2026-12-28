@@ -42,6 +42,7 @@ When the step ends with the flag set, Start takes no USB network path (no admini
 can help goggles that are off) and the tab keeps that message until the next Start.
 """
 import os
+import queue
 import sys
 import threading
 import time
@@ -62,7 +63,7 @@ from gui.recv.source import AdbLiveSource, UdpLiveSource
 #: The only message keys the window gets (gui/ui/i18n has their texts).
 MESSAGES = tuple('shell.rx_msg_' + k for k in (
     'idle', 'busy_pc', 'no_adapter', 'several', 'needs_setup', 'setup_cancelled', 'setup_failed', 'waiting_picture',
-    'live', 'picture_stopped', 'no_ffmpeg', 'saved', 'record_failed', 'error',
+    'live', 'picture_stopped', 'no_ffmpeg', 'saved', 'record_failed', 'record_refused', 'record_incomplete', 'error',
     'tg_no_goggles', 'tg_not_installed', 'tg_busy', 'tg_no_frames', 'tg_ended', 'tile_off', 'share_paused',
     'playback', 'playback_copy', 'service_mode', 'consent_needed', 'service_stopping', 'fallback', 'goggles_silent',
     'goggles_off'))
@@ -82,6 +83,40 @@ FOLDER_KEY = 'recv_folder'
 #: launcher says Windows may take to attach the service-mode interface the first time. Without a limit goggles that are
 #: switched off but charging (on USB, silent) or switched off during the step keep the tab waiting for ever.
 REACH_TOTAL_S = 90.0
+
+#: provisional: a run-log line's write may hold its caller at most this long. Log lines are
+#: written on one helper thread in order; when the disk holding the log hangs, a caller (a start, a Stop, a
+#: status answer) waits at most this, then goes on without the line landed (it still lands when the disk
+#: answers).
+LOG_WAIT_S = 1.0
+
+_LOG_QUEUE = queue.Queue()          # (write-it function, text, landed-event), in order
+_LOG_LOCK = threading.Lock()
+_LOG_THREAD = None
+
+
+def _log_worker():
+    while True:
+        fn, text, landed = _LOG_QUEUE.get()
+        if fn is None:
+            return
+        try:
+            fn(text)
+        except Exception:  # noqa: BLE001 - a log line never stops a start (nor a Stop), as before
+            pass
+        landed.set()
+
+
+def _post_log_line(fn, text):
+    """Hand one run-log line to the one worker; wait until it landed, at most LOG_WAIT_S."""
+    global _LOG_THREAD
+    landed = threading.Event()
+    with _LOG_LOCK:
+        if _LOG_THREAD is None or not _LOG_THREAD.is_alive():
+            _LOG_THREAD = threading.Thread(target=_log_worker, name='recv-runlog', daemon=True)
+            _LOG_THREAD.start()
+        _LOG_QUEUE.put((fn, text, landed))
+    landed.wait(LOG_WAIT_S)
 
 
 class _Hold:
@@ -301,7 +336,7 @@ class ReceiveApi(js.ReceiveApi):
         rx = self._rx
         if rx is None:
             out = {'phase': 'idle', 'message': 'shell.rx_msg_idle', 'detail': '', 'vars': {}, 'preview_url': '',
-                   'recording': False, 'record_file': '', 'folder': self.folder,
+                   'recording': False, 'record_file': '', 'folder': self.folder, 'recordings': [],
                    'stats': {'width': None, 'height': None, 'fps': None, 'mbps': None, 'pictures': None,
                              'dropped': None, 'seconds': None}}
         else:
@@ -383,9 +418,11 @@ class ReceiveApi(js.ReceiveApi):
             return False
 
     def _run_log(self, text):
+        """One run-log line, never a wait for the disk on the caller's thread beyond LOG_WAIT_S (a hung
+        run-log append may not hold a Stop or a status answer hostage; the write still runs on the worker)."""
         try:
-            (self._log or share_switch.run_log)(text)
-        except Exception:  # noqa: BLE001 - a log line never stops a start
+            _post_log_line(self._log or share_switch.run_log, text)
+        except Exception:  # noqa: BLE001 - a log line never stops a start, as before
             pass
 
     def _may_reach(self):
@@ -536,11 +573,12 @@ class ReceiveApi(js.ReceiveApi):
             return self._rx
 
     def stop(self):
-        self._run_log('Goggles -> PC: Stop pressed')
         rx = self._cancel_reach()
         if rx is None or not rx.running():
+            self._run_log('Goggles -> PC: Stop pressed')
             return _answer(True, 'shell.rx_msg_idle')
-        rx.stop()
+        rx.stop()           # first: the recording's store limit counts from the Stop, even with a stuck log
+        self._run_log('Goggles -> PC: Stop pressed')
         return _answer(True, 'shell.rx_msg_idle')
 
     def record(self, on):

@@ -658,6 +658,8 @@
  "shell.rx_msg_no_ffmpeg": "На цьому ПК не знайдено ffmpeg.",
  "shell.rx_msg_saved": "Запис збережено.",
  "shell.rx_msg_record_failed": "Запис не вдався.",
+ "shell.rx_msg_record_refused": "Запис не розпочато: диск іще зайнятий попередніми записами. Зачекайте, поки вони завершаться, і спробуйте знову.",
+ "shell.rx_msg_record_incomplete": "Запис збережено, але частина кадрів так і не надійшла: файл неповний.",
  "shell.rx_msg_error": "Щось пішло не так.",
  "shell.rx_src_h": "Джерело відео",
  "shell.rx_src_live": "DJI Live View (кабель OTG)",

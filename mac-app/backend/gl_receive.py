@@ -29,7 +29,9 @@ stdout  the picture, copied: for each video unit of the goggles a 4-byte big-end
         Annex-B bytes exactly as they came. Nothing is decoded or re-encoded here. A length in front of each unit
         (instead of one raw Annex-B stream) lets the app hand each unit to the decoder the moment it is whole,
         instead of waiting for the next start code.
-stderr  JSON lines in the gl_events format: `receive` (phase, size, fps, Mbit/s, recording, file), `log`, `exit`.
+stderr  JSON lines in the gl_events format: `receive` (phase, size, fps, Mbit/s, recording, file, and
+        `recordings`: the run's outcome of every ended recording as result/file/detail, with one 'refused'
+        entry per Record the run refused), `log`, `exit`.
 
 The receiving thread never waits for the app: units go to stdout through a short queue; when it is full a unit is
 dropped (counted as `pipe_dropped`) and the next ones wait for a unit with an SPS, where a decoder can start again.
@@ -41,8 +43,11 @@ Recording: the raw .h264 is written while it arrives and put into an .mp4 by cop
 Paths come from the environment, like gl_backend.py: GL_UPSTREAM (the core; default this repository), GL_PYDEPS,
 GL_LIBUSB, SHRAMKO_FFMPEG, SHRAMKO_ADB (the app's adb, found by the core's deploy_goggles3.find_adb).
 
-Exit codes: 0 ok, 1 problem (the last `receive` line has phase 'error' and the reason), 3 Goggles Link already runs
-on this Mac (sending to the goggles and receiving from them never run at the same time).
+Exit codes: 0 only for a clean run -- the receiver ended inside its stop wait and every recording of it was
+saved (none failed, refused or incomplete, no Record without a file, the receiver's phase not 'error');
+1 problem (the last `receive` line keeps the specific reason: its phase, message and recording outcomes);
+3 Goggles Link already runs on this Mac (sending to the goggles and receiving from them never run at the
+same time).
 
 Part of Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 """
@@ -419,17 +424,57 @@ class Controls:
 
 
 def status(session, source, pipe):
-    """One `receive` line: the session's snapshot in the shape the app reads (GogglesLinkCore/ReceiveStatus.swift)."""
+    """One `receive` line: the session's snapshot in the shape the app reads (GogglesLinkCore/ReceiveStatus.swift).
+    Every recording's outcome of the run travels in `recordings` as it is reported (an adverse one stays the
+    line's pinned message until the next run, never hidden by a later saved one)."""
     snap = session.snapshot()
     message = snap['message'].rsplit('_msg_', 1)[-1]
     if message == 'no_ffmpeg':          # the window's "no preview" text; the app decodes by itself
         message = 'live'
     line = {'phase': snap['phase'], 'message': message, 'detail': snap['detail'],
             'recording': snap['recording'], 'record_file': snap['record_file'], 'folder': snap['folder'],
+            'recordings': snap.get('recordings') or [],
             'via': getattr(source, 'via', ''), 'usb_problem': getattr(source, 'usb_problem', ''),
             'pipe_dropped': pipe.dropped}
     line.update(snap['stats'])
     return line
+
+
+#: The message words of a status line that say the run was not a success even with phase not 'error': the
+#: session's pinned recording outcome; 'record_failed' also covers a Record that could not create its file
+#: (that one never got a file, so it has no `recordings` entry).
+ADVERSE_MESSAGES = ('record_failed', 'record_refused', 'record_incomplete')
+
+#: The result words of one recording's outcome that are not a success.
+ADVERSE_RESULTS = ('failed', 'refused', 'incomplete')
+
+
+def unfinished(session):
+    """Work still going on when the helper leaves: the session thread itself (its stop wait ran out), or one of
+    the recording finisher threads gui/recv/session.py spawns as 'recv-finish'. The session's own join of each
+    is bounded by that recording's store deadline, so a converter stuck on a stuck disk can run on past the
+    helper -- whose process end would cut the remux off before its outcome was ever reported."""
+    if session.running():
+        return True
+    return any(thread.name == 'recv-finish' and thread.is_alive() for thread in threading.enumerate())
+
+
+def outcome_code(session, final):
+    """The exit code of a whole run, from its last `receive` line: EXIT_OK only when no work is still
+    unfinished when the helper leaves (unfinished()), the phase is not 'error', and no recording of the run
+    failed, was refused or came out incomplete (a later saved one never makes up for an earlier adverse
+    outcome), nor could a Record create its file. Otherwise EXIT_PROBLEM; the specific result is in the line
+    the app already got and keeps."""
+    if unfinished(session):
+        return EXIT_PROBLEM
+    if final['phase'] == 'error':
+        return EXIT_PROBLEM
+    if final.get('message') in ADVERSE_MESSAGES:
+        return EXIT_PROBLEM
+    for rec in final.get('recordings') or ():
+        if rec.get('result') in ADVERSE_RESULTS:
+            return EXIT_PROBLEM
+    return EXIT_OK
 
 
 def run(args, out, events, source, ffmpeg, controls, sleep=time.sleep, tick_s=TICK_S, stop_wait_s=STOP_WAIT_S):
@@ -453,7 +498,10 @@ def run(args, out, events, source, ffmpeg, controls, sleep=time.sleep, tick_s=TI
         pipe.close()
     final = status(session, source, pipe)
     events.emit('receive', **final)
-    return EXIT_PROBLEM if final['phase'] == 'error' else EXIT_OK
+    if unfinished(session):
+        events.warn('The run is leaving with unfinished work: the receiver or a recording did not finish '
+                    'within the %g s stop limit.' % stop_wait_s)
+    return outcome_code(session, final)
 
 
 def parse_cli(argv):

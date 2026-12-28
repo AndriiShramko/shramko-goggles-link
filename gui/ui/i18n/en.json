@@ -643,6 +643,8 @@
  "shell.rx_msg_no_ffmpeg": "ffmpeg was not found on this PC.",
  "shell.rx_msg_saved": "Recording saved.",
  "shell.rx_msg_record_failed": "Recording failed.",
+ "shell.rx_msg_record_refused": "Recording was not started: the disk is still busy with earlier recordings. Wait for them to finish, then try again.",
+ "shell.rx_msg_record_incomplete": "Recording saved, but some pictures never arrived: the file is incomplete.",
  "shell.rx_msg_error": "Something went wrong.",
  "shell.rx_src_h": "Video source",
  "shell.rx_src_live": "DJI Live View (OTG cable)",

@@ -11,10 +11,12 @@ Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import os
 import subprocess
+import time
 from datetime import datetime
 from pathlib import Path
 
 from gui.recv import h264
+from gui.recv import rawwriter
 
 #: With no video unit for this long the time is not counted into the picture rate.
 GAP_SECONDS = 3.0
@@ -74,7 +76,7 @@ def remux_command(ffmpeg, source, target, fps):
 class Recording:
     """One recording. Writing starts at the first unit with an SPS, so the file opens in any player."""
 
-    def __init__(self, folder, now=None):
+    def __init__(self, folder, now=None, backlog_s=None, clock=time.monotonic):
         Path(folder).mkdir(parents=True, exist_ok=True)
         self.path = new_path(folder, now)
         self._file = self.path.open('xb')
@@ -83,9 +85,16 @@ class Recording:
         self._last = None
         self.started = False
         self.recovery_point = False     # the first unit had no IDR: a recovery point SEI was put in
+        self.problem = ''               # '' while the raw file is sound; a plain cause once it is not
+        self.loss = ''                  # '' unless pictures are known to be missing
+        self._writer = rawwriter.RawWriter(self._file, backlog_s=rawwriter.WAIT_LIMIT_S if backlog_s is None
+                                           else backlog_s, clock=clock)
 
     def write(self, unit, now):
-        """Write one unit (OSError when the disk refuses it: the caller ends this recording)."""
+        """Accept one unit: queued for the writer thread, never a wait for the disk. OSError when this
+        recording cannot go on -- the backlog limit (the disk keeps falling behind) or a store error the
+        writer already met; self.problem names it and the unit is still queued to be written: nothing
+        accepted is dropped just to make the bound look smaller."""
         if not self.started:
             if not h264.has_sps(unit):
                 return
@@ -93,13 +102,16 @@ class Recording:
             marked = h264.with_recovery_point(unit)
             self.recovery_point = marked is not unit
             unit = marked
-        self._file.write(unit)
+        problem = self._writer.offer(unit, now)
         self.bytes += len(unit)
         self.units += 1
         self.pictures += h264.pictures(unit)
         if self._last is not None and now - self._last < GAP_SECONDS:
             self.seconds += now - self._last
         self._last = now
+        if problem:
+            self.problem = self.problem or problem
+            raise OSError(problem)              # the caller ends this recording; the cause is in self.problem
 
     def rate(self):
         """Pictures a second while video arrived, or None when too short to tell."""
@@ -108,12 +120,28 @@ class Recording:
         return (self.pictures - 1) / self.seconds
 
     def close(self):
+        """End the input and wait until everything accepted is written and the file is closed (the writer
+        thread's own pace; called by finish() and by tests -- never from the receiving thread)."""
         if self._file is not None:
-            try:
-                self._file.close()
-            except OSError:
-                pass
+            self._writer.end()
+            self._writer.wait_done()
             self._file = None
+
+    def end_input(self):
+        """The producer's side: no more units. The writer drains what was accepted, then flushes and closes the
+        file at its own pace (this never waits for the disk). Idempotent."""
+        self._writer.end()
+
+    def wait_stored(self, deadline):
+        """Bounded wait for the accepted data to be stored and the file closed, until `deadline` (a time of
+        this recording's clock, set once by the caller and never renewed by progress).
+        -> 'ok' when stored and closed, 'timeout' at the deadline, else the first store error's cause."""
+        ok, cause = self._writer.wait_done(deadline)
+        if ok is None:
+            return 'timeout'
+        if not ok:
+            return cause
+        return 'ok'
 
     def finish(self, ffmpeg, fps=None, run=subprocess.run):
         """Close and remux. -> (result, file, detail): result 'saved' (file = the .mp4, or the .h264 without

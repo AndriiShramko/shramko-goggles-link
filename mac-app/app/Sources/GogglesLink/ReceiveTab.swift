@@ -176,6 +176,17 @@ struct ReceiveTab: View {
         if model.isSending && !receiver.isRunning {
             return Text("Start is off while your picture goes to the goggles. Stop sending first.")
         }
+        // The specific outcome of a recording comes before the generic error text: the helper pins it (it
+        // stays visible until the next run), and a non-zero exit keeps it (ReceiveModel.ended).
+        if status.message == "record_failed" {
+            return Text("Recording failed: \(status.detail)")
+        }
+        if status.message == "record_refused" {
+            return Text("Recording was not started: \(status.detail)")
+        }
+        if status.message == "record_incomplete" {
+            return Text("Recording is incomplete: \(status.detail)")
+        }
         if status.phase == .error {
             if status.message == "busy" {
                 return Text("Another Goggles Link session is using the goggles. Stop it first.")
@@ -187,9 +198,6 @@ struct ReceiveTab: View {
         }
         if status.message == "saved" {
             return Text("Saved: \(status.recordFile)")
-        }
-        if status.message == "record_failed" {
-            return Text("Recording failed: \(status.detail)")
         }
         switch status.phase {
         case .idle, .error:

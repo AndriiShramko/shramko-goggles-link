@@ -94,7 +94,10 @@ final class ReceiveModel {
         isRunning = false
         isListening = false
         feeder.reset()
-        if exitCode != 0 && status.phase != .error {
+        // A non-zero exit only repeats an outcome the helper's last status line already named (a failed,
+        // refused or incomplete recording, or a Record that never got its file): keep that specific message
+        // and detail. Only a problem the helper could not describe becomes the generic error.
+        if exitCode != 0 && status.phase != .error && !status.hasRecordOutcome {
             endedBadly = true
             status.phase = .error
             status.message = "error"

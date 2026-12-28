@@ -7,19 +7,30 @@ goggles for the stream) -> live (units arrive) -> stopping -> idle; error ends a
 picture stops for STALL_SECONDS the stream is asked for again with a new protocol session, as recv.py does.
 
 The receiving thread never waits for the preview or a viewer: the preview takes units through a bounded queue
-(gui/recv/preview.py). The recording is written in this thread (a raw .h264, crash-safe) and remuxed to .mp4 in a
-thread of its own when it stops (gui/recv/record.py).
+(gui/recv/preview.py), handed over on a thread of its own here (a preview that restarts its ffmpeg can hang on a
+slow or stuck disk; the receiving thread never waits for that). The recording is written on one writer thread
+per file (gui/recv/rawwriter.py: offer() is memory-only, the unwritten backlog is bounded by time, the accepted
+bytes always stay an exact prefix of the stream) and remuxed to .mp4 in a thread of its own when it stops
+(gui/recv/record.py); a stopped recording gets one deadline to store and close its raw, then it is failed and the
+raw kept -- the deadline bounds only that store: once the raw is stored, its conversion is waited for the
+way upstream's remux join was (record_mod.REMUX_TIMEOUT_S), so a conversion slower than the store limit is never
+abandoned and `receiving()` stays true until it really ends. The outcome of every recording of the run — and of
+every Record the run refused — is in snapshot()['recordings'] and a failure stays the shown message until
+the next run dismisses it.
 
 `receiving()` is True from a start until the session thread (and its remux) ended: gui/stream.py refuses a PC ->
 goggles session meanwhile, and ReceiveApi refuses a start while that Session is busy.
 """
+import queue as queue_mod
 import secrets
 import threading
 import time
 from collections import deque
 
 from gui.recv import h264
+from gui.recv import rawwriter
 from gui.recv import record as record_mod
+from gui.recv import preview as preview_mod
 from gui.recv.preview import FrameHub, Preview
 from gui.recv.source import STALL_SECONDS
 
@@ -48,9 +59,56 @@ def _key(name):
     return 'shell.rx_msg_' + name
 
 
+class _PreviewFeed:
+    """Hands units to the preview on a thread of its own, through a bounded queue of the preview's own capacity.
+    A preview that restarts its ffmpeg (a process start over a slow or stuck disk) can hang: with the hand-off
+    that hang stalls only this thread, never the receiving thread, and the live view just skips units meanwhile.
+    The preview keeps its own drop count."""
+
+    def __init__(self, preview):
+        self._preview = preview
+        self._queue = queue_mod.Queue(preview_mod.QUEUE_UNITS)
+        self._closed = False
+        self.problem = ''               # the preview's failed text, once seen by the hand-off thread
+        self._thread = threading.Thread(target=self._pump, name='recv-preview-hand', daemon=True)
+        self._thread.start()
+
+    def write(self, unit):
+        if self._closed:
+            return
+        try:
+            self._queue.put_nowait(unit)
+        except queue_mod.Full:
+            try:
+                self._preview.dropped += 1      # counts as "ffmpeg is behind", as the preview says it
+            except (AttributeError, TypeError):
+                pass                            # a preview without a drop count (the Mac app's NoPreview)
+
+    def _pump(self):
+        while True:
+            unit = self._queue.get()
+            if unit is None or self._closed:
+                return
+            try:
+                self._preview.write(unit)       # may restart the preview's ffmpeg: a hang stalls only here
+            except Exception:  # noqa: BLE001 - a preview problem never ends the receiving (recorded by it)
+                pass
+            failed = getattr(self._preview, 'failed', '')
+            if failed and not self.problem:
+                self.problem = failed
+
+    def close(self):
+        self._closed = True
+        try:
+            self._queue.put_nowait(None)
+        except queue_mod.Full:
+            pass                        # the pump leaves at its next unit's end at the latest
+
+
 class ReceiveSession:
     def __init__(self, source, ffmpeg=None, folder=None, record=False, net=None, stall_s=None,
-                 make_preview=None, clock=time.monotonic, link_poll_s=0.5, make_playback=None):
+                 make_preview=None, clock=time.monotonic, link_poll_s=0.5, make_playback=None,
+                 backlog_s=None, store_s=None):
         self.source = source
         self.ffmpeg = ffmpeg or None
         self.folder = str(folder or record_mod.default_folder())
@@ -72,11 +130,19 @@ class ReceiveSession:
         self._error = ''
         self._error_key = ''         # a source's own message key for the error, else rx_msg_error
         self._notice = None          # (message key, detail, clock time)
+        self._pinned = None          # (message key, detail) of a failure/refusal/incomplete: until the next run
+        self._recordings = []        # {'result', 'file', 'detail'} of every ended recording of this run, and
+                                     # one 'refused' entry per Record the run refused (the run reports
+                                     # success only if every recording ended well and no Record was refused)
+        self._backlog_s = rawwriter.WAIT_LIMIT_S if backlog_s is None else backlog_s
+        self._store_s = rawwriter.WAIT_LIMIT_S if store_s is None else store_s
         self._preview = None
+        self._feed = None            # the hand-off thread of the preview, while a preview exists
         self.preview_problem = ''
         self._rec = None
+        self._rec_opening = False    # a set_record(True) is creating its file (off the lock) right now
         self.record_file = ''
-        self._remuxes = []
+        self._remuxes = []           # (thread, its deadline) of the recordings being finished
         self._window = deque()       # (time, bytes, pictures) of the units of the last WINDOW_S
         self.width = self.height = None
         self.units = self.pictures = 0
@@ -101,11 +167,13 @@ class ReceiveSession:
         self._thread.start()
 
     def stop(self, wait=None):
-        """Ask the thread to end (the recording is saved on the way out); `wait` seconds to join it."""
+        """Ask the thread to end (the recording is saved on the way out); `wait` seconds to join it. The
+        recording's store limit counts from here: ending it never waits for a teardown that blocks."""
         self._stop.set()
         with self._lock:
             if self.phase in RUNNING_PHASES:
                 self.phase = 'stopping'
+            self._end_recording()
         if wait is not None and self._thread is not None:
             self._thread.join(wait)
 
@@ -113,7 +181,9 @@ class ReceiveSession:
         return self._thread is not None and self._thread.is_alive()
 
     def set_record(self, on):
-        """Start or end recording while the session runs. -> (ok, message key, detail)."""
+        """Start or end recording while the session runs. -> (ok, message key, detail). The file of a new
+        recording is created on the caller's thread without the session lock: a slow or stuck disk never stalls
+        status or Stop through this call's bookkeeping."""
         with self._lock:
             if not on:
                 self._want_record = False
@@ -122,10 +192,21 @@ class ReceiveSession:
             if self.phase not in RUNNING_PHASES:
                 return False, self._message(self.phase, self._clock())[0], ''
             self._want_record = True
-            if self._rec is None:
-                self._open_recording()
-            if self._rec is None:
-                return False, _key('record_failed'), self._notice[1] if self._notice else ''
+            if self._rec is not None or self._rec_opening:
+                return True, self._message(self.phase, self._clock())[0], ''
+            self._rec_opening = True
+        rec, key, detail = self._make_recording()
+        with self._lock:
+            self._rec_opening = False
+            if rec is None:
+                self._no_recording(key, detail)
+                return False, key, detail
+            if self._stop.is_set() or self.phase not in RUNNING_PHASES or not self._want_record:
+                self._discard_recording(rec)        # ended meanwhile: the never-used file is quietly removed
+                return False, self._message(self.phase, self._clock())[0], ''
+            self._rec = rec
+            self.record_file = str(rec.path)
+            self._notice = None
             return True, self._message(self.phase, self._clock())[0], ''
 
     def preview_feed(self, token):
@@ -189,15 +270,30 @@ class ReceiveSession:
                 self._preview = self._make_preview(self.ffmpeg, self.hub)
             except (OSError, ValueError) as error:
                 self.preview_problem = 'the preview could not start: %s' % error
-        if self._preview is not None and self._make_playback is not None and getattr(self.source, 'name', '') == 'adb':
-            try:
-                self._playback = self._make_playback(self.source, self.ffmpeg, self.hub)
-                self._playback.start()
-            except (OSError, ValueError):
-                self._playback = None
+        if self._preview is not None:
+            self._feed = _PreviewFeed(self._preview)
+            if self._make_playback is not None and getattr(self.source, 'name', '') == 'adb':
+                try:
+                    self._playback = self._make_playback(self.source, self.ffmpeg, self.hub)
+                    self._playback.start()
+                except (OSError, ValueError):
+                    self._playback = None
         with self._lock:
-            if self._want_record and self._rec is None:
-                self._open_recording()
+            open_it = self._want_record and self._rec is None and not self._stop.is_set()
+            if open_it:
+                self._rec_opening = True
+        if open_it:
+            rec, key, detail = self._make_recording()
+            with self._lock:
+                self._rec_opening = False
+                if rec is None:
+                    self._no_recording(key, detail)
+                elif self._stop.is_set():
+                    self._discard_recording(rec)    # Stop came while the file was being made: quietly removed
+                else:
+                    self._rec = rec
+                    self.record_file = str(rec.path)
+                    self._notice = None
 
     def _pump(self):
         while not self._stop.is_set():
@@ -230,45 +326,82 @@ class ReceiveSession:
             self._stalled = False
             if self.phase != 'stopping':
                 self.phase = 'live'
-            if self._rec is not None:
+            rec = self._rec
+            if rec is not None:
                 try:
-                    self._rec.write(unit, now)
-                except OSError as error:
-                    self._end_recording(problem='writing the file failed: %s' % error)
-        preview = self._preview
-        if preview is not None:
-            preview.write(unit)
-            if preview.failed and not self.preview_problem:
-                self.preview_problem = preview.failed
+                    rec.write(unit, now)            # memory only: hands the unit to the writer thread
+                except OSError as error:            # the backlog limit or a store error
+                    self._end_recording(problem=rec.problem or 'writing the file failed: %s' % error)
+        feed = self._feed
+        if feed is not None:
+            feed.write(unit)
+            if feed.problem and not self.preview_problem:
+                self.preview_problem = feed.problem
 
     def _finish(self):
         with self._lock:
             self._want_record = False
             self._end_recording()
+        if self._feed is not None:
+            self._feed.close()
+            self._feed = None
         if self._playback is not None:
             self._playback.stop()
         if self._preview is not None:
             self._preview.close()
         self.hub.close()
-        for th in list(self._remuxes):
-            th.join(record_mod.REMUX_TIMEOUT_S)
+        # Each finisher is joined: its raw store stays inside the recording's one stop deadline (a disk
+        # that never answers fails the recording there, with no conversion, and this join then ends there, so
+        # Stop is not held); a stored raw's conversion is waited for as upstream's remux join was
+        # (REMUX_TIMEOUT_S): a conversion slower than the store limit is never left unfinished behind us.
+        for th, deadline in list(self._remuxes):
+            th.join(max(0.0, deadline - self._clock()) + record_mod.REMUX_TIMEOUT_S)
         with self._lock:
             if self.phase != 'error':
                 self.phase = 'idle'
         self.release()
 
-    # -- recording (under self._lock) ---------------------------------------------------------------------
-    def _open_recording(self):
+    # -- recording (the bookkeeping under self._lock; the file's create and every write run off it) -----------
+    def _make_recording(self):
+        """(rec, failure key, detail): a new Recording. Refused while too many writers of ended recordings are
+        still writing out their stuck disk; None on a create error. Never under self._lock: the create is a
+        file wait that must not stall status or Stop through this lock."""
+        with self._lock:
+            stuck = rawwriter.ended_writers()
+        if stuck >= rawwriter.STUCK_WRITERS_MAX:
+            return None, _key('record_refused'), ('the disk has not finished %d earlier recordings; wait for '
+                                                  'them and try again' % stuck)
         try:
-            self._rec = record_mod.Recording(self.folder)
+            return (record_mod.Recording(self.folder, backlog_s=self._backlog_s, clock=self._clock), '', '')
         except OSError as error:
-            self._rec = None
-            self._want_record = False
-            self._notice = (_key('record_failed'), 'could not create the file in %s: %s' % (self.folder, error),
-                            self._clock())
-            return
-        self.record_file = str(self._rec.path)
+            return None, _key('record_failed'), 'could not create the file in %s: %s' % (self.folder, error)
+
+    def _no_recording(self, key, detail):
+        """The pinned status of a Record that did not get a file (a missed or refused Record stays visible
+        until dismissed by the next run; it is never hidden by a later message or success). A refused Record
+        also joins the run's outcome (the terminal and exit status report the run a success only if no
+        Record was refused): it never got a file, so its 'file' is empty."""
+        self._want_record = False
+        if key == _key('record_refused'):
+            self._recordings.append({'result': 'refused', 'file': '', 'detail': detail})
+        self._pinned = (key, detail)
         self._notice = None
+
+    def _discard_recording(self, rec):
+        """A file created while the Stop raced the Record: ended without a report; its finisher removes the
+        empty file, as a recording that never got video is removed."""
+        rec.end_input()
+        self._start_finisher(rec)
+
+    def _start_finisher(self, rec, problem=''):
+        """Spawn the thread that stores and reports one ended recording; remembered with its one deadline
+        (counted once from the recording's end, never renewed by progress) for the session's bounded join."""
+        fps = self._rate()
+        deadline = self._clock() + self._store_s
+        th = threading.Thread(target=self._finish_recording, args=(rec, fps, problem, deadline),
+                              name='recv-finish', daemon=True)
+        th.start()
+        self._remuxes.append((th, deadline))
 
     def _end_recording(self, problem=''):
         rec, self._rec = self._rec, None
@@ -276,27 +409,52 @@ class ReceiveSession:
             self._want_record = False
         if rec is None:
             return
-        rec.close()
-        fps = self._rate()
-        th = threading.Thread(target=self._remux, args=(rec, fps, problem), name='recv-remux', daemon=True)
-        self._remuxes.append(th)
-        th.start()
+        rec.end_input()
+        self._start_finisher(rec, problem)
 
-    def _remux(self, rec, fps, problem):
-        result, path, detail = rec.finish(self.ffmpeg, fps)
+    def _finish_recording(self, rec, fps, problem, deadline):
+        """The outcome of one ended recording: with a problem the raw is kept and never converted or deleted;
+        else the store gets the recording's one deadline (set once at its end), and only a sound raw
+        is remuxed to .mp4. Reported with its own result word, cause and path."""
+        if problem:
+            rec.problem = rec.problem or problem
+            self._report(rec, 'failed', str(rec.path), problem)
+            return
+        stored = rec.wait_stored(deadline)
+        if stored != 'ok':
+            if stored == 'timeout':
+                rec.problem = ('the disk did not store and close the file within the %g s limit after the stop'
+                               % self._store_s)
+            else:
+                rec.problem = rec.problem or stored
+            self._report(rec, 'failed', str(rec.path), rec.problem)
+            return
+        try:
+            result, path, detail = rec.finish(self.ffmpeg, fps)
+        except Exception as error:  # noqa: BLE001 - e.g. checking the fresh MP4 faulted half way: never 'saved',
+            result = 'failed'       # nothing verified; whatever exists (the raw, the unchecked MP4) is kept
+            path, detail = str(rec.path), 'checking the result failed: %s; the raw H.264 file is kept' % error
+        if result == 'saved' and getattr(rec, 'loss', ''):
+            result = 'incomplete'   # the MP4 package's finish names the file ".incomplete"; reported either way
+        self._report(rec, result, path, detail)
+
+    def _report(self, rec, result, path, detail):
+        """One recording's result, remembered for the run and shown: a failure or an incomplete recording stays
+        the status until the next run dismisses it, never hidden by a later message or success."""
         with self._lock:
             if result == 'empty':
-                if problem:
-                    self._notice = (_key('record_failed'), problem, self._clock())
                 self.record_file = '' if self.record_file == str(rec.path) else self.record_file
                 return
+            self._recordings.append({'result': result, 'file': path, 'detail': detail})
             self.record_file = path
-            if problem:
-                self._notice = (_key('record_failed'), problem, self._clock())
-            elif result == 'saved':
+            if result == 'saved':
                 self._notice = (_key('saved'), detail, self._clock())
+                return
+            said = '%s File: %s' % (detail, path) if detail else 'File: %s' % path
+            if result == 'incomplete':
+                self._pinned = (_key('record_incomplete'), said)
             else:
-                self._notice = (_key('record_failed'), detail, self._clock())
+                self._pinned = (_key('record_failed'), said)
 
     # -- state --------------------------------------------------------------------------------------------
     def _set(self, phase):
@@ -318,6 +476,8 @@ class ReceiveSession:
     def _message(self, phase, now):
         if phase == 'error':
             return self._error_key or _key('error'), self._error
+        if self._pinned is not None:    # a recording's failure/refusal/incomplete stays visible
+            return self._pinned
         notice = self._notice
         if notice and (phase in ('idle', 'stopping') or now - notice[2] <= NOTICE_S):
             return notice[0], notice[1]
@@ -381,4 +541,5 @@ class ReceiveSession:
             return {'phase': phase, 'message': message, 'detail': detail or '', 'vars': words,
                     'preview_url': '%s?k=%s' % (PREVIEW_PATH, self.token) if show else '',
                     'recording': self._rec is not None, 'record_file': self.record_file, 'folder': self.folder,
+                    'recordings': [dict(r) for r in self._recordings],      # every outcome of this run
                     'stats': self._stats(now)}

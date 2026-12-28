@@ -641,6 +641,8 @@
  "shell.rx_msg_no_ffmpeg": "Na tomto počítači nebyl nalezen ffmpeg.",
  "shell.rx_msg_saved": "Nahrávka uložena.",
  "shell.rx_msg_record_failed": "Nahrávání selhalo.",
+ "shell.rx_msg_record_refused": "Nahrávání nebylo zahájeno: disk je ještě zaneprázdněn dřívějšími nahrávkami. Počkejte na ně a zkuste to znovu.",
+ "shell.rx_msg_record_incomplete": "Nahrávka uložena, ale některé snímky nikdy nedorazily: soubor je neúplný.",
  "shell.rx_msg_error": "Něco se pokazilo.",
  "shell.rx_src_h": "Zdroj videa",
  "shell.rx_src_live": "DJI Live View (kabel OTG)",
