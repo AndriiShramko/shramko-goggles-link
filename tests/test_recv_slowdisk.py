@@ -413,7 +413,7 @@ class Rig:
             preview = FakePreview()
         self.previews.append(preview)
         kw.setdefault('make_preview', lambda _f, _h: preview)
-        rx = ReceiveSession(source if source is not None else self.source(), **kw)
+        rx = ReceiveSession(source if source is not None else self.source(pace_s=0.0005), **kw)   # a link's pace
         self.sessions.append(rx)
         rx.start()
         return rx
@@ -622,7 +622,7 @@ def test_rawwriter_end_registers_before_the_writer_thread_can_unregister(rig, mo
     assert wait_for(lambda: rawwriter.ended_writers() == 0, 5.0), (
         'a writer whose close won the race stayed registered for ever: ended_writers() overcounts (%d) and a '
         'later Record is refused by ghosts' % rawwriter.ended_writers())
-    rx = rig.session(rig.source())
+    rx = rig.session()
     assert wait_for(lambda: rx.snapshot()['phase'] == 'live', 5)
     ok, msg, detail = rx.set_record(True)           # a Record answered by the registry, not by ghosts
     assert ok and msg != MSG_REFUSED, (
