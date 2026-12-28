@@ -10,6 +10,7 @@ import queue
 import re
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -424,6 +425,19 @@ class StuckWriter:
         self.gate.set()
 
 
+REAL_POPEN = subprocess.Popen
+
+
+class StandInPopen(REAL_POPEN):
+    """The stand-in converters are python scripts. Windows cannot launch a script by its name, so they are
+    started with this interpreter, on every system; anything else is launched unchanged."""
+
+    def __init__(self, args, *a, **k):
+        if isinstance(args, (list, tuple)) and args and str(args[0]).endswith('.py'):
+            args = [sys.executable, *args]
+        super().__init__(args, *a, **k)
+
+
 class RunOutcomes(unittest.TestCase):
     """The whole run's outcome through the helper's own exit (gl_receive.run): every recording's outcome is in
     the `receive` lines the app reads and the exit code is non-zero for any failed, refused or incomplete
@@ -441,6 +455,9 @@ class RunOutcomes(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.addCleanup(self.disk.release)
+        launcher = mock.patch('subprocess.Popen', StandInPopen)
+        launcher.start()
+        self.addCleanup(launcher.stop)
         self.stuck = []
         self.addCleanup(self._free_stuck)
 

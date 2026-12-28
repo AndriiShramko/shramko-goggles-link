@@ -29,6 +29,7 @@ import json
 import os
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -343,6 +344,19 @@ sys.exit(0 if mode == 'ok' else 3)
 """
 
 
+REAL_POPEN = subprocess.Popen
+
+
+class StandInPopen(REAL_POPEN):
+    """The stand-in converter is a python script. Windows cannot launch a script by its name, so it is started
+    with this interpreter, on every system; anything else is launched unchanged."""
+
+    def __init__(self, args, *a, **k):
+        if isinstance(args, (list, tuple)) and args and str(args[0]).endswith('.py'):
+            args = [sys.executable, *args]
+        super().__init__(args, *a, **k)
+
+
 class Rig:
     def __init__(self, tmp_path, monkeypatch):
         self.tmp = tmp_path
@@ -362,6 +376,7 @@ class Rig:
         monkeypatch.setenv('SIMFF_LOG', str(self.conv_log))
         monkeypatch.setattr(io, 'open', self._open)
         monkeypatch.setattr(os, 'stat', self._stat)
+        monkeypatch.setattr(subprocess, 'Popen', StandInPopen)
         self._watchdog = threading.Timer(WATCHDOG_S, self.release)
         self._watchdog.daemon = True
         self._watchdog.start()
@@ -1050,7 +1065,7 @@ def test_an_incomplete_recording_is_distinguished_from_saved(rig):
     """A recording whose pictures are known missing (Recording.loss, per the interface contract) and that
     was published verified is reported 'incomplete' — on screen (its own message), in the snapshot data, and it
     stays visible; the failure/incomplete words exist in every maintained language."""
-    rx = rig.session(record=True)
+    rx = rig.session(rig.source(pace_s=0.0005), record=True)   # paced as a link is: unpaced, it starves the writer
     assert wait_for(lambda: rx.snapshot()['stats']['pictures'] >= 30, 10)
     assert rx._rec is not None
     rx._rec.loss = '3 video units did not arrive whole'              # what the loss detection sets (contract)
