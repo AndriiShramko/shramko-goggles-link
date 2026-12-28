@@ -135,6 +135,50 @@ def test_gfxcapture_crops_before_it_scales(mode):
     assert GFX + ':crop_left=300:crop_top=100:crop_right=340:crop_bottom=260' in cut
 
 
+PACE = "select='gte(pts,ld(0)+1/100,0)',setpts=N/(100*TB):strip_fps=1"
+CROP = ':crop_left=640:crop_top=360:crop_right=640:crop_bottom=360'
+
+
+def gfx_cmd(vf=PACE):
+    raw = [GFX if c.startswith('ddagrab=') else c for c in f1c.cmd_of(settings())]
+    raw[raw.index('-vf') + 1] = vf
+    return raw
+
+
+@pytest.mark.parametrize('download', ['', sr.GFX_DOWNLOAD + ','])      # NVENC, AMF
+@pytest.mark.parametrize('mode', ['new', '160'])
+def test_gfxcapture_does_not_scale_a_cropped_picture(mode, download):
+    cut = bridge.bridge_command(gfx_cmd(download + PACE), settings(sr.fit('1280x720+640+360', ONE)), mode)
+    assert 'gfxcapture=monitor_idx=0:max_framerate=100' + CROP in cut
+    vf = cut[cut.index('-vf') + 1]
+    assert vf == PACE + ',' + sr.GFX_FIT and vf.count('hwdownload') == 1 and 'scale=1920:1080:' in vf
+
+
+@pytest.mark.parametrize('text', [GOOD, '2560x1440+0+0'])      # nothing to scale; nothing to crop
+def test_gfxcapture_keeps_its_scaling_where_it_is_good(text):
+    cut = bridge.bridge_command(gfx_cmd(), settings(sr.fit(text, ONE)))
+    assert any(c.startswith(GFX + ':crop_left=') for c in cut) and cut[cut.index('-vf') + 1] == PACE
+
+
+def test_gfxcapture_scaled_after_with_intel_and_x264():
+    up = types.SimpleNamespace(engine=types.SimpleNamespace(
+        BridgeSettings=lambda dll, ffmpeg, **kw: types.SimpleNamespace(**kw)))
+    region = sr.fit('1280x720+640+360', ONE)
+    s = bridge.make_settings(up, {'encoder': 'qsv', 'capture': 'gfxcapture', 'region': region}, 'x.dll', 'ffmpeg')
+    cmd = bridge.bridge_command(gfx_cmd(sr.GFX_DOWNLOAD + ',' + PACE), s)
+    graph = cmd[cmd.index('-filter_complex') + 1]
+    assert graph.endswith(CROP + ',' + PACE + ',' + sr.GFX_FIT + '[v]') and graph.count('hwdownload') == 1
+    s = settings(region, x264=True, x264_fps=30)
+    cmd = bridge.bridge_command(gfx_cmd(), s)
+    vf = cmd[cmd.index('-vf') + 1]
+    assert 'libx264' in cmd and 'N/(30*TB)' in vf and vf.endswith(sr.GFX_FIT)
+
+
+def test_gfxcapture_without_the_known_filters_is_refused():
+    with pytest.raises(sr.RegionError):
+        sr.grab(['ffmpeg', '-i', GFX, '-c:v', 'h264_nvenc'], sr.fit('1280x720+640+360', ONE))
+
+
 def test_x264_keeps_the_region_when_the_rate_goes_down():
     s = settings(sr.fit(GOOD, ONE), fps=60, x264=True, x264_fps=30, bitrate_mbps=16)
     cmd = ' '.join(bridge.bridge_command(f1c.cmd_of(s), s))

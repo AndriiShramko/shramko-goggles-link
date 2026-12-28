@@ -17,6 +17,11 @@ FLAG = '--region'
 FORM = re.compile(r'([0-9]{1,5})x([0-9]{1,5})\+([0-9]{1,5})\+([0-9]{1,5})')
 FORM_TEXT = '--region must look like 1920x1080+0+600 (width x height + left + top), not %r'
 MIN_W, MIN_H = 160, 90                  # smaller is a typo, not a picture
+SIZE = (1920, 1080)                     # the picture the goggles get
+GFX_DOWNLOAD = 'hwdownload,format=bgra,format=nv12'       # goggles-bridge's, with AMF
+# goggles-bridge's own chain after ddagrab, with bicubic (what it asks of gfxcapture)
+GFX_FIT = ('hwdownload,format=bgra,scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic:out_color_matrix=bt601,'
+           'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (SIZE * 2))
 # What picks or changes the picture in another way. --match-display=auto (the launcher's own default) is not here: it
 # belongs to the Goggles 3 path. The 360 options are refused with --experimental-bridge already.
 NOT_WITH = {
@@ -108,10 +113,20 @@ def from_argv(argv, analyse=None):
     return region
 
 
+def gfx_scaled_after(source, vf):
+    """(source, filters) of goggles-bridge's gfxcapture without its own scaling: the picture is brought to SIZE by the
+    scale filter instead, after the pacing, so only the pictures that are sent are copied off the card."""
+    source = re.sub(r':(?:width|height|resize_mode|scale_mode)=[^:]*', '', source)
+    if vf.startswith(GFX_DOWNLOAD + ','):                 # AMF: downloaded before the pacing
+        vf = vf[len(GFX_DOWNLOAD) + 1:]
+    return source, '%s,%s' % (vf, GFX_FIT)
+
+
 def grab(cmd, region):
     """`cmd` (goggles-bridge's encoder_command) with its grabber limited to `region`; unchanged without one. The
-    filters after the grabber stay: they scale and pad every size to the 1920x1080 the goggles get. gfxcapture scales
-    by itself, so it gets its own crop options, which it applies before the scaling."""
+    filters after ddagrab stay: they scale and pad every size to the 1920x1080 the goggles get. gfxcapture crops with
+    its own options, and that crop is exact; but cropping and scaling together it loses detail (FFmpeg 9.1: small text is
+    not sharp), so a part of the monitor of another size is scaled by gfx_scaled_after."""
     if region is None:
         return cmd
     r, out, done = region, list(cmd), 0
@@ -121,6 +136,10 @@ def grab(cmd, region):
                 out[i] = '%s:video_size=%dx%d:offset_x=%d:offset_y=%d' % (c, r.w, r.h, r.x, r.y)
                 done += 1
             elif c.startswith('gfxcapture='):
+                if (r.w, r.h) not in (SIZE, (r.mon_w, r.mon_h)):
+                    if out[i + 1:i + 2] != ['-vf'] or len(out) < i + 3:
+                        continue          # refused below
+                    c, out[i + 2] = gfx_scaled_after(c, out[i + 2])
                 out[i] = '%s:crop_left=%d:crop_top=%d:crop_right=%d:crop_bottom=%d' % (
                     c, r.x, r.y, r.mon_w - r.x - r.w, r.mon_h - r.y - r.h)
                 done += 1
