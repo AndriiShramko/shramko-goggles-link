@@ -169,8 +169,8 @@ def test_qsv_sys_scales_sharply_and_keeps_low_delay():
                      "setparams=color_primaries=bt709:color_trc=bt709[v]")
     assert cmd[cmd.index("-c:v"):] == [
         "-c:v", "h264_qsv", "-preset", "veryfast", "-async_depth", "1", "-bf", "0",
-        "-low_delay_brc", "1", "-look_ahead", "0", "-b:v", "12M", "-maxrate", "12M",
-        "-bufsize", "400K", "-g", "120", "-aud", "1",
+        "-low_delay_brc", "1", "-look_ahead", "0", "-b:v", "20M", "-maxrate", "20M",
+        "-bufsize", "2M", "-g", "60", "-aud", "1",
         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-an", "-fps_mode", "vfr", "-flush_packets", "1", "-f", "h264", "pipe:1"]
-    assert "-fflags" in cmd
+    assert "-fflags" not in cmd       # a source-filter graph has no -i input to attach input flags to

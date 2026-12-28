@@ -355,14 +355,14 @@ def test_firmware_and_device_checked_before_the_first_display_change():
     assert compat < stop and compat < push
 
 
-def test_encoder_settings_are_v063_verbatim_not_the_train181_mix():
-    """The FFmpeg command line is v0.6.3's: qsv without the train-181 extras, bufsize 400K."""
+def test_encoder_settings_are_low_delay_and_recover_fast():
+    """Low-delay QSV/NVENC settings, with a VBV and GOP that clear motion artifacts quickly."""
     nvenc = " ".join(n3_screen.build_ffmpeg_cmd("ffmpeg", encoder="d3d11-nvenc"))
     assert "-preset p1" in nvenc and "-tune ull" in nvenc and "-zerolatency 1" in nvenc
-    assert "-bufsize 400K" in nvenc and "-b:v 12M" in nvenc and "-g 120" in nvenc
+    assert "-bufsize 2M" in nvenc and "-b:v 20M" in nvenc and "-g 60" in nvenc
     qsv = " ".join(n3_screen.build_ffmpeg_cmd("ffmpeg", encoder="qsv-zc"))
     assert "-profile:v" not in qsv and "-forced_idr" not in qsv and "-idr_interval" not in qsv and "-refs" not in qsv
-    assert "-low_delay_brc 1" in qsv and "-bufsize 400K" in qsv
+    assert "-low_delay_brc 1" in qsv and "-bufsize 2M" in qsv
 
 
 def test_disallowed_firmware_stops_at_compat_before_any_display_change():
