@@ -15,11 +15,11 @@ import foreign_mods as fm
 import shramko_goggles_link as sl
 import tg_coexist as tc
 from gui import stream, texts
-from test_190_foreign_mods import GONE, LOADER, ROOT, Device, Loaded, base, memory
+from test_190_foreign_mods import ENTRY, GONE, LOADER, ROOT, Device, Loaded, base, memory
 from test_launcher_passes_tuning import rig  # noqa: F401 - the fixture
 from test_screen_held import LINE as HELD_LINE
 
-NOTE = fm.wtfos_note()
+NOTE = fm.note_text(ENTRY['wtfosg3'], 'running')
 CUT = Device(procs=LOADER).answer()[:60]        # the goggles went away in the middle of the whole look
 WAIT = 'Leave this window open: the picture comes back by itself when the goggles are there again.'
 INSTALL, AGAIN = 'Service mode is on. Installing the receiver in the goggles...', 'The goggles went away during setup. Starting over...'
@@ -161,7 +161,7 @@ def test_the_reports_order_ends_after_the_second_short_connection_and_names_wtfo
     assert r.text == fm.WTFOS_TEXT and r.did == ['reach', 'deploy']                          # the first Start, as before
     new_start()
     r = rounds(*REPORT)
-    assert isinstance(r.end, sl.Fatal) and r.text == sl.WTFOS_LINK_LOST_TEXT
+    assert isinstance(r.end, sl.Fatal) and r.text == texts.WTFOS_LINK_LOST_TEXT
     # the stop round reaches the goggles without a limit, installs nothing, and they are there for main()'s stop_once
     assert r.did == ['reach', 'deploy', 'reach', 'deploy', 'reach', 'deploy', 'reach within %d s' % dg.REACH_AGAIN_S, 'deploy',
                      'reach'] and r.here
@@ -183,7 +183,7 @@ def test_five_short_connections_without_wtfos_stop_as_before(rounds):
     assert r.text == sl.LINK_DROP_TEXT % 5 and r.did.count('deploy') == 5 and r.did[-1] == 'reach'
 
 
-@pytest.mark.parametrize('run,words', [('4711', sl.WTFOS_LINK_LOST_TEXT), ('', sl.SETUP_LINK_LOST_TEXT)])
+@pytest.mark.parametrize('run,words', [('4711', texts.WTFOS_LINK_LOST_TEXT), ('', sl.SETUP_LINK_LOST_TEXT)])
 def test_goggles_gone_in_the_last_setup_round(rounds, run, words):
     r = rounds(dict(seconds=None, run=run, dev=CUT), *[dict(seconds=None, run='')] * 4)      # seen in the 1st round only
     assert r.text == '%s\n%s' % (words, sl.SETUP_LOST_LINE % 5) and r.did == ['reach', 'deploy'] * 5
@@ -191,14 +191,14 @@ def test_goggles_gone_in_the_last_setup_round(rounds, run, words):
 
 def test_the_look_beside_the_picture_counts_too(rounds):
     r = rounds(dict(seconds=15, run='', look=True, files=['/vendor/openg3/x']), *[dict(seconds=15, run='')] * 3)
-    assert r.text == sl.WTFOS_LINK_LOST_TEXT and r.did.count('deploy') == 2
+    assert r.text == texts.WTFOS_LINK_LOST_TEXT and r.did.count('deploy') == 2
     assert [s.split(' is ')[0] for s in r.said[-4:]] == [ENDED, 'wtfosG3 / ThirdParty', 'OpenG3', sl.LINK_DROP_LAST]
     assert sl.LINK_DROP_HINT not in r.said
 
 
 def test_seen_late_stops_at_the_next_short_connection(rounds):
     r = rounds(dict(seconds=15, run=''), dict(seconds=15, run=''), dict(seconds=15, dev=CUT), dict(seconds=15))
-    assert r.text == sl.WTFOS_LINK_LOST_TEXT and r.did.count('deploy') == 3 and r.said.count(sl.LINK_DROP_HINT) == 1
+    assert r.text == texts.WTFOS_LINK_LOST_TEXT and r.did.count('deploy') == 3 and r.said.count(sl.LINK_DROP_HINT) == 1
 
 
 def test_a_long_connection_starts_the_count_again_with_wtfos_too(rounds):
@@ -214,7 +214,7 @@ def test_a_screen_held_by_the_goggles_is_not_the_connection_too_many(rounds):
 def test_goggles_that_stay_out_of_service_mode_keep_their_own_limit(rounds):
     """The clean stop needs them over ADB, so such a round is no reason to end earlier than before."""
     r = rounds(dict(seconds=15, dev=CUT), dict(seconds=15, timeouts=2, dev=CUT), dict(seconds=15))
-    assert r.text == sl.WTFOS_LINK_LOST_TEXT and r.did.count('deploy') == 2 and r.did[-1] == 'reach'
+    assert r.text == texts.WTFOS_LINK_LOST_TEXT and r.did.count('deploy') == 2 and r.did[-1] == 'reach'
     r = rounds(dict(seconds=15, dev=CUT), dict(seconds=15, timeouts=9))
     assert r.text == sl.SERVICE_MODE_STOP_TEXT % round(dg.REACH_AGAIN_S) and r.did.count('deploy') == 1
 
@@ -249,7 +249,7 @@ def test_the_next_start_in_the_window_knows_nothing_of_it(rig, by):  # noqa: F81
         with pytest.raises(sl.Fatal) as e:
             rig.main()
         return str(e.value), rig.calls.count('deploy'), rig.calls[-1]
-    assert start() == (sl.WTFOS_LINK_LOST_TEXT, 2, 'stop_receiver') and sl.wtfos_seen(dg)
+    assert start() == (texts.WTFOS_LINK_LOST_TEXT, 2, 'stop_receiver') and sl.wtfos_seen(dg)
     here.update(gate=False, picture=False)
     assert start() == (sl.LINK_DROP_TEXT % 5, 5, 'stop_receiver') and not sl.wtfos_seen(dg)
 
@@ -257,10 +257,10 @@ def test_the_next_start_in_the_window_knows_nothing_of_it(rig, by):  # noqa: F81
 # ---- the words -------------------------------------------------------------------------------------------------------
 def test_the_words_are_the_same_in_both_places_and_say_can():
     assert sl.WTFOS_LINK_LOST_TEXT == texts.WTFOS_LINK_LOST_TEXT
-    assert 'it can cut the connection' in sl.WTFOS_LINK_LOST_TEXT and 'cable' not in sl.WTFOS_LINK_LOST_TEXT
+    assert 'it can cut the connection' in texts.WTFOS_LINK_LOST_TEXT and 'cable' not in texts.WTFOS_LINK_LOST_TEXT
     # no Try again dialog over it: that one speaks of the cable, and here the other program has to be closed first
-    assert stream.end_extra(types.SimpleNamespace(end_code=None), sl.WTFOS_LINK_LOST_TEXT) == {}
-    assert fm.note_of(sl.WTFOS_LINK_LOST_TEXT) is None
+    assert stream.end_extra(types.SimpleNamespace(end_code=None), texts.WTFOS_LINK_LOST_TEXT) == {}
+    assert fm.note_of(texts.WTFOS_LINK_LOST_TEXT) is None
 
 
 def test_every_language_has_the_words_with_its_own_start_button():
