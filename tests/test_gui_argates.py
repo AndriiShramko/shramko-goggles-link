@@ -198,7 +198,7 @@ def test_the_program_holds_the_poster_and_no_film():
     for page in (SCREEN, HOME):
         assert [n.tag for n in parse(page).iter() if n.tag in ('video', 'audio', 'source', 'track', 'iframe')] == []
         hold = next(n for n in parse(page).iter() if n.attrs.get('src') == 'argates/gates.webp').parent
-        assert hold.tag == 'button' and any(n.attrs.get('href') == 'icons.svg#play' for n in hold.iter())   # the play sign
+        assert hold.tag == 'button' and any(n.attrs.get('href') == 'icons.svg#playsign' for n in hold.iter())
 
 
 def test_the_words_say_where_it_is_and_promise_nothing():

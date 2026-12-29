@@ -46,7 +46,7 @@
   #scr-home .mm .poster img{width:100%;object-position:50% 45%}
   #scr-home .poster .sign{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;display:flex;
     align-items:center;justify-content:center;background:rgba(8,12,18,.72);border:2px solid #fff;color:#fff}
-  #scr-home .poster .sign .i{width:26px;height:26px;margin-left:3px;fill:currentColor}
+  #scr-home .poster .sign .i{flex:none;width:30px;height:30px;margin-left:3px}
   #scr-home .poster:hover .sign{background:var(--accent2)}
   @media(max-width:720px){#scr-home .stats{grid-template-columns:repeat(2,1fr)}
     #scr-home .mm{padding:168px 18px 18px} #scr-home .mm img,#scr-home .mm .poster{width:100%;height:150px}}
@@ -157,7 +157,7 @@
      poster and "Watch the video" open the video in the browser; the buttons pass a kind, never an address
      (gui/argates.py). -->
 <div class="card mm" id="home-argates" data-when="checking nogoggles ready ended error" hidden>
-  <button class="poster" id="home-argates-poster" type="button" data-agw aria-label="Watch the video" data-i18n-aria-label="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg></span></button>
+  <button class="poster" id="home-argates-poster" type="button" data-agw aria-label="Watch the video" data-i18n-aria-label="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#playsign"/></svg></span></button>
   <div>
     <span class="newbadge" data-i18n="shell.analog_new">NEW</span>
     <h2 data-i18n="argates.card_title">Racing gates drawn inside DJI Goggles 3</h2>
