@@ -1,6 +1,8 @@
 # Lane 1103-own-copy-docs
 
-Branch `lane/1103-own-copy-docs` from `1e6237ac`. A person with their own AI agent can repair the program on their own PC
+Two branches from `1e6237ac` (after the lead's reading): `lane/1103-own-copy-guide` with the guide, the known faults, the
+build scripts and the prompt, and on top of it `lane/1103-own-copy-agents` with only the four files that steer agents and
+their checks (CONTRIBUTING.md, "Changes to agent-steering files"). Merge order: PR 524, the guide, the agent files. A person with their own AI agent can repair the program on their own PC
 with the documents of this repository; sending the repair back is a separate, later choice. Documents, two build scripts
 and the prompt of the window. No goggles, no adb, no USB, no push.
 
