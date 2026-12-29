@@ -9,8 +9,9 @@ FFmpeg's input queue; bridge_command() does the same here. No code of it is copi
 the Goggles 3 route (eyepiece_pc._encoder_args), which ran on an Intel laptop, with this path's buffer and keyframes.
 
 The second try (lane 1103-intel-size, B-139): an HD Graphics 620 gave one picture of 64,119 bytes at 30 fps and 8 Mbps with
-a buffer of 48,000 bytes, so the buffer alone does not hold a single picture there. encoder_args(held=True) asks for
-smaller ones, once; the same delay test and the same better() decide. No Intel graphics here: its effect is not measured.
+a buffer of 48,000 bytes. Intel's public encoder source raises a buffer under two average pictures to two of them and 1 KB:
+67 KB here, so that picture fitted; at the second try's lower average it is 51 KB. encoder_args(held=True) asks for smaller
+pictures, once; the same delay test and the same better() decide. No Intel graphics here: its effect is not measured.
 
 Nothing here opens a device; everything runs on made pictures on this PC.
 """
@@ -173,12 +174,13 @@ def better(intel, processor, limit):
 
 
 def second_try(intel, processor, limit):
-    """True when better() refused Intel for the size of a picture or for its worst delay and for nothing else: then the
-    same test with held pictures can change the answer. Not for a low rate, a test without a result, or a usual delay
-    over the processor's: smaller pictures do not mend those."""
+    """True when better() refused Intel for the size of a picture: then the same test with held pictures can change the
+    answer. Not for a low rate, a test without a result, or a usual delay over the processor's: smaller pictures do not mend
+    those. Not for the worst delay alone either: with pictures that fit, a second test would mostly be a second throw of the
+    dice. Where the size refused it, the second test's worst delay is judged as any other."""
     mine, theirs = intel['delay'], processor['delay']
     return bool(intel['fps'] >= processor['fps'] and mine is not None and theirs is not None
-                and mine['p50'] <= theirs['p50'] and better(intel, processor, limit))
+                and mine['largest'] > limit and mine['p50'] <= theirs['p50'])
 
 
 def words(delay_row):

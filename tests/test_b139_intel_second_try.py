@@ -1,5 +1,5 @@
-"""Lane 1103-intel-size (B-139), Goggles 2 / Integra route: Intel Quick Sync refused only for the size of a picture or for
-its worst delay gets one more delay test with its pictures held down; the same limits decide, and every ffmpeg of the run
+"""Lane 1103-intel-size (B-139), Goggles 2 / Integra route: Intel Quick Sync refused for the size of a picture gets one more
+delay test with its pictures held down; the same limits decide, and every ffmpeg of the run
 gets exactly the arguments that passed. The run log says which pictures were large and late, and which encoder runs.
 
 Fakes: the rig of tests/test_187_bridge_intel.py (the Pc of tests/test_bridge_186_x264.py). The numbers of the first test
@@ -67,7 +67,8 @@ def not_used(pc):
 # ---- the second try is accepted ----------------------------------------------------------------------------------
 
 @kinds
-@pytest.mark.parametrize('first', [REPORTED, SIZE_ONLY, LATE_ONLY], ids=['size and worst delay', 'size', 'worst delay'])
+@pytest.mark.parametrize('first', [REPORTED, SIZE_ONLY, dict(SIZE_ONLY, p50=19.8)],
+                         ids=['size and worst delay', 'size', 'size, as fast as the processor'])
 def test_held_pictures_pass_and_are_what_the_goggles_get(monkeypatch, tmp_path, up, first):
     pc = pc_with(monkeypatch, tmp_path, up=up, first=first).run(model='ZV900')
     assert [(option(a, '-c:v'), held(a), fps) for a, fps in pc.delays] == [
@@ -153,6 +154,8 @@ NO_SECOND = {
     'not measured': dict(first=None),
     'the processor not measured': dict(processor=None),
     'later than the processor as a rule': dict(first=dict(REPORTED, p50=19.9)),
+    'only its worst delay': dict(first=LATE_ONLY),
+    'the largest picture the goggles take': dict(first=dict(REPORTED, largest=56_000)),
 }
 
 
@@ -223,6 +226,30 @@ def test_a_command_without_the_tested_arguments_is_refused():
     object.__setattr__(s, 'held', False)  # the mark is lost on the way to the command
     with pytest.raises(bridge.BridgeError, match='not the Intel arguments that were tested'):
         bridge.check_settings(UP, s, 'new')
+
+
+@pytest.mark.parametrize('lost', ['held', 'tested'])
+def test_a_mark_lost_after_the_second_test_never_starts_untested_arguments(monkeypatch, tmp_path, lost):
+    pc = pc_with(monkeypatch, tmp_path)
+    s = bridge.x264_settings(pc.up, {}, 'x.dll', 'ffmpeg.exe', 'ddagrab')
+    object.__setattr__(s, 'x264_fps', 30)
+    seen, real = [], bridge.prewarm_encoder
+
+    def prewarm(up, settings, *a, **kw):
+        out = real(up, settings, *a, **kw)
+        if bridge.is_held(settings):      # after the last picture of the test, before the session
+            seen.append(settings.tested)
+            if lost == 'held':
+                object.__setattr__(settings, 'held', False)
+        return out
+    monkeypatch.setattr(bridge, 'prewarm_encoder', prewarm)
+    got = bridge.intel_instead(pc.up, {}, 'x.dll', 'ffmpeg.exe', s, x186.INTEL, 'new', pc.prewarm, pc.logged.append,
+                               tmp_path / 'bridge.jsonl')
+    assert seen == [tuple(pc.delays[2][0])]                   # what was measured last is what the command is held against
+    if lost == 'held':
+        assert got is None and 'not the Intel arguments that were tested' in not_used(pc)[0]
+    else:
+        assert got[0].tested == seen[0] and bridge.is_held(got[0])
 
 
 # ---- the run log -------------------------------------------------------------------------------------------------

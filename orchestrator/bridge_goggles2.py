@@ -1474,7 +1474,7 @@ INTEL_PICTURES_LOG = 'bridge path: pictures of that test, counted from 0 (the fi
 def intel_instead(up, opts, dll, ffmpeg, s, cards, mode, run, log_only, log_path, stopped=None):
     """(settings, its test) of Intel Quick Sync instead of the processor's `s`, or None: only with an Intel card, when it
     encodes this screen, and when it is not slower than the processor in rate and in delay (bridge_intel.better). Refused
-    only for the size of a picture or its worst delay (bridge_intel.second_try), it gets one more delay test with held
+    for the size of a picture (bridge_intel.second_try), it gets one more delay test with held
     pictures (B-139); better() and its limits are the same, and the session runs the arguments that passed."""
     if not any(vendor == 'intel' for _, vendor in cards):
         return None
