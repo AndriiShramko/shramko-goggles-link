@@ -576,7 +576,7 @@ class Program:
         self.done = threading.Event()
         self.closed = threading.Event()        # Desktop.closing() returned: the window may close now
         self._closing = threading.Lock()
-        self._asked = self._agreed = False     # lane 1103: the close question while analog writes to the goggles
+        self._asked = False                    # lane 1103: the close question stands (analog writes to the goggles)
 
     # S1: the window close. The first close starts the stop on a thread and keeps the window open (it shows
     # "Stopping..."), then closes it; Desktop.closing() runs Session.clean_stop('window') once.
@@ -599,14 +599,12 @@ class Program:
         """The answer to `close_ask`. Yes: the usual close, which waits until the run has ended and never ends it."""
         asked, self._asked = self._asked, False
         if asked and yes is True:
-            self._agreed = True
             self._start_close()
 
     def _close_after_stop(self):
         try:
             self._exit_stop('window', self.desktop.closing)
-            if self._agreed:
-                analog_last_minute()
+            analog_over()
         finally:
             self.closed.set()
             self.quit()
@@ -646,6 +644,7 @@ class Program:
     def on_signal(self, signum, _frame=None):
         try:
             self._exit_stop('signal')
+            analog_over()
         finally:
             self.closed.set()
             self.quit()
@@ -795,10 +794,12 @@ def analog_writing():
         return False
 
 
-def analog_last_minute():
+def analog_over():
+    """Lane 1103, the last step of every close of the window: it stays until no analog run writes and the minute after a
+    NOT SURE is over (gui/analog.py AnalogApi.wait_over). Never raises."""
     try:
         from gui import analog
-        analog.wait_last_minute()
+        analog.wait_over()
     except Exception:  # noqa: BLE001
         pass
 

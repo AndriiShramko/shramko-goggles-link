@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,6 +22,7 @@ import test_analog_runner as tr
 import test_gui_clean_stop as cs
 from gui import analog as an
 from gui import analog_runner as ar
+from test_analog_wiring import _installed_world
 
 KEEP = '12:00:01 KEEP THE GOGGLES ON: do not switch them off or unplug them'
 OVER = '12:00:09 OVER: the writing has ended'
@@ -240,10 +242,15 @@ def test_the_battery_line_comes_with_the_versions_that_write_there(read, want):
 
 # -- the window's close button -----------------------------------------------------------------------------------------
 class Panel:
-    """analog.ACTIVE of these tests: `state` is what the package said last; closing() waits for the run, as the real one."""
+    """analog.ACTIVE of these tests: `state` is what the package said last; closing() waits for the run, as the real one,
+    and the real wait_over reads the run and the state here."""
+    wait_over = getattr(an.AnalogApi, 'wait_over', None)
 
     def __init__(self, state='on'):
         self.state, self.over, self.waits = state, threading.Event(), 0
+        self._state = 'idle'
+        self._runner = SimpleNamespace(busy=lambda: bool(self.waits) and not self.over.is_set(),
+                                       journal=SimpleNamespace(live=lambda: None))
 
     def stay_on(self):
         return {'state': self.state, 'text': None, 'left_s': None} if self.state else None
@@ -292,19 +299,252 @@ def test_a_yes_closes_when_the_run_has_ended_and_shows_the_last_minute(window, m
     assert program.closed.wait(10) and program.window.destroyed == 1
 
 
-@pytest.mark.parametrize('state', [None, 'unsure'])
-def test_without_a_write_the_window_closes_as_before(window, state):
+def test_without_a_write_the_window_closes_as_before(window):
     p, program, asked, _page = window
-    p.state = state
+    p.state = None
     p.over.set()
+    t0 = time.monotonic()
     assert program.on_closing() is False and program.closed.wait(5) and asked == []
+    assert time.monotonic() - t0 < 0.45                                      # nothing runs: not one step of a wait
+
+
+@pytest.mark.parametrize('how', ['x', 'gone', 'signal'])
+def test_a_close_in_the_minute_after_not_sure_waits_for_its_rest(window, how):
+    p, program, asked, _page = window
+    p.state = 'unsure'
+    p.over.set()
+    go = {'x': program.on_closing, 'gone': lambda: program.on_gone('the page stopped polling'),
+          'signal': lambda: program.on_signal(15)}[how]
+    threading.Thread(target=go, daemon=True).start()
+    assert not program.closed.wait(0.8) and program.window.destroyed == 0 and asked == []
+    p.state = None
+    assert program.closed.wait(5)
 
 
 def test_a_closed_browser_tab_has_nobody_to_ask(window):
     p, program, asked, _page = window
-    p.over.set()
     program.on_gone('the page was closed')
+    assert not program.closed.wait(0.8)                                      # nobody to ask, but the write goes on
+    p.state = None
+    p.over.set()
     assert program.closed.wait(5) and asked == [] and p.waits >= 1
+
+
+def _wired(monkeypatch, w):
+    """The real panel `w.api` in a real Program: (program, the close questions asked, what the page may call)."""
+    monkeypatch.setattr(an, 'ACTIVE', w.api)
+    monkeypatch.setattr(an, '_CLOSE', [None])
+    monkeypatch.setattr(an, 'WAIT_STEP_S', 0.05, raising=False)
+    _core, _session, program, _reasons, bus = cs.make()
+    cs.host.wire_analog_close(program)
+    asked = []
+    bus.sinks.append(lambda name, payload: asked.append(name) if name == 'close_ask' else None)
+    return program, asked, an.AnalogPage(w.api)
+
+
+def _on(w, state='on'):
+    _until(lambda: (w.api.stay_on() or {}).get('state') == state)
+
+
+def _left(w, tmp_path, *lines):
+    """A run of another window: (its journal record in a list, write(line))."""
+    d = tmp_path / 'left'
+    d.mkdir()
+
+    def write(line):
+        with open(d / ar.RUN_LOG, 'ab') as f:
+            f.write(line.encode() + b'\n')
+    for line in ('fake run',) + lines:
+        write(line)
+    live = [{'pid': 1, 'run_dir': str(d)}]
+    w.runner.journal.live = lambda now=None: live[0]
+    return live, write
+
+
+@pytest.mark.parametrize('how', ['yes', 'gone'])
+def test_a_run_of_another_window_that_writes_holds_the_close(tmp_path, monkeypatch, how):
+    monkeypatch.setattr(an, 'STAY_MORE_S', 0.5)
+    w, _pushed = _world(tmp_path, {})
+    live, write = _left(w, tmp_path, KEEP)
+    program, asked, page = _wired(monkeypatch, w)
+    if how == 'yes':
+        assert program.on_closing() is False and asked == ['close_ask']
+        page.close_window(True)
+    else:
+        program.on_gone('the page stopped polling')
+    assert not program.closed.wait(1.5)                     # three times the bound of a run that says nothing
+    write(OVER)
+    write(KEEP)                                             # install says both twice
+    assert not program.closed.wait(1.0)
+    write(OVER)
+    live[0] = None
+    assert program.closed.wait(5)
+
+
+@pytest.mark.parametrize('lines', [(), (KEEP, OVER)])
+def test_a_run_of_another_window_that_does_not_write_holds_the_close_for_a_minute_only(tmp_path, monkeypatch, lines):
+    monkeypatch.setattr(an, 'STAY_MORE_S', 1.0)
+    w, _pushed = _world(tmp_path, {})
+    _left(w, tmp_path, *lines)                              # it hangs: its record never goes away
+    program, asked, _page = _wired(monkeypatch, w)
+    t0 = time.monotonic()
+    program.on_closing()
+    assert program.closed.wait(8) and asked == [] and time.monotonic() - t0 >= 0.9
+
+
+def test_a_step_of_the_panel_that_hangs_never_holds_the_window_for_ever(tmp_path, monkeypatch):
+    monkeypatch.setattr(an, 'STAY_MORE_S', 1.0)
+    w, _pushed = _world(tmp_path, {})
+    program, _asked, _page = _wired(monkeypatch, w)
+    w.api._state = 'writing'                                # about to start a run, says the panel; none comes
+    t0 = time.monotonic()
+    program.on_closing()
+    assert program.closed.wait(8) and time.monotonic() - t0 >= 0.9
+
+    def broken():
+        raise OSError('the log cannot be read')
+    naps = []
+    w.api._state, w.api.stay_on = 'idle', broken
+    w.api.wait_over(naps.append)
+    assert 0.9 <= sum(naps) <= 1.2
+
+
+def test_a_close_begun_before_the_write_also_waits_for_the_last_minute(tmp_path, monkeypatch):
+    monkeypatch.setattr(an, 'STAY_MORE_S', 1.5)
+    keep, end = threading.Event(), threading.Event()
+    w, _pushed = _world(tmp_path, {'install': [(keep, KEEP), (end, NOT_SURE)]}, {'install': {'dies': True}})
+    program, asked, _page = _wired(monkeypatch, w)
+    w.api.check()
+    assert w.api.install(consent=True)['ok']
+    assert program.on_closing() is False and asked == []    # nothing to ask yet: the usual close begins
+    keep.set()
+    _on(w)
+    end.set()
+    _on(w, 'unsure')
+    t0 = time.monotonic()
+    assert program.closed.wait(8) and time.monotonic() - t0 >= 1.2 and w.api.stay_on() is None
+
+
+def test_nothing_new_starts_in_a_window_that_closes(tmp_path, monkeypatch):
+    monkeypatch.setattr(an, 'STAY_MORE_S', 1.5)
+    end = threading.Event()
+    w, _pushed = _world(tmp_path, {'install': [(None, KEEP), (end, NOT_SURE)]}, {'install': {'dies': True}})
+    program, _asked, page = _wired(monkeypatch, w)
+    w.api.check()
+    w.api.install(consent=True)
+    _on(w)
+    program.on_closing()
+    page.close_window(True)
+    _until(lambda: getattr(w.api, '_ending', True))
+    end.set()
+    w.wait_state('error')
+    ran = len(w.fp.verbs)
+    assert w.api.check()['code'] == 'busy' and w.api.install(consent=True)['ok'] is False
+    assert not w.runner.busy() and len(w.fp.verbs) == ran
+    assert program.closed.wait(8) and len(w.fp.verbs) == ran and w.api.stay_on() is None
+
+
+def _updating(tmp_path, monkeypatch, says):
+    monkeypatch.setattr(an, 'POLL_S', 0.005)
+    w = _installed_world(tmp_path)
+    fp = Popen(tmp_path / 'analog', w.fp.script)
+    fp.says, fp.state = says, 'on_at_power_on'
+    w.fp = w.runner._popen = fp
+    w.api.check()
+    assert w.api.update(consent=True)['ok']
+    return w
+
+
+def test_an_update_ends_after_its_first_step_when_the_window_closes(tmp_path, monkeypatch):
+    monkeypatch.setattr(an, 'STAY_MORE_S', 1.5)
+    end = threading.Event()
+    w = _updating(tmp_path, monkeypatch, {'remove': [(None, KEEP), (end, NOT_SURE)]})
+    program, _asked, page = _wired(monkeypatch, w)
+    _on(w)
+    program.on_closing()
+    page.close_window(True)
+    _until(lambda: getattr(w.api, '_ending', True))
+    end.set()
+    w.wait_state('removed', 'power_cycle')
+    assert w.api.status()['state'] == 'removed'             # not "switch them off and on, this window continues"
+    nodes, w.nodes, w.adb.is_online = w.nodes, [], False    # the person does it all the same
+    time.sleep(0.1)
+    w.nodes, w.adb.is_online = nodes, True
+    assert program.closed.wait(8) and 'install' not in w.fp.verbs and not w.runner.busy()
+
+
+def test_the_second_step_of_an_install_still_runs_before_the_window_goes(tmp_path, monkeypatch):
+    over, usb = threading.Event(), threading.Event()
+    w, _pushed = _world(tmp_path, {'install': [(None, KEEP), (over, OVER)], 'usb-off': [(usb, '')]})
+    program, _asked, page = _wired(monkeypatch, w)
+    w.api.check()
+    w.api.install(consent=True)
+    _on(w)
+    program.on_closing()
+    page.close_window(True)
+    over.set()
+    _until(lambda: 'usb-off' in w.fp.verbs)
+    assert not program.closed.wait(0.5)
+    usb.set()
+    assert program.closed.wait(8) and w.api.status()['state'] == 'installed'
+    assert w.api._gate() == 'busy'                          # that was the last one, on any thread
+
+
+def test_a_second_press_of_x_leaves_the_question_and_the_yes_counts(tmp_path, monkeypatch):
+    over = threading.Event()
+    w, _pushed = _world(tmp_path, {'install': [(None, KEEP), (over, OVER)]})
+    program, _asked, page = _wired(monkeypatch, w)
+    w.api.check()
+    w.api.install(consent=True)
+    _on(w)
+    assert program.on_closing() is False and program.on_closing() is False and not program._closing.locked()
+    page.close_window(True)
+    over.set()
+    assert program.closed.wait(8)
+
+
+def test_a_question_that_nobody_answers_ends_with_the_write(tmp_path, monkeypatch):
+    over = threading.Event()
+    w, _pushed = _world(tmp_path, {'install': [(None, KEEP), (over, OVER)]})
+    program, _asked, _page = _wired(monkeypatch, w)
+    w.api.check()
+    w.api.install(consent=True)
+    _on(w)
+    assert program.on_closing() is False
+    over.set()
+    w.wait_state('installed')
+    assert program.on_closing() is False and program.closed.wait(5)          # the next X closes as ever
+
+
+def test_the_window_that_build_makes_hears_the_answer(tmp_path, monkeypatch):
+    from test_gui_adversary import fake_analog_panel
+    monkeypatch.setattr(an, 'ACTIVE', None)
+    monkeypatch.setattr(an, '_CLOSE', [None])
+    monkeypatch.setattr(cs.host, 'analog_panel', fake_analog_panel(tmp_path, []))
+    program = cs.host.build([], guard='held', core=cs.FakeCore())
+    begun = []
+    monkeypatch.setattr(program, '_start_close', lambda: begun.append(1))
+    monkeypatch.setattr(program.desktop.analog._api, 'stay_on', lambda: {'state': 'on'})
+    assert program.on_closing() is False and begun == []
+    program.desktop.analog.close_window(True)
+    assert begun == [1]
+
+
+@pytest.mark.parametrize('last, age_s, want', [(KEEP, 5, 'unsure'), (NOT_SURE, 5, 'unsure'), (OVER, 5, None),
+                                               (KEEP, 120, None)])
+def test_a_window_opened_after_a_run_that_died_with_the_last_one(tmp_path, last, age_s, want):
+    w, _pushed = _world(tmp_path, {})
+    d = tmp_path / 'left'
+    d.mkdir()
+    (d / ar.RUN_LOG).write_text(last + '\n', encoding='utf-8')
+    then = time.time() - age_s
+    os.utime(d / ar.RUN_LOG, (then, then))
+    w.runner.journal.write({'pid': 999999, 'create_time': 1, 'verb': 'install', 'run_dir': str(d), 'started': then})
+    now = [5.0]
+    w.api._clock = lambda: now[0]
+    assert (w.api.stay_on() or {}).get('state') == want
+    now[0] += 61.0
+    assert w.api.stay_on() is None and w.api.stay_on() is None               # told once
 
 
 # -- the texts and the page ----------------------------------------------------------------------------------------------

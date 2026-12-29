@@ -64,6 +64,7 @@ _DJI_FW = re.compile(r'\d{2}\.\d{2}\.\d{4}\Z')
 STATES = ('idle', 'checking', 'downloading', 'verifying', 'starting', 'running', 'writing', 'stopping', 'installed',
           'restored', 'removed', 'not_as_declared', 'not_restored', 'error', 'power_cycle')
 BUSY_STATES = frozenset(('checking', 'downloading', 'verifying', 'starting', 'writing', 'stopping', 'power_cycle'))
+ENDING_STATES = frozenset(('starting', 'writing', 'stopping'))   # a verb runs or is about to: a closing window waits
 CONSENT_VERBS = frozenset(('try', 'install', 'boot-on', 'usb-on'))
 TRY_OK_STATES = frozenset(('not_installed',))
 INSTALL_OK_STATES = frozenset(('not_installed',))
@@ -220,6 +221,7 @@ POLL_S = 1.0                    # Update: how often the USB list is read while t
 READ_FRESH_S = 60.0             # 172 item 7: an older read is checked again before Stop ends a Try another run left
 UPDATE_WAIT_S = 15 * 60.0       # Update: how long the window waits for that power cycle
 STAY_MORE_S = 60.0              # after NOT SURE THAT IT IS OVER: "one more minute" (the package's contract)
+WAIT_STEP_S = 0.5               # how often a closing window looks whether the writing is over (AnalogApi.wait_over)
 STAY_FROM = (0, 8, 0)           # the analog version whose try, end, install and remove write to the system memory
 _CLOSE = [None]                 # gui/host.py: what the person's answer to the close question goes to
 
@@ -314,14 +316,11 @@ def writing_now():
     return api is not None and (api.stay_on() or {}).get('state') == ar.STAY_ON
 
 
-def wait_last_minute(sleep=time.sleep):
-    """gui/host.py, after a close the person agreed to: the run ended with NOT SURE, so the window shows its message for
-    the minute the goggles have to stay on, then it closes."""
+def wait_over(sleep=time.sleep):
+    """gui/host.py, the last step before the window goes, however it was closed (AnalogApi.wait_over)."""
     api = ACTIVE
-    for _ in range(int(STAY_MORE_S * 2) + 2):
-        if api is None or (api.stay_on() or {}).get('state') != ar.STAY_UNSURE:
-            return
-        sleep(0.5)
+    if api is not None:
+        api.wait_over(sleep)
 
 
 def set_close_answer(fn):
@@ -1070,6 +1069,9 @@ class AnalogApi:
         self._pkg = self._run_version = None
         self._stay = None               # lane 1103: {'state', 'text', 'at'} while the goggles must stay on
         self._left_run = None           # (run folder, what its log said) of a run that another window left
+        self._looked = False            # the first look for such a run is done
+        self._ending = False            # closing() was called: no new verb starts from here
+        self._follower = None           # the thread of Install's own second step (_follow), which still may
         self._state_path = Path(runner.base) / PANEL_STATE
         self._saved = self._load()
         runner.adb_devices = self._adb_devices
@@ -1124,9 +1126,20 @@ class AnalogApi:
         self._stay = (None if state == ar.STAY_OVER else
                       {'state': state, 'text': _plain(text), 'at': self._clock()})
 
+    def _just_died(self):
+        """The folder of a run that ended with its window less than STAY_MORE_S ago (its record is still there), or None."""
+        run_dir = (self._runner.journal.read() or {}).get('run_dir')
+        try:
+            return run_dir if time.time() - (Path(run_dir) / ar.RUN_LOG).stat().st_mtime < STAY_MORE_S else None
+        except (OSError, TypeError, ValueError):
+            return None
+
     def _look_left_run(self):
         rec = self._runner.journal.live()
         run_dir = rec.get('run_dir') if rec is not None else (self._left_run or (None,))[0]
+        if rec is None and not self._looked:
+            run_dir = self._just_died()
+        self._looked = True
         if not isinstance(run_dir, str):
             return
         said = ar.stay_in(ar.log_text(run_dir))
@@ -1230,6 +1243,8 @@ class AnalogApi:
         """The reasons not to touch the goggles now, asked without adb. Fills self._gates for the row."""
         g = {'pc_screen': False, 'dji_assistant': False, 'lock_held': False}
         self._gates = g
+        if self._no_more():
+            return 'busy'
         if self._runner.busy() or self._runner.journal.live() is not None:
             return 'run_live'
         if self._session_busy():
@@ -2075,9 +2090,15 @@ class AnalogApi:
         self._mark_read()
         self._note_keep(getattr(self, '_run_key', None), st)
 
+    def _no_more(self):
+        """The window is closing: nothing new goes to the goggles, except the second step of an Install that runs."""
+        return self._ending and self._follower != threading.get_ident()
+
     def _start_run(self, verb, pkg, **kw):
         """The runner's start; its own refusals (nothing started) become the panel's: `arguments` (a value the CLI
         would refuse with exit 64), `run_live` (a run of another window started in between)."""
+        if self._no_more():
+            raise _Refused('busy')
         try:
             return self._runner.start(verb, pkg, **kw)
         except ar.Busy:
@@ -2129,12 +2150,32 @@ class AnalogApi:
         """The window closes: during a try one Stop and wait; during a write verb no Stop, wait. A Try on an older
         firmware (runs only while this window is open) is ended too."""
         with self._lock:
+            self._ending = True                     # no new verb from here (_gate, _start_run), no step 2 of an Update
             if self._state == 'power_cycle':        # an Update waiting for the power cycle never goes on after this
                 self._update = None
                 self._slot.release(self)
                 self._set('removed')
         older = bool((self._read or {}).get('known')) and not (self._read or {}).get('main_fw')
         return self._runner.close(timeout, stop_session=older)
+
+    def wait_over(self, sleep=time.sleep):
+        """After closing(): returns when the window may go. This window runs nothing, no run of another window lives, and
+        the goggles need not stay on (the write and the minute after a NOT SURE are over). While the package writes there
+        is no end to this wait but the end of its process. When nothing is known to write (a run of another window whose
+        log says nothing or OVER, a step of the panel that hangs), it is STAY_MORE_S: the window can always be closed."""
+        quiet = 0.0
+        while quiet <= STAY_MORE_S:
+            try:
+                # stay_on() last: what a run said at its end is known before the runner is idle
+                mine = self._runner.busy()
+                open_ = mine or self._state in ENDING_STATES or self._runner.journal.live() is not None
+                stay = self.stay_on()
+            except Exception:  # noqa: BLE001 - not readable now: ask again, but not for ever
+                mine, open_, stay = False, True, None
+            if not open_ and stay is None:
+                return
+            quiet = 0.0 if mine or stay is not None else quiet + WAIT_STEP_S
+            sleep(WAIT_STEP_S)
 
     # -- runner events -----------------------------------------------------------------------------------------------------
     def _on_event(self, kind, run, data):
@@ -2173,8 +2214,8 @@ class AnalogApi:
             # the goggles this verb ran on, by the bus key taken at its spawn (D2; never the shared adb serial)
             ran_on = getattr(self, '_run_key', None)
             self._absorb(last)
-            if not (last.verb == 'remove' and out == 'restored' or last.verb == 'install' and out == 'done'):
-                self._update = None     # an Update goes on only after its remove and its install
+            if self._ending or not (last.verb == 'remove' and out == 'restored' or last.verb == 'install' and out == 'done'):
+                self._update = None     # an Update goes on only after its remove and its install, in a window that stays
             # item 8 (e): `not_ours` is a refusal before any write, whatever exit code carried it
             refused = out in ('refused', 'needs_risk') or self._last_code == 'not_ours'
             if out == 'not_as_declared':
@@ -2327,6 +2368,7 @@ class AnalogApi:
         return usb['usb'] == 'goggles3'
 
     def _follow(self, verb):
+        self._follower = threading.get_ident()
         try:
             self._spawn_checked(verb, None, accept_risk=True)
         except _Refused as e:
@@ -2334,6 +2376,8 @@ class AnalogApi:
                 self._last_code = e.code
                 self._set('error')
                 self._slot.release(self)
+        finally:
+            self._follower = None
 
     # -- outside the panel -------------------------------------------------------------------------------------------------
     def pc_screen_gate(self, bus=None, pause_ok=False):

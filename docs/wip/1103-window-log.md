@@ -13,7 +13,30 @@ system memory; B, the PC log can answer "did the PC stall before the disconnect"
   every screen; `gui/host.py` asks before the window closes (event `close_ask`, answer `analog.close_window`). 9 texts in 15
   languages. Tests: `tests/test_1103_stay_on.py`, `tests/u1103_stay_fake_api.js`.
 
+Round 2, after an independent reader (his findings by number; each one was seen to fail on e1b9c2b7 first):
+
+- [x] 1. The window never closes while a run writes or the last minute runs. `AnalogApi.wait_over` is the last step of X, "Close
+  when it is over", a page that is gone and a signal: this window's runner is idle, no run of another window lives, `stay_on()`
+  is None. `closing()` lets nothing new start, and an Update ends after its first step.
+- [ ] 4. The page asks on while a run of another window lives.
+- [ ] 5. A second X leaves the question open.
+- [ ] 7. The stall line of a write does not say that the PC did not answer.
+- [ ] Tests for `wire_analog_close` in `build()` (done with 1), the question at page load, `turns.skip()`.
+- [ ] 6 (done with 1), 8, 9, 10, 11.
+
 ## Decisions
+
+- 1: with nothing known to write there is an end to the wait: `STAY_MORE_S` (60 s) after the last sign of a write. That is a run
+  of another window whose log says nothing or OVER (an older package never says it), or a step of the panel that hangs.
+  While the last line is KEEP and the process lives there is no end to it: that is the rule itself.
+- 1: the second step of an Install (`usb-off`) still runs when the window closes: without it the goggles stay in the analog's own
+  USB mode. Everything else gets the answer `busy`.
+- 1: X in the minute after NOT SURE does not ask, it waits for the rest of the minute.
+- 1: the program's update only opens the download page: no close path of its own. The exits without a window (an exception of
+  the window's loop, `atexit`) wait for this window's own run only, as before: nobody sees a message there.
+- 5: a second X is not taken as a yes: a double click would then close a window whose person answers "keep it open". When the
+  page does not answer at all, X closes as ever once the writing is over.
+- 6: a record of a run that is over counts only when its log is younger than a minute. An older one needs a Check.
 
 - A: `needs_risk` was NOT shown before the person agrees, and is not now: the program always passes `--accept-risk` after its
   own consent box (and always for Stop and Remove), so the package never answers with that text. The package that
