@@ -110,7 +110,7 @@ def detect(find_ffmpeg, only='', first=True, skip=(), log=lambda _t: None, monit
     """([modes that work, best first], {mode: why it does not}). `only`: the mode the person chose. `skip`: modes that
     already failed in this run. `monitor`: its number for the sender, and for FFmpeg. `device_args`: ffmpeg args to
     pick the monitor's graphics card when it is on a second card (so the probe tests the card the stream will use)."""
-    got, black_only, why = [], [], {}
+    got, why = [], {}
 
     def failed(mode, reason):
         why[mode] = reason
@@ -147,9 +147,9 @@ def detect(find_ffmpeg, only='', first=True, skip=(), log=lambda _t: None, monit
                 break
         else:
             failed(mode, said)
-            black_only.append(mode)
-    # nobody can take the screen at this moment (a locked screen): start as OpenN3Display does, with the first encoder
-    return got or black_only[:1 if first else None], why
+    # An encoder that encodes a synthetic frame but cannot take the desktop sends 0 frames to the goggles
+    # (HD Graphics 620, qsv-zc, 1.10.0): never start with one.
+    return got, why
 
 
 def processor_fps(ffmpeg, wanted):
