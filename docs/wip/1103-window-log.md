@@ -46,9 +46,14 @@ system memory; B, the PC log can answer "did the PC stall before the disconnect"
   `test_gui_stop_at_selinux`, `test_gui_ui_rules`, `test_gui_i18n`, `test_i18n_all_keys`, `test_n3_onebutton` 218 passed.
   As they are, with Edge: 3 of `test_gui_i18n` and 2 of `test_analog_panel` fail with "no harness output"; the two of
   `test_analog_panel` failed the same way before the change.
+- A: `test_analog*`, `test_171*`, `test_172*` (without the files with `adb` or `tg_` in the name) and `test_1103_stay_on`:
+  636 passed, 4 skipped in 127 s, with Chrome in the place of Edge.
+- A, negative control: `neg_control.py` with the old `shell.html` alone: NEG OK (the page test fails). With all five old files:
+  NEG OK too, but there the test file cannot even be loaded, so the next line is the real proof for Python.
 - A, the tests see the old behaviour: with one line of the change taken out at a time (8 places: Stop at once, no NOT SURE at
   the end of a run, no look at the whole log, no question, no last minute, no end of the minute, no message in the page, the
   message scrolls away) 1 to 3 tests fail each time.
+- `mac-app/backend/tests/test_gl_analog.py`, `test_mac_analog_bundle` 30 passed.
 - The looks: screenshots of the panel open and closed, the question and the battery line (headless Chrome, 1100 x 760).
 
 ## Not verified
