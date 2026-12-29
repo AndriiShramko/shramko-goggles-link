@@ -92,9 +92,12 @@ def test_every_block_has_data_when_with_known_states_only(path):
 
 def test_goggles_screen_shows_per_state_only_what_can_be_used():
     root = parse(GOGGLES)
-    assert _buttons(root, 'checking') == ['gg-refresh']
+    # 1.10.3: "Remove from the goggles" is always there, disabled with its reason until a Goggles 3 is in use
+    # (tests/test_gui_1103_remove.py runs the script); its neighbour for the USB driver waits for the device list
+    assert 'disabled' in _by_id(root, 'gg-uninstall').attrs
+    assert _buttons(root, 'checking') == ['gg-refresh', 'gg-uninstall']
     for s in ('nogoggles', 'ready', 'ended', 'error'):
-        assert _buttons(root, s) == ['gg-refresh'], s                    # boxes wait for a row
+        assert _buttons(root, s) == ['gg-refresh', 'gg-uninstall'], s    # boxes wait for a row
         reach = _buttons(root, s, with_script=True)
         assert {'gg-bridge', 'gg-n3', 'gg-home', 'gg-refresh'} <= set(reach), s
     assert 'gg-endreport' in _buttons(root, 'error', with_script=True)

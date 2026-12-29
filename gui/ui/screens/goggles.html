@@ -312,8 +312,10 @@
     say(msg, '');
     return ggl.ask(title, body, yes, 'goggles.cancel', 'check').then(sure => {
       if (sure !== true) return;
-      return begin(btn, prog, ggl.t('shell.starting'), () => Promise.resolve(call((cur && cur.selected && cur.bus_name) || null))
+      const started = begin(btn, prog, ggl.t('shell.starting'), () => Promise.resolve(call((cur && cur.selected && cur.bus_name) || null))
         .then(r => { if (r && r.ok) window.scrollTo(0, 0); return r; }), msg);
+      buttons();                       // the other removal waits too
+      return started;
     });
   }
   function refresh(){ return api ? Promise.resolve(api.goggles.devices()).then(render, e => say('gg-listmsg', String(e), true)) : Promise.resolve(); }
