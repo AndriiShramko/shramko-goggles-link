@@ -3022,7 +3022,7 @@ LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped
 # (wtfos_seen) the 2nd short connection in a row is the last one, by LINK_DROP_MAX's own path (the clean stop included).
 WTFOS_DROP_MAX = 2
 WTFOS_LINK_LOST_TEXT = ('wtfosG3 / ThirdParty is running on these goggles, and it can cut the connection, so this program '
-                        'stopped.\n  Close the program on this PC that puts it there, also the one next to the clock.\n'
+                        'stopped.\n  Close other programs for the goggles on this PC, also those next to the clock.\n'
                         '  Then switch the goggles off and on and press Start.')
 # the receiver's own error lines ("dispout: push_frame vop#0: -1001"): only the code goes to the report
 DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)

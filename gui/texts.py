@@ -103,7 +103,7 @@ LINK_DROP_LAST = ('Leave this window open: when the goggles are back, this progr
 # B-135: shramko_goggles_link.WTFOS_LINK_LOST_TEXT. Its 14 non-English values are machine translations until a native
 # speaker checks them
 WTFOS_LINK_LOST_TEXT = ('wtfosG3 / ThirdParty is running on these goggles, and it can cut the connection, so this program '
-                        'stopped.\n  Close the program on this PC that puts it there, also the one next to the clock.\n'
+                        'stopped.\n  Close other programs for the goggles on this PC, also those next to the clock.\n'
                         '  Then switch the goggles off and on and press Start.')
 # review-39 F1: shramko_goggles_link.SERVICE_MODE_STOP_TEXT ({n} = deploy_goggles3.REACH_AGAIN_S)
 SERVICE_MODE_STOP_TEXT = ('The goggles are on USB but did not go into service mode within {n} s, so this program '

@@ -32,8 +32,8 @@ words spoke of the cable and the port. wtfosG3 was not named.
 - That wtfosG3 cuts the connection, and how it gets onto the goggles: one person, two reports, no measurement.
 - "Seen in this run" stays true until the next Start. A person who ends wtfosG3 in the middle of a run (the program reconnects
   by itself) and then has two short connections in a row still reads that it runs.
-- wtfosG3 that is installed on the goggles and runs gets the same words; there the program on the PC is not what brings it
-  back. No report shows this.
+- wtfosG3 that is installed on the goggles and runs gets the same words; closing programs on the PC does not end it there. No
+  report shows this. So the text says "close other programs for the goggles", not that one of them puts it there.
 - Nothing here ran against goggles.
 
 ## What was run
