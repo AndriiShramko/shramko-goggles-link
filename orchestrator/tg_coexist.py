@@ -339,15 +339,25 @@ def _status_json(text):
     return None
 
 
+def _ram_line(text):
+    """The line `ram: yes|no` of the plain answer. tinkerglass 0.5.0-dev-0274146 (live 29.12.2026) prints its whole state as
+    `name: value` lines and then a JSON object with nothing but "ok": false and an error for an older web app. Exactly one such
+    line, beside `installed: yes`, else None = doubt."""
+    rows = re.findall(r'^ram: (yes|no)[ \t\r]*$', text, re.M)
+    return rows[0] == 'yes' if len(rows) == 1 and re.search(r'^installed: yes[ \t\r]*$', text, re.M) else None
+
+
 def status_ram(out):
     """Field `ram` of a `tgd status` answer: True/False, None = doubt. tgd prints one JSON object (01.00.1600,
     13.12.2026: `"ram": false`, live 14.12.2026: the old key=value regex read None there, so every start was B3);
-    only a real bool counts, and `"ok": false` is doubt. Text without any `{` keeps the old key=value form."""
+    only a real bool counts, and `"ok": false` is doubt, unless the answer's own lines say it (_ram_line). Text without any `{` keeps the old key=value form."""
     text = out or ''
     if '{' in text:
         obj = _status_json(text)
-        if obj is None or obj.get('ok') is False:
+        if obj is None:
             return None
+        if obj.get('ok') is False:
+            return _ram_line(text) if 'ram' not in obj else None
         ram = obj.get('ram')
         return ram if isinstance(ram, bool) else None
     m = re.search(r'\bram\s*[=:]\s*(true|false|yes|no|1|0)\b', text, re.I)
