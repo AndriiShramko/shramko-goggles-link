@@ -470,6 +470,27 @@ def test_nothing_new_starts_in_a_window_that_closes(tmp_path, monkeypatch):
     assert program.closed.wait(8) and len(w.fp.verbs) == ran and w.api.stay_on() is None
 
 
+@pytest.mark.parametrize('verb', ['install', 'start'])
+def test_a_close_during_the_status_before_a_verb_leaves_no_fact_of_it(tmp_path, monkeypatch, verb):
+    monkeypatch.setattr(an, 'STAY_MORE_S', 1.5)
+    go = threading.Event()
+    w, _pushed = _world(tmp_path, {})
+    program, _asked, _page_ = _wired(monkeypatch, w)
+    w.api.check()
+    before = dict(w.api._saved)
+    w.fp.says = {'status': [(go, '')]}
+    n = len(w.fp.verbs)
+    t = threading.Thread(target=lambda: getattr(w.api, verb)(consent=True), daemon=True)
+    t.start()
+    _until(lambda: len(w.fp.verbs) > n)
+    program.on_closing()
+    _until(lambda: w.api._ending)
+    go.set()
+    t.join(8)
+    assert program.closed.wait(8) and w.fp.verbs[n:] == ['status']
+    assert dict(w.api._saved) == before
+
+
 def _updating(tmp_path, monkeypatch, says):
     monkeypatch.setattr(an, 'POLL_S', 0.005)
     w = _installed_world(tmp_path)

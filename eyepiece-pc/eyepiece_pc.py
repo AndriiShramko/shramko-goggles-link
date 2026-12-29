@@ -2872,7 +2872,10 @@ class LoopTurns:
     def turn(self):
         """Right after it: the line for the gap since the turn before, or None."""
         now = self.clock()
-        return self._line(now, now - self.waits > LOOP_GAP_S)
+        waiting = now - self.waits > LOOP_GAP_S and self.waits - self.last <= LOOP_GAP_S
+        if waiting:
+            self.last = self.waits      # the work before that wait is not the PC's silence
+        return self._line(now, waiting)
 
     def end(self):
         """The loop has ended: the line for a gap that no further turn can tell (a write that failed after it)."""
@@ -2884,7 +2887,7 @@ class LoopTurns:
 
     def _line(self, now, waiting):
         """`waiting`: the time went by in a wait that ends after half a second on a PC that runs, so it was the PC.
-        Else it went by in the loop's work, most of all in the write to the goggles: goggles that take no data hold that
+        Else (or when the work before that wait was long too) it went by in the loop's work, most of all in the write to the goggles: goggles that take no data hold that
         up on a PC that is well (the usual lost link), so the line names no side."""
         last, self.last = self.last, now
         if now - last <= LOOP_GAP_S:

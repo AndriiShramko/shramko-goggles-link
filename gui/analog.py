@@ -1916,6 +1916,8 @@ class AnalogApi:
             if not self._needed_now(verb, fresh, gate):
                 self._take_fresh(fresh, gate)
                 raise _Refused('not_needed')
+        if self._no_more():     # lane 1103: closed while that status was read: no fact of a verb that will not run
+            raise _Refused('busy')
         # D2 (review 7h): the facts of these goggles as they were before the spawn; a refused or needs_risk verb wrote
         # nothing on the goggles and puts exactly these back (it never clears a fact it did not set)
         self._run_key = key

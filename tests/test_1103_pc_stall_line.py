@@ -54,6 +54,14 @@ def test_a_wait_over_two_seconds_is_the_pc_and_the_line_says_from_when_to_when()
     assert _turn(clock, turns, 0.5) is None                                            # one line for one gap
 
 
+def test_only_the_wait_counts_as_the_silence_of_the_pc():
+    clock, turns = _turns()
+    _turn(clock, turns, 0.5)
+    assert 'did not answer for 2.5 s, from 2.0 s to 4.5 s' in _turn(clock, turns, 2.5, work=1.5)
+    line = _turn(clock, turns, 2.1, work=4.0)           # a long write before it: nobody knows which side it was
+    assert line == 'Low picture rate: ' + STOOD + '6.1 s, from 4.5 s to 10.6 s' + EITHER
+
+
 def test_a_gap_in_the_loops_own_work_names_no_side():
     clock, turns = _turns()
     _turn(clock, turns, 0.5)
