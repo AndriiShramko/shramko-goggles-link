@@ -280,8 +280,8 @@ RESTORE_FAILED_TEXT = ('Not changed: the step failed (exit code {n}). Unplug the
                        'If it repeats, press "Report a problem".')
 RESTORE_STOPPED_TEXT = ('Stopped. If Windows already started the change, or you still click Yes in its question, the '
                         'change is made: try again to check.')
-RESTORE_NO_DRIVER_TEXT = ('Done, but Windows has no DJI driver for the goggles now. Install DJI Assistant 2 again, then it '
-                          'can use them.')
+RESTORE_NO_DRIVER_TEXT = ('Done, but Windows has no DJI driver for the goggles now. '
+                          'That driver comes with DJI Assistant 2.')
 UNINSTALL_LATE_TEXT = ('The stop has not finished yet. Keep the cable in and wait for the end message, then switch the '
                        'goggles off and on before you fly.')      # late = it may still write: no power cut now
 REMOVAL_FORMS = {UNINSTALL_LEFT_TEXT: 'py.texts.uninstall_left', RESTORE_FAILED_TEXT: 'py.texts.restore_failed'}

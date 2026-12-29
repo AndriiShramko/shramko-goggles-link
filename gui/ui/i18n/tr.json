@@ -334,7 +334,7 @@
  "py.texts.restore_not_started": "Windows, yönetici haklarıyla çalışan adımı başlatamadı, bu yüzden hiçbir şey değişmedi.",
  "py.texts.restore_failed": "Değişmedi: adım başarısız oldu (çıkış kodu {n}). Gözlüğü çıkarın, yeniden takın ve bir daha deneyin. Tekrarlanırsa \"Sorun bildir\" düğmesine basın.",
  "py.texts.restore_stopped": "Durduruldu. Windows değişikliğe başladıysa ya da sorusunda yine de Evet'e tıklarsanız değişiklik yapılır: kontrol etmek için yeniden deneyin.",
- "py.texts.restore_no_driver": "Tamam, ancak Windows'ta şu anda gözlük için DJI sürücüsü yok. DJI Assistant 2'yi yeniden kurun, sonra gözlüğü kullanabilir.",
+ "py.texts.restore_no_driver": "Tamam, ancak Windows'ta şu anda gözlük için DJI sürücüsü yok. Bu sürücü DJI Assistant 2 ile gelir.",
  "py.texts.uninstall_late": "Durdurma henüz bitmedi. Kabloyu takılı bırakın ve bitiş mesajını bekleyin, ardından uçmadan önce gözlüğü kapatıp açın.",
  "shell.assistant_title": "DJI Assistant 2 açık",
  "shell.assistant_body": "Şu anda gözlüğü DJI Assistant 2 kullanıyor. Gözlüğün donanım yazılımı güncelleniyorsa DJI Assistant 2’yi kapatmayın. Güncellemenin bitmesini bekleyin. Yarıda kesilen güncelleme gözlüğü kullanılamaz hâle getirebilir.",

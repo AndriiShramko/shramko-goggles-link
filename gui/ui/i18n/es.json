@@ -728,7 +728,7 @@
   "py.texts.restore_not_started": "Windows no pudo iniciar el paso con permisos de administrador, así que no se cambió nada.",
   "py.texts.restore_failed": "Sin cambios: el paso falló (código de salida {n}). Desconecta las gafas, vuelve a conectarlas e inténtalo de nuevo. Si se repite, pulsa «Informar de un problema».",
   "py.texts.restore_stopped": "Detenido. Si Windows ya empezó el cambio, o si aún haces clic en Sí en su pregunta, el cambio se hará: inténtalo de nuevo para comprobarlo.",
-  "py.texts.restore_no_driver": "Listo, pero Windows no tiene ahora un controlador de DJI para las gafas. Instala DJI Assistant 2 de nuevo y podrá usarlas.",
+  "py.texts.restore_no_driver": "Listo, pero Windows no tiene ahora un controlador de DJI para las gafas. Ese controlador viene con DJI Assistant 2.",
   "py.texts.uninstall_late": "La detención aún no ha terminado. Deja el cable conectado y espera el mensaje final; después apaga y enciende las gafas antes de volar.",
   "shell.assistant_title": "DJI Assistant 2 está abierto",
   "shell.assistant_body": "Se queda con las gafas para sí mismo. Si está actualizando el firmware ahora mismo, no lo cierres: espera a que la actualización termine. Cortar una actualización puede dejar las gafas inutilizables.",

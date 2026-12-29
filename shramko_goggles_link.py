@@ -1176,8 +1176,8 @@ def restore_usb():
 
 
 NO_DRIVER_NOW = '(driver now: none)'       # restore_after_lines: Windows found no driver of DJI for this interface
-RESTORE_NO_DRIVER = ('Done, but Windows has no DJI driver for the goggles now. Install DJI Assistant 2 again, then it can '
-                     'use them.')
+RESTORE_NO_DRIVER = ('Done, but Windows has no DJI driver for the goggles now. '
+                     'That driver comes with DJI Assistant 2.')
 RESTORE_HOW = 'found by the goggles\' USB id VID_2CA3&PID_0020, its interface number and the WinUSB driver'
 
 

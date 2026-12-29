@@ -724,7 +724,7 @@
  "py.texts.restore_not_started": "Windows nedokázal spustit krok s právy správce, takže se nic nezměnilo.",
  "py.texts.restore_failed": "Beze změny: krok selhal (návratový kód {n}). Odpojte brýle, připojte je znovu a zkuste to ještě jednou. Pokud se to opakuje, stiskněte „Nahlásit problém“.",
  "py.texts.restore_stopped": "Zastaveno. Pokud Windows už změnu začal, nebo pokud v jeho dotazu přesto kliknete na Ano, změna se provede: zkuste to znovu, abyste to ověřili.",
- "py.texts.restore_no_driver": "Hotovo, ale Windows teď nemá pro brýle ovladač DJI. Nainstalujte DJI Assistant 2 znovu, pak je bude moci používat.",
+ "py.texts.restore_no_driver": "Hotovo, ale Windows teď nemá pro brýle ovladač DJI. Tento ovladač je součástí DJI Assistant 2.",
  "py.texts.uninstall_late": "Zastavení ještě neskončilo. Nechte kabel zapojený a počkejte na zprávu o konci, potom brýle před letem vypněte a zapněte.",
  "shell.assistant_title": "DJI Assistant 2 je otevřený",
  "shell.assistant_body": "Drží brýle jen pro sebe. Pokud právě aktualizuje firmware, nezavírejte ho: počkejte, až aktualizace skončí. Přerušení aktualizace může brýle zneprovoznit.",
