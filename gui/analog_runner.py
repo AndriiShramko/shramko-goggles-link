@@ -16,6 +16,11 @@ Write verbs (install, remove, boot-on, boot-off, usb-off, usb-on) hold SetThread
 ES_SYSTEM_REQUIRED) and the window's shutdown block until they end. Window close: during a `try` one Stop, then it
 waits; during a write verb no Stop, it waits.
 
+While the goggles must stay on (lane 1103, package v0.8.0 and later): three lines of `run.log`, `HH:MM:SS <text>`, say when the
+package writes to the goggles' system memory (`stay_line`). From KEEP THE GOGGLES ON until OVER or NOT SURE THAT IT IS OVER
+a Stop waits (its `stop.request` is written after it), the PC does not go to sleep, and the window shows a message
+(event `stay`). A run that ends in between counts as NOT SURE. A package without these lines changes nothing.
+
 Journal: `{pid, create_time, verb, run_dir}` while a run's process lives. While it is live the program skips every
 `adb kill-server` (`shramko_goggles_link._stop_bundled_adb`, also on the window's exit path) and a restarted program
 says "An analog step is still running".
@@ -79,6 +84,10 @@ SPAWN_GRACE_S = 120                 # a journal without a pid (cut between its w
 MAX_FINAL_LINE = 64 * 1024
 LOG_TAIL_LINES = 200
 LOCK_NAME = 'shramko-analog-goggles.lock'   # the CLI's own default name (contract), so a run by hand shares it
+
+STAY_ON, STAY_UNSURE, STAY_OVER = 'on', 'unsure', 'over'
+_STAY = re.compile(r'\d{2}:\d{2}:\d{2}\s+(KEEP THE GOGGLES ON|NOT SURE THAT IT IS OVER|OVER)\b')
+_STAYS = {'KEEP THE GOGGLES ON': STAY_ON, 'NOT SURE THAT IT IS OVER': STAY_UNSURE, 'OVER': STAY_OVER}
 
 _LABEL = re.compile(r'[A-Za-z0-9._-]{1,40}\Z')
 # the CLI's own patterns (menu-cli/1 at zip 570d9d16, analog_cli.py SERIAL_RE / INCREMENTAL_RE and --label): a value
@@ -450,6 +459,25 @@ def status_agrees(verb, rc, final, log_text=''):
             and final.get('state') in EXPECTED_STATES[verb] and not _not_fully(final, log_text))
 
 
+def stay_line(line):
+    """STAY_ON, STAY_UNSURE or STAY_OVER when this log line is one of the package's three, else None."""
+    m = _STAY.match(line)
+    return _STAYS[m.group(1)] if m else None
+
+
+def stay_in(text):
+    """What the last of the three lines in a log says, None when it has none."""
+    return next((s for s in map(stay_line, reversed(text.splitlines())) if s), None)
+
+
+def log_text(run_dir):
+    """The end of a run's log (also of a run that another window of this program left), '' when it cannot be read."""
+    try:
+        return _tail_text(Path(run_dir) / RUN_LOG)
+    except OSError:
+        return ''
+
+
 # -- one run -------------------------------------------------------------------------------------------------------------
 class Run:
     """One verb's run: its folder, process, lines, answer and outcome. `done` is set when the verb and what it chained
@@ -471,6 +499,9 @@ class Run:
         self.stop_requested = False
         self.still_working = False
         self.reader_broken = False
+        self.stay = None                # what the package's last STAY line said
+        self._stop_waits = False        # a Stop pressed while the goggles must stay on: written after it
+        self._holds_power = False
         self.lines = collections.deque(maxlen=LOG_TAIL_LINES)
         self.done = threading.Event()
         self._started = threading.Event()
@@ -586,10 +617,11 @@ class Runner:
             if cur is not None and cur.verb == 'try' and not cur._closed:
                 if not cur.stop_requested:
                     cur.stop_requested = True
-                    try:
-                        (cur.run_dir / STOP_FILE).write_text('stop\n', encoding='ascii')
-                    except OSError:
-                        pass
+                    # the log itself too: the line may be younger than the last look at it
+                    if STAY_ON in (cur.stay, stay_in(self._log_text(cur))):
+                        cur._stop_waits = True
+                    else:
+                        self._write_stop(cur)
                     self._event('stop_requested', cur)
                 return cur
             if cur is not None and cur.verb != 'try':
@@ -616,6 +648,29 @@ class Runner:
         return self._idle.wait(timeout)
 
     # internals
+    @staticmethod
+    def _write_stop(run):
+        try:
+            (run.run_dir / STOP_FILE).write_text('stop\n', encoding='ascii')
+        except OSError:
+            pass
+
+    def _stay(self, run, state, text=None):
+        """The package said one of its three lines (or the run ended without the last one). In the thread that waits for
+        the run, so the sleep block of a verb that has none of its own (try, end) belongs to it."""
+        with self._lock:
+            run.stay = state
+            if state != STAY_ON and run._stop_waits:
+                run._stop_waits = False
+                self._write_stop(run)
+        if state == STAY_ON and not run.write and not run._holds_power:
+            run._holds_power = True
+            self.power.begin('Shramko Goggles Link: analog %s is writing to the goggles' % run.verb)
+        elif state != STAY_ON and run._holds_power:
+            run._holds_power = False
+            self.power.end()
+        self._event('stay', run, {'state': state, 'text': text})
+
     def _event(self, kind, run, data=None):
         if self.on_event is not None:
             try:
@@ -696,7 +751,7 @@ class Runner:
         try:
             self._spawn_wait(run)
         finally:
-            if run.write:
+            if run.write or run._holds_power:
                 self.power.end()
         if not run.spawned:
             run.outcome = 'not_restored' if run.verb in RESTORE_VERBS else 'failed'
@@ -767,6 +822,10 @@ class Runner:
                 run._reader.close()
             except (OSError, ValueError):
                 pass
+        said = stay_in(self._log_text(run)) or run.stay     # the whole end of the log, also when the reader broke
+        said = STAY_UNSURE if said == STAY_ON else said     # it ended while the goggles had to stay on
+        if said != run.stay:
+            self._stay(run, said)
         self.journal.clear()
         run.rc = rc
         run.final = parse_final(self._final_line(run))
@@ -787,6 +846,9 @@ class Runner:
             line = raw.decode('utf-8', 'replace').rstrip('\r')
             run.lines.append(line)
             self._event('line', run, line)
+            said = stay_line(line)
+            if said is not None:
+                self._stay(run, said, line[9:].strip())
 
     @staticmethod
     def _final_line(run):
@@ -804,10 +866,7 @@ class Runner:
 
     @staticmethod
     def _log_text(run):
-        try:
-            return _tail_text(run.run_dir / RUN_LOG)
-        except OSError:
-            return ''
+        return log_text(run.run_dir)
 
 
 def _tail_text(path, cap=1 << 20):

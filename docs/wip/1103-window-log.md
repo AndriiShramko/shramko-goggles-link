@@ -8,10 +8,23 @@ system memory; B, the PC log can answer "did the PC stall before the disconnect"
 - [x] B. `eyepiece-pc/eyepiece_pc.py` `LoopTurns`: `picture flow 3 s: at 183.2 s | frame bytes ...` (one monotonic clock for
   the whole run, `args.loop_t0`, it goes on over reconnects) and one line for a time over 2 s between two turns of the send
   loop. Tests: `tests/test_1103_pc_stall_line.py`.
-- [ ] A. The message, the close question, no Stop while the package writes, the texts in 15 languages.
+- [x] A. `gui/analog_runner.py` reads the package's three lines from `run.log` (`stay_line`, event `stay`); `gui/analog.py`
+  gives them to the page (snapshot `stay_on`, `charge_first`); `gui/ui/shell.html` shows them in the panel and in the bar of
+  every screen; `gui/host.py` asks before the window closes (event `close_ask`, answer `analog.close_window`). 9 texts in 15
+  languages. Tests: `tests/test_1103_stay_on.py`, `tests/u1103_stay_fake_api.js`.
 
 ## Decisions
 
+- A: `needs_risk` was NOT shown before the person agrees, and is not now: the program always passes `--accept-risk` after its
+  own consent box (and always for Stop and Remove), so the package never answers with that text. The package that
+  holds it is often not downloaded yet when the person agrees. So the panel says the same in its own words
+  (`analog.charge_first`) above the buttons, for analog v0.8.0 and later only (`STAY_FROM`). Other versions look as before.
+- A: a Stop, or the end of the window, during a write waits: `stop.request` is written after OVER or NOT SURE. The run's log is
+  read at that moment too, because the window looks at it every 0.2 s.
+- A: a run that ends without OVER counts as NOT SURE, also a run of a window that was ended by force (its log is read).
+- A: the PC does not go to sleep while a Try or its End writes. The other verbs had this already.
+- A: after "Close when it is over" and a NOT SURE the window stays for that minute, then it closes.
+- A: a closed browser tab cannot be asked by Python: there the browser asks (`beforeunload`).
 - B: the stall line starts with `Low picture rate:` like the "picture frozen" lines of 1.8.6. So the launcher always logs it,
   the watchdog never takes it for progress, the Mac backend knows it, and no prefix list changes.
 - B: the wait for a picture ends after 0.5 s by itself. A longer wait is the PC. A gap in the loop's own work can also be a
@@ -28,8 +41,28 @@ system memory; B, the PC log can answer "did the PC stall before the disconnect"
 - B, negative control: with the old `eyepiece_pc.py` 9 of the 10 fail (`neg_control.py`: NEG OK). The tenth is the short write
   that must give no line.
 
+- A, 29.12, `venv313`: `test_1103_stay_on` 38 passed (the page in headless Chrome: Edge gives no output on this PC).
+  With Chrome put in the place of Edge: `test_gui_clean_stop`, `test_gui_exit_waits`, `test_gui_adversary`,
+  `test_gui_stop_at_selinux`, `test_gui_ui_rules`, `test_gui_i18n`, `test_i18n_all_keys`, `test_n3_onebutton` 218 passed.
+  As they are, with Edge: 3 of `test_gui_i18n` and 2 of `test_analog_panel` fail with "no harness output"; the two of
+  `test_analog_panel` failed the same way before the change.
+- A, the tests see the old behaviour: with one line of the change taken out at a time (8 places: Stop at once, no NOT SURE at
+  the end of a run, no look at the whole log, no question, no last minute, no end of the minute, no message in the page, the
+  message scrolls away) 1 to 3 tests fail each time.
+- The looks: screenshots of the panel open and closed, the question and the battery line (headless Chrome, 1100 x 760).
+
 ## Not verified
 
-- Nothing was run against goggles, adb or USB.
+- Nothing was run against goggles, adb or USB, and no package that prints the three lines was here: the lines are the ones of
+  its contract.
+- The real program window (WebView2) was not opened. The page was checked in headless Chrome, the close in `Program`'s tests.
+- The Mac window (`mac-app/`, Swift) gets `stay_on` in its snapshot but does not show it: not part of this lane.
+- The one-button N3 path runs the package by itself (`orchestrator/n3_onebutton.py`): not read, by the lane's limits.
+- The texts in the 13 languages other than English and Russian have no native reader yet.
 
 ## Cost notes
+
+- Most turns went into reading: `gui/analog.py`, the runner, the host and the shell script came whole, and `docs/agent-map.md` has
+  no row for the analog panel. A row "runner event -> `AnalogApi._on_event` -> snapshot -> `anaRender`" would save about four.
+- Edge gives no headless output on this PC, Chrome does: a shared "first browser that answers" helper for the page tests would
+  make the known failures here pass.

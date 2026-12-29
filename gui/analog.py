@@ -219,6 +219,9 @@ _SHUTDOWN = [None, None]        # the window's ShutdownBlockReasonCreate/Destroy
 POLL_S = 1.0                    # Update: how often the USB list is read while the goggles are switched off and on
 READ_FRESH_S = 60.0             # 172 item 7: an older read is checked again before Stop ends a Try another run left
 UPDATE_WAIT_S = 15 * 60.0       # Update: how long the window waits for that power cycle
+STAY_MORE_S = 60.0              # after NOT SURE THAT IT IS OVER: "one more minute" (the package's contract)
+STAY_FROM = (0, 8, 0)           # the analog version whose try, end, install and remove write to the system memory
+_CLOSE = [None]                 # gui/host.py: what the person's answer to the close question goes to
 
 
 def set_active(api, session_busy=None):
@@ -290,6 +293,40 @@ def pc_screen_gate(bus=None, pause_ok=None):
     if ar.journal_live(base) is not None:
         return 'analog_busy'
     return keep_gate(_state_file(base / PANEL_STATE), bus, pause_ok is True)
+
+
+def writes_system_memory(read):
+    """A version this panel would run on the goggles of `read`, or the one on them, is STAY_FROM or later: the person is
+    told about the battery before any of its buttons (the package's own `needs_risk` text is never asked for: the
+    consent boxes stand in its place)."""
+    r = read or {}
+    cards = [r.get('main'), r.get('newer')] + list(r.get('others') or [])
+    for v in [c.get('version') for c in cards if isinstance(c, dict)] + [r.get('installed_version')]:
+        m = re.match(r'v?(\d+)\.(\d+)\.(\d+)', str(v or ''))
+        if m and tuple(int(n) for n in m.groups()) >= STAY_FROM:
+            return True
+    return False
+
+
+def writing_now():
+    """gui/host.py, the close button of the window: the goggles must not lose power now (the package said so)."""
+    api = ACTIVE
+    return api is not None and (api.stay_on() or {}).get('state') == ar.STAY_ON
+
+
+def wait_last_minute(sleep=time.sleep):
+    """gui/host.py, after a close the person agreed to: the run ended with NOT SURE, so the window shows its message for
+    the minute the goggles have to stay on, then it closes."""
+    api = ACTIVE
+    for _ in range(int(STAY_MORE_S * 2) + 2):
+        if api is None or (api.stay_on() or {}).get('state') != ar.STAY_UNSURE:
+            return
+        sleep(0.5)
+
+
+def set_close_answer(fn):
+    """gui/host.py: `fn(yes)` gets the answer to the question it asked when the window was to close."""
+    _CLOSE[0] = fn
 
 
 def closing(timeout=None):
@@ -1031,6 +1068,8 @@ class AnalogApi:
         self._last_code = None
         self._last = None               # run_facts() of the last verb the panel ran (or of its refusing status)
         self._pkg = self._run_version = None
+        self._stay = None               # lane 1103: {'state', 'text', 'at'} while the goggles must stay on
+        self._left_run = None           # (run folder, what its log said) of a run that another window left
         self._state_path = Path(runner.base) / PANEL_STATE
         self._saved = self._load()
         runner.adb_devices = self._adb_devices
@@ -1065,6 +1104,38 @@ class AnalogApi:
             except Exception:  # noqa: BLE001 - a broken window never stops a run
                 pass
 
+    def stay_on(self):
+        """None, or why the goggles must stay on and connected: {'state': 'on'} from the package's KEEP THE GOGGLES ON until
+        its OVER, {'state': 'unsure', 'left_s'} for STAY_MORE_S after its NOT SURE or after a run that ended without
+        either; 'text' is the package's own line. A run that another window left is read from its log. No adb."""
+        if not self._runner.busy():
+            self._look_left_run()
+        s = self._stay
+        if s is None:
+            return None
+        left = STAY_MORE_S - (self._clock() - s['at']) if s['state'] == ar.STAY_UNSURE else None
+        if left is not None and left <= 0:
+            if self._stay is s:
+                self._stay = None
+            return None
+        return {'state': s['state'], 'text': s['text'], 'left_s': None if left is None else round(left, 1)}
+
+    def _stay_said(self, state, text=None):
+        self._stay = (None if state == ar.STAY_OVER else
+                      {'state': state, 'text': _plain(text), 'at': self._clock()})
+
+    def _look_left_run(self):
+        rec = self._runner.journal.live()
+        run_dir = rec.get('run_dir') if rec is not None else (self._left_run or (None,))[0]
+        if not isinstance(run_dir, str):
+            return
+        said = ar.stay_in(ar.log_text(run_dir))
+        if rec is None and said == ar.STAY_ON:
+            said = ar.STAY_UNSURE           # it ended while the goggles had to stay on
+        if said is not None and self._left_run != (run_dir, said):
+            self._stay_said(said)
+        self._left_run = (run_dir, said) if rec is not None else None
+
     def snapshot(self, code=None):
         # 6b-2: `news` (A1 items 1 and 5) and `read` (the check's view: fw_name, cards with their texts and writes,
         # other versions) are data for the page, shown with textContent only
@@ -1074,7 +1145,8 @@ class AnalogApi:
         f = dict(self.facts(), codes=[c for c in (code, self._last_code) if c])
         return {'state': self._state, 'still_working': self._still_working, 'step': self._step,
                 'last_code': self._last_code, 'last': self._last, 'row': choose_row(f),
-                'news': self._news(), 'read': self._read,
+                'news': self._news(), 'read': self._read, 'stay_on': self.stay_on(),
+                'charge_first': writes_system_memory(self._read),
                 'goggles': (self._bus or None) if self._usb.get('usb') == 'goggles3' else None}
 
     def _news(self):
@@ -2081,6 +2153,13 @@ class AnalogApi:
                     self._emit('analog', self.snapshot())
                 except Exception:  # noqa: BLE001 - a broken window never stops a run
                     pass
+        elif kind == 'stay':
+            self._stay_said(data['state'], data['text'])
+            if self._emit is not None:
+                try:
+                    self._emit('analog', self.snapshot())
+                except Exception:  # noqa: BLE001 - a broken window never stops a run
+                    pass
         elif kind == 'finished' and run.verb != 'status':
             self._finished(run)
 
@@ -2341,6 +2420,11 @@ class AnalogPage(_page_base()):
 
     def snapshot(self):
         return self._api.snapshot()
+
+    def close_window(self, yes=False):
+        if _CLOSE[0] is not None:
+            _CLOSE[0](yes is True)
+        return ok()
 
 
 class _Refused(Exception):
