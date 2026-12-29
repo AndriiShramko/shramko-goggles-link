@@ -165,6 +165,7 @@ class DiskSim:
         self.fail_ops = set()                # 1-based disk-write op numbers of a file that raise ENOSPC
         self.flush_error = None              # raised by flush (data already committed, as on a real delayed error)
         self.close_error = None              # raised by close after the flush
+        self.write_delay = 0.0               # each write() call of a file takes this long (a slow but moving disk)
         self.flush_delay = 0.0
         self.close_delay = 0.0
         self.mp4_stats_allowed = None        # after this many os.stat calls on new .mp4 files they raise
@@ -177,7 +178,7 @@ class DiskSim:
         self.gate.set()
         self.fail_ops.clear()
         self.flush_error = self.close_error = None
-        self.flush_delay = self.close_delay = 0.0
+        self.write_delay = self.flush_delay = self.close_delay = 0.0
         self.mp4_stats_allowed = None
         self.mp4_stats_done = 0
 
@@ -213,6 +214,8 @@ class SimFile:
         data = bytes(data)
         if not data:
             return 0
+        if self.sim.write_delay:
+            time.sleep(self.sim.write_delay)    # a slow but moving disk: each write() call takes this long
         self.pending += data
         while len(self.pending) >= CHUNK:
             self._disk_write(bytes(self.pending[:CHUNK]))
@@ -527,6 +530,103 @@ def test_rawwriter_backlog_limit_fires_and_every_accepted_byte_survives(rig, mon
     assert (ok, cause) == (True, '')
     data = (rig.folder / 'two.h264').read_bytes()
     assert data == b''.join(_slice_unit(n) for n in range(accepted))
+
+
+def test_rawwriter_limit_covers_the_batch_already_handed_to_a_slow_write(rig):
+    """The backlog limit counts the batch already handed to a slow write, not only still-queued video: with each
+    write taking 4 s, the oldest not-yet-written unit waits ~one write in the queue plus ~one write in flight,
+    so the recording must fail around the limit (not at ~8 s, and not run on past it)."""
+    f = SimFile(rig.sim, rig.folder / 'slow.h264', 'xb')
+    rig.sim.write_delay = 4.0
+    w = rawwriter.RawWriter(f, backlog_s=5.0)
+    w.offer(_slice_unit(0), 0.0)                    # handed to the write at once: in flight for 4 s
+    assert wait_for(lambda: w._writing_bytes > 0, 5.0), 'the first write never went in flight'
+    # the still-queued video is young; the limit fires on the in-flight unit once it is 5 s old
+    problem = w.offer(_slice_unit(1), 5.0)
+    assert 'fell behind' in problem and '5' in problem, problem
+    rig.sim.release()
+    w.end()
+    assert w.wait_done(time.monotonic() + 15) == (True, '')     # the 4 s write already started still has to end
+    assert (rig.folder / 'slow.h264').read_bytes() == _slice_unit(0) + _slice_unit(1)
+
+
+def test_rawwriter_limit_covers_a_single_blocked_write(rig):
+    """One write blocked (the disk answers nothing) fails the recording once the video already handed to it has
+    waited the limit, with no queue behind it -- a queue-only check would never fire."""
+    f = SimFile(rig.sim, rig.folder / 'blocked.h264', 'xb')
+    rig.sim.gate.clear()
+    w = rawwriter.RawWriter(f, backlog_s=1.0)
+    unit = _slice_unit(0) * 8                       # one batch that reaches the disk and blocks there
+    w.offer(unit, 0.0)
+    assert wait_for(lambda: w._writing_bytes > 0, 5.0), 'the write never went in flight'
+    problem = w.offer(_slice_unit(1), 1.0)          # 1 s later the in-flight unit is over the limit
+    assert 'fell behind' in problem and '1' in problem, problem
+    rig.sim.release()
+    w.end()
+    assert w.wait_done(time.monotonic() + 5) == (True, '')
+    assert (rig.folder / 'blocked.h264').read_bytes() == unit + _slice_unit(1)
+
+
+def test_rawwriter_memory_limit_counts_the_bytes_in_flight(rig, monkeypatch):
+    """The memory backstop counts the bytes already handed to the write, not only the still-queued bytes: a batch
+    in flight keeps counting against the limit, so a flood that stays under the limit while queued fails once it
+    is handed to a blocked write and the next batch joins it."""
+    monkeypatch.setattr(rawwriter, 'QUEUE_BYTES_MAX', 20 * 1024)
+    f = SimFile(rig.sim, rig.folder / 'mem.h264', 'xb')
+    rig.sim.gate.clear()
+    w = rawwriter.RawWriter(f, backlog_s=30)        # a long backlog: only the memory limit can fire
+    first = _slice_unit(0) * 6                      # ~12 KB: over a chunk, so it reaches the disk and blocks
+    w.offer(first, 0.0)
+    assert wait_for(lambda: w._writing_bytes > 0, 5.0), 'the write never went in flight'
+    # in flight and under the limit on its own: no failure yet
+    assert w._queued_bytes == 0 and 0 < w._writing_bytes < rawwriter.QUEUE_BYTES_MAX
+    second = _slice_unit(1) * 6                     # ~12 KB more: queued alone is still under the limit...
+    problem = w.offer(second, 0.5)
+    # ...but with the in-flight batch counted the unwritten bytes pass the limit and fail the recording
+    assert 'fell behind' in problem, problem
+    assert len(second) < rawwriter.QUEUE_BYTES_MAX < len(first) + len(second)
+    rig.sim.release()
+    w.end()
+    assert w.wait_done(time.monotonic() + 5) == (True, '')
+    assert (rig.folder / 'mem.h264').read_bytes() == first + second
+
+
+def test_rawwriter_in_flight_count_clears_after_a_write(rig):
+    """A completed write stops counting against the limit: a unit offered well past the limit, on a disk that
+    keeps up, does not fail the recording."""
+    f = SimFile(rig.sim, rig.folder / 'healthy.h264', 'xb')
+    w = rawwriter.RawWriter(f, backlog_s=5.0)
+    first = _slice_unit(0)
+    assert w.offer(first, 0.0) == ''
+    assert wait_for(lambda: w.written == len(first), 5.0), 'the first write never returned'
+    time.sleep(0.2)                                 # let the writer thread go back to waiting
+    assert w.offer(_slice_unit(1), 60.0) == ''
+    w.end()
+    assert w.wait_done(time.monotonic() + 5) == (True, '')
+    assert (rig.folder / 'healthy.h264').read_bytes() == first + _slice_unit(1)
+
+
+def test_slow_but_moving_disk_fails_under_a_steady_stream(rig):
+    """A disk that is slow but moving (each write ~4 s) still fails the recording at the limit under a steady
+    stream: the limit covers the video already handed to the write, so the oldest not-yet-written unit (one
+    write queued plus one in flight) fails the recording instead of it running past 5 s. Receiving goes on."""
+    rig.sim.write_delay = 4.0
+    src = rig.source(pace_s=0.02)                    # a steady stream: ~50 units a second
+    rx = rig.session(source=src, record=True)        # the shipped 5 s limit
+    assert wait_for(lambda: rx.snapshot()['recording'], 10)
+    assert wait_message(rx, MSG_FAILED, 3 * WAIT_S), (
+        'a slow-but-moving disk never failed the recording: the limit ignores the batch already handed to the write')
+    snap = rx.snapshot()
+    assert snap['recordings'] and snap['recordings'][0]['result'] == 'failed', snap['recordings']
+    reads0 = src.reads
+    time.sleep(1.0)
+    assert src.reads > reads0, 'receiving stopped once the recording failed'
+    rx.stop(wait=10)
+    rig.sim.release()
+    assert wait_for(lambda: all(f.closed for f in rig.sim.files.values()), 10)
+    raws = rig.raw_files()
+    assert raws and 0 < len(raws[0][1]) and raws[0][1] == stream_prefix(len(raws[0][1])), \
+        'the kept raw is not an exact prefix of the accepted stream'
 
 
 def test_rawwriter_write_error_first_cause_and_the_file_stays_a_prefix(rig):
