@@ -333,6 +333,29 @@ def test_a_closed_browser_tab_has_nobody_to_ask(window):
     assert program.closed.wait(5) and asked == [] and p.waits >= 1
 
 
+@pytest.mark.parametrize('how', ['x', 'signal'])
+def test_a_stop_that_raises_never_closes_over_the_last_minute(window, monkeypatch, how):
+    p, program, _asked, _page = window
+    p.state = 'unsure'
+    p.over.set()
+
+    def broken(_desktop):
+        raise OSError('the recording could not be saved')
+    monkeypatch.setattr(cs.host, 'receive_closing', broken)
+    raised = []
+
+    def go():
+        try:
+            program._close_after_stop() if how == 'x' else program.on_signal(15)
+        except OSError as e:
+            raised.append(e)
+    threading.Thread(target=go, daemon=True).start()
+    assert not program.closed.wait(0.8)
+    p.state = None
+    assert program.closed.wait(5)
+    _until(lambda: raised)
+
+
 def _wired(monkeypatch, w):
     """The real panel `w.api` in a real Program: (program, the close questions asked, what the page may call)."""
     monkeypatch.setattr(an, 'ACTIVE', w.api)

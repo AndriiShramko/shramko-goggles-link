@@ -603,8 +603,10 @@ class Program:
 
     def _close_after_stop(self):
         try:
-            self._exit_stop('window', self.desktop.closing)
-            analog_over()
+            try:
+                self._exit_stop('window', self.desktop.closing)
+            finally:
+                analog_over()               # whatever the stop raised: never closed over a write
         finally:
             self.closed.set()
             self.quit()
@@ -643,8 +645,10 @@ class Program:
 
     def on_signal(self, signum, _frame=None):
         try:
-            self._exit_stop('signal')
-            analog_over()
+            try:
+                self._exit_stop('signal')
+            finally:
+                analog_over()
         finally:
             self.closed.set()
             self.quit()

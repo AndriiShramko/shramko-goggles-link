@@ -31,6 +31,29 @@ Round 2, after an independent reader (his findings by number; each one was seen 
   otherwise" is in `analog.stay.on` too, 15 languages. Not done: see "Left".
 - [ ] 10: see "Left".
 
+## Conditions for offering analog v0.8.0
+
+Not part of this lane, and nothing here covers them. Until each is done, a version of `STAY_FROM` (0.8.0) or later must not be
+offered on that path:
+
+- **Mac app** (finding 2): its window gets `stay_on` and `charge_first` in the snapshot and shows neither, and Quit asks nothing
+  (`mac-app/app/Sources/GogglesLink/GogglesLinkApp.swift`). Either the Swift window gets the warning, the battery line and the
+  question, or the Mac backend holds back these versions.
+- **N3 with one button** (finding 3): `gui/analog.py` `n3_package()` has no upper limit of the version, and that path runs the
+  package outside this runner, so there is no warning, no held Stop and no held close; its text `goggles.n3_analog_what` says that
+  nothing is written to the system area. Either it goes through the same warning, or it takes versions before 0.8.0 only.
+
+## Left
+
+- 10. Windows shuts down during a write: the window only puts its question, behind the shutdown screen, and does not go on by
+  itself after OVER. The reason text of the shutdown block is there. More than two lines, and pywebview does not say who closes the
+  window; it needs a try on a real shutdown.
+- 11, last part. The "Goggles -> PC" tab always says how to unplug the goggles, and its Start is not refused while analog
+  writes (`gui/recv/api.py`, as in 1.10.2). A refusal belongs into two starts and `can_start` of that module, with its own tests.
+  The warning in the bar stands on that screen too and says that it comes first.
+- 6, rest. A run that died in the write more than a minute ago: the package's `status` can tell whether the system area is
+  still open (`result.tgd.vendor_ro`), and nothing in `gui/` reads that.
+
 ## Decisions
 
 - 1: with nothing known to write there is an end to the wait: `STAY_MORE_S` (60 s) after the last sign of a write. That is a run
@@ -39,6 +62,7 @@ Round 2, after an independent reader (his findings by number; each one was seen 
 - 1: the second step of an Install (`usb-off`) still runs when the window closes: without it the goggles stay in the analog's own
   USB mode. Everything else gets the answer `busy`.
 - 1: X in the minute after NOT SURE does not ask, it waits for the rest of the minute.
+- 1: when a step of the stop raises, the wait still comes before the window goes.
 - 1: the program's update only opens the download page: no close path of its own. The exits without a window (an exception of
   the window's loop, `atexit`) wait for this window's own run only, as before: nobody sees a message there.
 - 5: a second X is not taken as a yes: a double click would then close a window whose person answers "keep it open". When the
@@ -86,8 +110,19 @@ Round 2, after an independent reader (his findings by number; each one was seen 
 - `mac-app/backend/tests/test_gl_analog.py`, `test_mac_analog_bundle` 30 passed.
 - The looks: screenshots of the panel open and closed, the question and the battery line (headless Chrome, 1100 x 760).
 
+- Round 2, 29.12, `venv313`, Chrome in the place of Edge: `test_1103_stay_on` 60 and `test_1103_pc_stall_line` 13 passed.
+  - The same B neighbours as above with `test_step_down`: 266 passed in 181 s. `test_analog*`, `test_171*`, `test_172*` (same
+    choice) with `test_1103_stay_on`: 656 passed, 4 skipped. `test_gui_i18n`, `test_i18n_all_keys`, `test_gui_ui_rules`,
+    `test_analog_panel`, `test_analog_texts_1412b`, `test_n3_onebutton`, `test_gui_clean_stop`, `test_gui_exit_waits`: 218 passed.
+    `test_gui_adversary`, `test_gui_exit_receive_close`, `test_analog_release` with the close tests, on the last state: 146 passed.
+    Mac `test_gl_analog`, `test_gl_session`: 75 passed, 1 skipped.
+  - The reader's claims about the close and the restart: 14 of the new tests fail on e1b9c2b7.
+  - 20 single pieces taken out, one at a time, on a copy: 1 to 11 tests fail each time. Among them the four that no test saw in
+    round 1: `wire_analog_close` in `build()`, the question at page load, `turns.skip()`, the early end of the sleep block.
+
 ## Not verified
 
+- Round 2: no real shutdown of Windows, no real second window: the run of another window is a log file and a journal record.
 - Nothing was run against goggles, adb or USB, and no package that prints the three lines was here: the lines are the ones of
   its contract.
 - The real program window (WebView2) was not opened. The page was checked in headless Chrome, the close in `Program`'s tests.
@@ -97,6 +132,8 @@ Round 2, after an independent reader (his findings by number; each one was seen 
 
 ## Cost notes
 
+- Round 2: the most turns went into reading the same three files again after the context was cut. The probes of the reader, kept as
+  files, saved writing them: his four sequences became tests at once.
 - Most turns went into reading: `gui/analog.py`, the runner, the host and the shell script came whole, and `docs/agent-map.md` has
   no row for the analog panel. A row "runner event -> `AnalogApi._on_event` -> snapshot -> `anaRender`" would save about four.
 - Edge gives no headless output on this PC, Chrome does: a shared "first browser that answers" helper for the page tests would
