@@ -2,10 +2,12 @@
 
 A card on Home and a screen of its own lead to its film, say where the project is today and bring people to its code. The
 page passes a kind and the window's language, never an address; every page opens in the default browser. The addresses:
-- the film is our own permanent address <page>/video/: the site sends the person on to the place where the film is;
+- film, code and tasks are our own permanent addresses <page>/video/, /code/, /tasks/: the site sends the person on, so a
+  film or a repository that moves needs no new version of the program (the code moved once before the first release);
+- the person's agent reads <page>/index.md, the page as plain text: what works, the way to the code and its guide;
 - people share the project's page (its picture, its film and the way to the code) with utm_source=share only;
-- our site carries campaign words (utm_source=goggles-link, utm_medium=button, utm_campaign=ar-gates-<kind>), GitHub and the
-  networks get none.
+- the buttons to our site carry campaign words (utm_source=goggles-link, utm_medium=button, utm_campaign=ar-gates-<kind>),
+  the networks get none.
 The program holds only the poster (gui/ui/argates/gates.webp). Nothing here reads the network and nothing touches the
 goggles, adb or USB.
 """
@@ -17,9 +19,6 @@ from gui import jsapi as js
 from gui.i18n import tr
 
 SITE = 'https://drony-bydgoszcz.flyreelstudio.eu'
-REPO = 'https://github.com/AndriiShramko/shramko-fpv-ar'
-GUIDE = 'https://raw.githubusercontent.com/AndriiShramko/shramko-fpv-ar/main/base/skills/fpv-ar-gates/SKILL.md'
-#       what the person's agent reads first; the screen puts it into the line for the agent
 PAGES = {'en': SITE + '/en/dji-goggles/ar-gates/',            # every language without a page of its own reads this one
          'pl': SITE + '/pl/gogle-dji/bramki-ar/',
          'ru': SITE + '/ru/dji-goggles/ar-gates/',
@@ -35,7 +34,8 @@ SHARE = {'whatsapp': 'https://wa.me/?text={text}%20{url}',
          'reddit': 'https://www.reddit.com/submit?url={url}&title={title}',
          'linkedin': 'https://www.linkedin.com/sharing/share-offsite/?url={url}'}
 PASTE = ('facebook', 'linkedin')        # these take only the link: the screen puts text and link on the clipboard first
-KINDS = ('code', 'tasks', 'page', 'video') + tuple(SHARE)     # all the page may ask for
+OURS = {'code': 'code/', 'tasks': 'tasks/', 'page': '', 'video': 'video/'}        # under the page in the person's language
+KINDS = tuple(OURS) + tuple(SHARE)      # all the page may ask for
 CARD_KEY = 'argates_card'               # false in the window's settings: the person closed the card on Home
 NO_BROWSER_TEXT = 'Could not open the browser. Open {url} yourself.'
 UNKNOWN_TEXT = 'This link is not offered here.'
@@ -56,14 +56,15 @@ def share_link(lang):
     return page(lang) + '?utm_source=share'
 
 
+def guide(lang):
+    """What the person's agent reads first; the screen puts it into the line for the agent."""
+    return page(lang) + 'index.md'
+
+
 def share_words(lang):
     """(text, title) in the person's language."""
     lang = language(lang)
     return (tr('py.argates.share_text', SHARE_TEXT, lang=lang), tr('py.argates.share_title', SHARE_TITLE, lang=lang))
-
-
-def _ours(address, kind):
-    return address + '?utm_source=goggles-link&utm_medium=button&utm_campaign=ar-gates-' + kind
 
 
 def address(kind, lang='en'):
@@ -73,8 +74,7 @@ def address(kind, lang='en'):
     if kind in SHARE:
         url, text, title = (urllib.parse.quote(s, safe='') for s in (share_link(lang),) + share_words(lang))
         return SHARE[kind].format(url=url, text=text, title=title)
-    return {'code': REPO, 'tasks': REPO + '/issues', 'page': _ours(page(lang), 'page'),
-            'video': _ours(page(lang) + 'video/', 'video')}[kind]
+    return page(lang) + OURS[kind] + '?utm_source=goggles-link&utm_medium=button&utm_campaign=ar-gates-' + kind
 
 
 class ArGatesApi(js.ArGatesApi):
@@ -96,7 +96,7 @@ class ArGatesApi(js.ArGatesApi):
 
     def state(self, lang='en'):
         link = share_link(lang)
-        return js.ok(card=self._card(), link=link, guide=GUIDE, paste=share_words(lang)[0] + ' ' + link)
+        return js.ok(card=self._card(), link=link, guide=guide(lang), paste=share_words(lang)[0] + ' ' + link)
 
     def hide_card(self):
         try:

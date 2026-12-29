@@ -49,7 +49,7 @@ def our_page(lang):
 def test_every_kind_has_one_address_and_nothing_else_opens(tmp_path):
     a, opens = api(tmp_path)
     assert set(argates.KINDS) == KINDS
-    where = dict(NETS, code='github.com', tasks='github.com', page=SITE, video=SITE)
+    where = dict(NETS, code=SITE, tasks=SITE, page=SITE, video=SITE)
     for kind in sorted(KINDS):
         r = a.open(kind, 'en')
         p = urllib.parse.urlsplit(r['url'])
@@ -59,8 +59,6 @@ def test_every_kind_has_one_address_and_nothing_else_opens(tmp_path):
     for bad in ('https://evil.example', '', None, 5, ['code'], {'code': 1}, 'CODE', '../code', 'share', 'code '):
         assert a.open(bad)['error']['code'] == 'unknown'
     assert len(opens) == n
-    assert argates.address('code') == 'https://github.com/AndriiShramko/shramko-fpv-ar'
-    assert argates.address('tasks') == 'https://github.com/AndriiShramko/shramko-fpv-ar/issues'
 
 
 @pytest.mark.parametrize('lang', LANGS)
@@ -69,7 +67,10 @@ def test_a_language_leads_to_its_page_its_film_and_its_words(tmp_path, lang):
     text, title = table(lang)['py.argates.share_text'], table(lang)['py.argates.share_title']
     assert argates.address('page', lang) == our_page(lang) + '?' + WORDS + 'page'
     assert argates.address('video', lang) == our_page(lang) + 'video/?' + WORDS + 'video'      # the site sends the person on
+    for kind in ('code', 'tasks'):
+        assert argates.address(kind, lang) == our_page(lang) + kind + '/?' + WORDS + kind
     state = api(tmp_path)[0].state(lang)
+    assert state['guide'] == our_page(lang) + 'index.md'
     assert state['link'] == link and state['paste'] == text + ' ' + link
     want = {'whatsapp': {'text': text + ' ' + link}, 'telegram': {'url': link, 'text': text}, 'facebook': {'u': link},
             'x': {'text': text, 'url': link}, 'reddit': {'url': link, 'title': title}, 'linkedin': {'url': link}}
@@ -79,10 +80,11 @@ def test_a_language_leads_to_its_page_its_film_and_its_words(tmp_path, lang):
         assert dict(q) == words and len(q) == len(words), kind
 
 
-def test_no_address_of_the_place_where_the_film_is():
-    """Owner 29.12: the film goes to YouTube later; the program holds only our own permanent address of it."""
+def test_no_address_of_the_place_where_the_film_or_the_code_is():
+    """Owner 29.12: the film goes to YouTube later; 30.12: the code moved to another repository a day before the release. The
+    program holds only our own permanent addresses of both."""
     for name in ('gui/argates.py', 'gui/ui/screens/argates.html'):
-        assert not re.search(r'youtu', (UI.parent.parent / name).read_text(encoding='utf-8'), re.I), name
+        assert not re.search(r'youtu|github\.com|githubusercontent', (UI.parent.parent / name).read_text(encoding='utf-8'), re.I), name
 
 
 @pytest.mark.parametrize('bad', [None, 5, ['ru'], '../ru', 'ru/../../x', 'https://evil.example', 'xx', ''])
@@ -96,7 +98,7 @@ def test_a_strange_language_is_english(tmp_path, bad):
 def test_no_browser_is_said_with_the_address(tmp_path, opened):
     a, _o = api(tmp_path, opened=opened)
     e = a.open('code')['error']
-    assert e['code'] == 'no_browser' and argates.REPO in e['text']
+    assert e['code'] == 'no_browser' and our_page('en') + 'code/' in e['text']
 
 
 # ---- the card on Home ---------------------------------------------------------------------------------------------
@@ -197,8 +199,8 @@ def test_the_line_for_the_agent_names_the_guide_and_asks_first(lang):
     for key, value in t.items():
         assert not ('argates' in key and '\u2014' in value), key
     if lang == 'en':        # word for word the line of the project's own page
-        assert t['argates.ask'].replace('{url}', argates.GUIDE) == (
-            'Read https://raw.githubusercontent.com/AndriiShramko/shramko-fpv-ar/main/base/skills/fpv-ar-gates/SKILL.md and guide me, '
+        assert t['argates.ask'].replace('{url}', argates.guide('en')) == (
+            'Read https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/ar-gates/index.md and guide me, '
             'in my language, step by step: what this project can do today, how I try it, how I help. Do nothing to my goggles '
             'without my yes.')
 
