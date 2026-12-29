@@ -17,6 +17,12 @@ against goggles, no driver and no screen mode was changed, `n3_*` was not opened
 - [x] The launcher defect below is fixed (lead, 29.12.2026): the elevated copy is started with the hidden
   `--restore-usb-elevated`, handled before the one-copy guard; it keeps the check for DJI Assistant 2 and never asks
   Windows a second time. `tests/test_launcher_131.py`, the last four tests; the first fails on the old launcher.
+- [x] Independent review (29.12.2026, "fix first", eight findings), all fixed, each with a test or a text:
+  the chosen goggles go to the elevated copy by name (it could take the other pair); a Stop during the last checked stop
+  of the removal no longer ends as "back to their own state" (`stop_receiver`, older than this lane); DJI Assistant 2
+  opened while Windows asks is named instead of "unplug the goggles"; "Done" says so when Windows has no DJI driver;
+  `pnputil` by its full path; the driver button waits for a choice with two pairs; two sentences after a Stop.
+  Left as it is: a Yes given after the asking copy was killed runs beside a new copy (narrow; needs a killed window).
 - [ ] Live, on a PC where this program set up WinUSB: the button, one Yes in Windows, DJI Assistant 2 sees the goggles,
   the next Start sets the driver up again. "Remove from the goggles" on a Goggles 3.
 

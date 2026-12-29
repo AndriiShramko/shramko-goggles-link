@@ -1107,9 +1107,20 @@ def restore_usb_elevated():
     try:
         assistant_gate(None)
         return restore_usb()
+    except AssistantOpen as e:           # opened while Windows asked: the copy that waits says so (it may be updating)
+        say(str(e))
+        return ASSISTANT_OPEN_RC
     except Exception as e:  # noqa: BLE001 - hidden: an error that asks "try again?" would wait here with nobody to answer
         say('Not changed: %s' % e)
         return 1
+
+
+def elevated_restore_args():
+    """The command line of the elevated copy. Windows gives it a fresh environment, so the goggles this copy works with
+    (`--goggles`, the window's table) go along by name; without it, it would choose again and could take the other pair."""
+    import winpnp
+    chosen = winpnp.SELECT['bus_name'] or os.environ.get('SHRAMKO_GOGGLES')
+    return [RESTORE_ELEVATED_FLAG] + (['--goggles', chosen] if chosen else [])
 
 
 def restore_usb():
@@ -1128,7 +1139,8 @@ def restore_usb():
         say(restore_found_line(n))
     if not winpnp.is_admin():
         say(ELEVATION_WAIT_LINE)
-        code = winpnp.run_elevated([RESTORE_ELEVATED_FLAG])
+        after_lines = []
+        code = winpnp.run_elevated(elevated_restore_args())
         if not isinstance(code, str):
             # The elevated copy runs hidden and logs to its own file: read the drivers again (read only) so
             # this window says what each found instance has now. The exit code below stays the elevated one.
@@ -1137,20 +1149,24 @@ def restore_usb():
             except Exception as e:  # noqa: BLE001
                 log_only('restore-usb: reading the drivers after the elevated step failed: %s' % e)
             else:
-                for line in restore_after_lines(nodes, after):
+                after_lines = restore_after_lines(nodes, after)
+                for line in after_lines:
                     say(line)
+        if code == ASSISTANT_OPEN_RC:
+            raise AssistantOpen(ASSISTANT_OPEN_TEXT)
         if code == 0:
-            say('Done. DJI Assistant 2 can use the goggles again.')
+            say(RESTORE_NO_DRIVER if any(NO_DRIVER_NOW in line for line in after_lines) else
+                'Done. DJI Assistant 2 can use the goggles again.')
         elif isinstance(code, str):
             say(elevation_message(code, 'nothing was changed'))
         else:
             say('Not changed: the step failed (exit code %s).' % code)
         return 0 if code == 0 else 1
     for n in nodes:
-        r = subprocess.run(['pnputil', '/remove-device', n['id']], capture_output=True)
+        r = subprocess.run([winpnp.system_tool('pnputil.exe'), '/remove-device', n['id']], capture_output=True)
         say(restore_removed_line(n, r.returncode))
     time.sleep(1.5)
-    subprocess.run(['pnputil', '/scan-devices'], capture_output=True)
+    subprocess.run([winpnp.system_tool('pnputil.exe'), '/scan-devices'], capture_output=True)
     time.sleep(4)
     after = winpnp.list_goggles()
     left = [n for n in after if n['mi'] == 4 and (n['service'] or '').upper() == 'WINUSB']
@@ -1159,6 +1175,9 @@ def restore_usb():
     return 1 if left else 0
 
 
+NO_DRIVER_NOW = '(driver now: none)'       # restore_after_lines: Windows found no driver of DJI for this interface
+RESTORE_NO_DRIVER = ('Done, but Windows has no DJI driver for the goggles now. Install DJI Assistant 2 again, then it can '
+                     'use them.')
 RESTORE_HOW = 'found by the goggles\' USB id VID_2CA3&PID_0020, its interface number and the WinUSB driver'
 
 
@@ -2483,7 +2502,9 @@ def main(argv=None, hooks=None):
     argv = dropped_video(sys.argv[1:] if argv is None else list(argv))   # contract 15: a dropped video plays in 360
     if argv[:1] == [BIND_ELEVATED_FLAG]:    # the hidden elevated copy: result goes to its file, no console (as 1.5.0)
         raise SystemExit(bind_winusb_elevated(argv[1:]))
-    if argv == [RESTORE_ELEVATED_FLAG]:  # the other one: before the guard, which the copy that waits for it holds
+    if argv[:1] == [RESTORE_ELEVATED_FLAG] and (len(argv) == 1 or (len(argv) == 3 and argv[1] == '--goggles')):
+        if len(argv) == 3:               # the other one: before the guard, which the copy that waits for it holds
+            os.environ['SHRAMKO_GOGGLES'] = argv[2]
         raise SystemExit(restore_usb_elevated())
     if hooks is None:                    # the command line; the window's own session passes its hooks
         if window_start(argv):           # train GUI decision 2: the window is the default start on Windows

@@ -278,11 +278,17 @@ RESTORE_UNFINISHED_TEXT = ('The step with administrator rights did not finish in
 RESTORE_NOT_STARTED_TEXT = 'Windows could not start the step with administrator rights, so nothing was changed.'
 RESTORE_FAILED_TEXT = ('Not changed: the step failed (exit code {n}). Unplug the goggles, plug them in again and try again. '
                        'If it repeats, press "Report a problem".')
-RESTORE_STOPPED_TEXT = ('Stopped. If Windows already started the change, it still finishes: try again to check.')
+RESTORE_STOPPED_TEXT = ('Stopped. If Windows already started the change, or you still click Yes in its question, the '
+                        'change is made: try again to check.')
+RESTORE_NO_DRIVER_TEXT = ('Done, but Windows has no DJI driver for the goggles now. Install DJI Assistant 2 again, then it '
+                          'can use them.')
+UNINSTALL_LATE_TEXT = ('The stop did not finish in time, so it is not known what is left on the goggles. Switch them off and '
+                       'on before you fly.')
 REMOVAL_FORMS = {UNINSTALL_LEFT_TEXT: 'py.texts.uninstall_left', RESTORE_FAILED_TEXT: 'py.texts.restore_failed'}
 FORMS.update(REMOVAL_FORMS)            # the launcher's own words follow the first; the second holds a number
 _KNOWN.update(REMOVAL_FORMS)
 _FORM_RX = tuple((form_rx(en), key, en) for en, key in sorted(FORMS.items(), key=lambda kv: -len(kv[0])))
+_KNOWN.update({RESTORE_NO_DRIVER_TEXT: 'py.texts.restore_no_driver', UNINSTALL_LATE_TEXT: 'py.texts.uninstall_late'})
 _KNOWN.update({UNINSTALL_DONE_TEXT: 'py.texts.uninstall_done', UNINSTALL_STOPPED_TEXT: 'py.texts.uninstall_stopped',
                RESTORE_DONE_TEXT: 'py.texts.restore_done', RESTORE_NO_GOGGLES_TEXT: 'py.texts.restore_no_goggles',
                RESTORE_OTHER_MODE_TEXT: 'py.texts.restore_other_mode', RESTORE_NOTHING_TEXT: 'py.texts.restore_nothing',

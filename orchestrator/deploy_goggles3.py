@@ -2703,6 +2703,9 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
             _doubt(f'receiver not stopped: {e}')
         SESSION['receiver_started'] = False      # not a Goggles 3: nothing of ours to stop there
         log(f'      receiver not stopped: {e}')
+    except KeyboardInterrupt:       # 1.10.3: the person's Stop cut this stop: what it did not reach is not known
+        _doubt('the checked stop of the receiver was cut short')
+        raise
     except Exception as e:  # noqa: BLE001
         _recovery(log, warn, f'Stopping the receiver failed ({e}).')
     if restore_selinux and stays_on:     # the quit path; uninstall prints it once at its end

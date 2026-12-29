@@ -6,6 +6,7 @@ must exit with rc 3 before any call to Adb, find_adb, reach_service_mode, restor
 import builtins
 import functools
 import itertools
+import os
 import sys
 import types
 from pathlib import Path
@@ -408,7 +409,10 @@ def elevated(monkeypatch):
     """The real restore_usb() of both copies, a PC with one goggles interface on WinUSB: (run(argv), what happened)."""
     import winpnp
     node = {'id': 'USB\\VID_2CA3&PID_0020&MI_04\\X', 'mi': 4, 'service': 'WINUSB'}
-    seen = types.SimpleNamespace(admin=False, assistant=[], pnputil=[], asked=[], guard=[], out=[], in_child=False)
+    seen = types.SimpleNamespace(admin=False, assistant=[], pnputil=[], asked=[], guard=[], out=[], in_child=False,
+                                 opened_meanwhile=[], child_goggles=None)
+    monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    monkeypatch.setitem(winpnp.SELECT, 'bus_name', None)
     monkeypatch.setattr(sl, 'start_log', lambda: None)
     monkeypatch.setattr(sl, 'log_only', lambda text: None)
     monkeypatch.setattr(sl, 'say', lambda text='': seen.out.append(text))
@@ -441,10 +445,16 @@ def elevated(monkeypatch):
         assert not seen.in_child, 'the hidden copy asked Windows again'
         seen.in_child, was = True, seen.admin
         seen.admin = True
+        chosen = os.environ.pop('SHRAMKO_GOGGLES', None)       # Windows gives the elevated copy a fresh environment
+        seen.assistant = seen.assistant or seen.opened_meanwhile
         try:
-            return run(args)
+            code = run(args)
+            seen.child_goggles = os.environ.pop('SHRAMKO_GOGGLES', None)
+            return code
         finally:
             seen.in_child, seen.admin = False, was
+            if chosen is not None:
+                os.environ['SHRAMKO_GOGGLES'] = chosen
     monkeypatch.setattr(winpnp, 'run_elevated', run_elevated)
     return run, seen
 
@@ -461,7 +471,40 @@ def test_restore_usb_without_admin_rights_really_restores(elevated):
 def test_the_elevated_restore_does_nothing_while_the_assistant_runs(elevated):
     run, seen = elevated
     seen.admin, seen.in_child, seen.assistant = True, True, [(7, 'DJI Assistant 2.exe')]
-    assert run(ELEVATED) == 1 and seen.pnputil == []
+    assert run(ELEVATED) == sl.ASSISTANT_OPEN_RC and seen.pnputil == []
+
+
+def test_the_elevated_restore_works_on_the_goggles_the_person_chose(elevated):
+    run, seen = elevated
+    assert run(['--restore-usb', '--goggles', 'Goggles Integra-B']) == 0
+    assert seen.asked == [ELEVATED + ['--goggles', 'Goggles Integra-B']] and seen.child_goggles == 'Goggles Integra-B'
+    seen.asked.clear()
+    os.environ.pop('SHRAMKO_GOGGLES', None)
+
+
+def test_the_assistant_opened_while_windows_asks_is_named_and_nothing_is_changed(elevated):
+    run, seen = elevated
+    seen.opened_meanwhile = [(7, 'DJI Assistant 2.exe')]
+    with pytest.raises(sl.AssistantOpen) as e:
+        sl.main(['--restore-usb'])
+    assert str(e.value) == sl.ASSISTANT_OPEN_TEXT and seen.pnputil == []
+    assert not any('Unplug' in line or line.startswith('Not changed') for line in seen.out)
+
+
+@pytest.mark.parametrize('extra', [['--goggles'], ['--goggles', 'a', 'b'], ['--uninstall', 'x'], ['--cli']])
+def test_the_elevated_restore_takes_no_other_command_line(elevated, extra):
+    run, seen = elevated
+    seen.admin = True
+    run(ELEVATED + extra)
+    assert seen.pnputil == []
+
+
+def test_windows_tools_are_started_by_their_full_path():
+    import winpnp
+    path = winpnp.system_tool('pnputil.exe')
+    assert path.lower().replace('/', '\\').endswith('\\system32\\pnputil.exe') and path[1:2] == ':'
+    for f in ('shramko_goggles_link.py', 'orchestrator/winpnp.py'):
+        assert "['pnputil'" not in (Path(sl.__file__).parent / f).read_text('utf-8')
 
 
 def test_the_elevated_restore_without_the_rights_changes_nothing_and_never_asks_again(elevated):

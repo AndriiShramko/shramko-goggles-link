@@ -18,6 +18,8 @@ sys.path.insert(0, str(ROOT))
 import shramko_goggles_link as sl  # noqa: E402
 import winpnp  # noqa: E402
 
+PNPUTIL = winpnp.system_tool('pnputil.exe')
+
 HEAD = 'USB\\VID_2CA3&PID_0020\\987654321ABCDEF'
 MI = {k: 'USB\\VID_2CA3&PID_0020&MI_%02X\\7&2104C440&3&%04X' % (k, k) for k in range(8)}
 HOW = "found by the goggles' USB id VID_2CA3&PID_0020, its interface number and the WinUSB driver"
@@ -68,7 +70,7 @@ def test_found_by_vid_and_interface_number_names_the_instance(rig, capsys):
         'Removed from WinUSB: %s (interface MI_04).' % MI[4],
         'Restored: %s is no longer on WinUSB (driver now: libusb0_dji).' % MI[4],
     ]
-    assert rig['calls'] == [['pnputil', '/remove-device', MI[4]], ['pnputil', '/scan-devices']]
+    assert rig['calls'] == [[PNPUTIL, '/remove-device', MI[4]], [PNPUTIL, '/scan-devices']]
 
 
 def test_found_by_exact_instance_path_is_matched_after_the_rescan(rig, capsys):
@@ -87,8 +89,8 @@ def test_found_by_exact_instance_path_is_matched_after_the_rescan(rig, capsys):
         'Restored: %s is no longer on WinUSB (driver now: libusb0_dji).' % MI[4],
         'After the rescan %s is not listed. Reconnect the goggles and run this again to check.' % MI[5],
     ]
-    assert rig['calls'] == [['pnputil', '/remove-device', MI[4]], ['pnputil', '/remove-device', MI[5]],
-                            ['pnputil', '/scan-devices']]
+    assert rig['calls'] == [[PNPUTIL, '/remove-device', MI[4]], [PNPUTIL, '/remove-device', MI[5]],
+                            [PNPUTIL, '/scan-devices']]
 
 
 def test_still_on_winusb_after_the_rescan_is_said_and_exit_code_unchanged(rig, capsys):
@@ -149,7 +151,7 @@ def test_not_admin_names_the_instance_then_reruns_elevated_without_touching_it(r
         said,
         want,
     ]
-    assert rig['elevated'] == [['--restore-usb']] and rig['calls'] == [] and rig['lists'] == []
+    assert rig['elevated'] == [['--restore-usb-elevated']] and rig['calls'] == [] and rig['lists'] == []
 
 
 def test_not_admin_window_says_an_interface_still_on_winusb_even_when_the_elevated_step_exits_0(rig, capsys):
@@ -165,7 +167,7 @@ def test_not_admin_window_says_an_interface_still_on_winusb_even_when_the_elevat
         'Still on WinUSB after the rescan: %s.' % MI[5],
         'Done. DJI Assistant 2 can use the goggles again.',
     ]
-    assert rig['elevated'] == [['--restore-usb']] and rig['calls'] == []
+    assert rig['elevated'] == [['--restore-usb-elevated']] and rig['calls'] == []
 
 
 def test_not_admin_declined_reads_nothing_more(rig, capsys):
@@ -180,7 +182,7 @@ def test_not_admin_declined_reads_nothing_more(rig, capsys):
         sl.ELEVATION_WAIT_LINE,
         'The Windows confirmation was declined (No), so nothing was changed.',
     ]
-    assert rig['lists'] == [unused] and rig['elevated'] == [['--restore-usb']] and rig['calls'] == []
+    assert rig['lists'] == [unused] and rig['elevated'] == [['--restore-usb-elevated']] and rig['calls'] == []
 
 
 def test_not_admin_failed_read_after_the_elevated_step_keeps_its_result(rig, capsys):
@@ -193,4 +195,4 @@ def test_not_admin_failed_read_after_the_elevated_step_keeps_its_result(rig, cap
         sl.ELEVATION_WAIT_LINE,
         'Done. DJI Assistant 2 can use the goggles again.',
     ]
-    assert rig['elevated'] == [['--restore-usb']] and rig['calls'] == []
+    assert rig['elevated'] == [['--restore-usb-elevated']] and rig['calls'] == []

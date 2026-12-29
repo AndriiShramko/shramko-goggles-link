@@ -302,7 +302,7 @@
   function removal(idle){
     const g3 = !!(cur && cur.path === 'receiver');
     $('gg-uninstall').disabled = !g3 || !idle || taken;
-    $('gg-usb').disabled = !idle || taken;
+    $('gg-usb').disabled = !idle || taken || (many && !cur);      // two pairs, none chosen: which one is not ours to guess
     say('gg-unneed', g3 ? '' : cur ? ggl.t('goggles.uninstall_only_g3') : many ? ggl.t('goggles.click_a_row_to_choose_the') : ggl.t('goggles.uninstall_connect'));
     say('gg-taken', taken ? ggl.t('goggles.removal_taken') : '');
   }

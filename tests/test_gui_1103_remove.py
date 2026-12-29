@@ -101,6 +101,7 @@ RESTORE = {
     'failed': (normal(**WINUSB), normal(**WINUSB), 3, texts.RESTORE_FAILED_TEXT.replace('{n}', '3'), False),
     # the launcher prints "Done." for exit code 0 also when MI_05 stayed on WinUSB: the window does not
     'one interface left': (normal(mi4='WINUSB', mi5='WINUSB'), normal(mi5='WINUSB'), 0, texts.RESTORE_STILL_TEXT, False),
+    'no driver of DJI': (normal(**WINUSB), normal(mi4=None), 0, texts.RESTORE_NO_DRIVER_TEXT, True),
     'not listed': (normal(**WINUSB), [], 0, texts.RESTORE_UNLISTED_TEXT, False),
 }
 
@@ -207,6 +208,24 @@ def test_a_stopped_removal_says_that_it_did_not_finish(kind, want):
     assert session.run_session(kind, ['--uninstall' if kind == 'uninstall' else '--restore-usb'])['ok']
     assert session.clean_stop('button')['text'] == want
     assert [p['text'] for n, p in seen if n == 'session_end'] == [want]
+
+
+@pytest.mark.parametrize('kind, want', [('uninstall', texts.UNINSTALL_LATE_TEXT),
+                                        ('restore_usb', texts.RESTORE_STOPPED_TEXT)])
+def test_a_removal_that_does_not_stop_in_time_promises_no_seconds(kind, want):
+    let_go, box = threading.Event(), []
+
+    def work(events):
+        assert let_go.wait(20)
+        raise KeyboardInterrupt
+    box.append(Core(work))
+    session = stream.Session(box[0], emit=lambda n, p: None, join_s=0.2)
+    assert session.run_session(kind, ['--uninstall' if kind == 'uninstall' else '--restore-usb'])['ok']
+    try:
+        got = session.clean_stop('button')
+    finally:
+        let_go.set()
+    assert got['clean'] is False and got['text'] == want and '20 s' not in got['text']
 
 
 def test_a_removal_that_finished_before_the_stop_reached_it_keeps_its_result():
@@ -346,6 +365,7 @@ const IN = {bus_name: 'E3T-B', model: 'DJI Goggles Integra', code: 'zv900', path
   await state('picture'); out.picture = look(); await state('ready');
   out.taken = await show([G3], {taken: true});
   out.mac = await show([G3], {usb_restore: false});
+  out.nonechosen = await show([G3, IN]);
   console.log(JSON.stringify(out));
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
@@ -402,6 +422,10 @@ def test_page_nothing_is_offered_beside_another_use_of_the_goggles(page):
     assert page['mac'] == {'un': True, 'usb': False, 'need': '', 'taken': ''}        # no driver to give back there
 
 
+def test_page_two_pairs_and_none_chosen_starts_neither(page):
+    assert page['nonechosen'] == {'un': False, 'usb': False, 'need': EN['goggles.click_a_row_to_choose_the'], 'taken': ''}
+
+
 # -- words ----------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('path', LANGS, ids=lambda p: p.stem)
@@ -412,7 +436,7 @@ def test_the_texts_name_the_button_of_their_language(path):
     assert t['shell.report_a_problem'] in t['py.texts.restore_failed']
     ours = {k: v for k, v in t.items() if k.startswith(('goggles.uninstall_', 'goggles.restore_', 'py.texts.uninstall_',
                                                        'py.texts.restore_', 'goggles.remov'))}
-    assert len(ours) == 27
+    assert len(ours) == 29
     if path.stem != 'en':
         assert not [k for k in ours if ours[k] == EN[k]]
     if path.stem == 'ru':

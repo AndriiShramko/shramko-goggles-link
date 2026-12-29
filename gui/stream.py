@@ -73,6 +73,12 @@ def stop_texts(kind):
     if kind == 'restore_usb':                # this PC's USB driver: nothing is said about the goggles' own state
         return BRIDGE_STOPPING_TEXT, texts.RESTORE_STOPPED_TEXT
     return (BRIDGE_STOPPING_TEXT, BRIDGE_STOPPED_TEXT) if kind == 'bridge' else (STOPPING_TEXT, STOPPED_TEXT)
+def late_text(kind):
+    """The answer to a stop that did not finish in time. A removal can wait before any stop request is sent, so nothing
+    is said about how soon the goggles go back."""
+    return texts.UNINSTALL_LATE_TEXT if kind == 'uninstall' else STOP_LATE_TEXT
+
+
 NOTHING_RUNS = 'Nothing is running.'
 # review 28 R1-1: the answer's `text` is shown (translated); code decides on this code, never on the text
 NOTHING_RUNS_CODE = 'nothing_runs'
@@ -976,6 +982,7 @@ RESULT_LINES = {
         (re.compile(r'Nothing to restore: the goggles .* are not in their normal mode'), texts.RESTORE_OTHER_MODE_TEXT,
          True),
         (re.compile(r'Nothing to restore: none of the interfaces'), texts.RESTORE_NOTHING_TEXT, True),
+        (re.compile(r'Done, but Windows has no DJI driver|Restored: .*\(driver now: none\)'), texts.RESTORE_NO_DRIVER_TEXT, True),
         (re.compile(r'Done\. DJI Assistant 2 can use the goggles again'), texts.RESTORE_DONE_TEXT, True),
         (re.compile(r'Restored: '), texts.RESTORE_DONE_TEXT, True)),               # this program ran as administrator
 }
@@ -1154,8 +1161,8 @@ class Session(js.Session):
         if not owner:
             evt.wait(self._join_s + REQUEST_BUDGET_S + 5)
             self.note('clean_stop(%s): the joined stop %s' % (reason, 'answered' if evt.is_set() else 'did not answer'))
-            return evt.result or js.ok(clean=False, text=shown(STOP_LATE_TEXT))
-        result = js.ok(clean=False, text=shown(STOP_LATE_TEXT))
+            return evt.result or js.ok(clean=False, text=shown(late_text(kind)))
+        result = js.ok(clean=False, text=shown(late_text(kind)))
         try:
             result = self._stop(th, kind, reason)
         finally:
@@ -1264,7 +1271,7 @@ class Session(js.Session):
             self.note('step 4 stop_once, web360_stop: end')
         code, text = self._end or (0, '')
         clean = joined and not code
-        out = stop_texts(kind)[1] if clean else (text or STOP_LATE_TEXT)
+        out = stop_texts(kind)[1] if clean else (text or late_text(kind))
         if kind in RESULT_LINES and text:       # 1.10.3: it may have finished before the Stop reached it: its own result
             out = text
         elif kind == 'restore_usb':             # still waiting for Windows: nothing about the goggles (STOP_LATE_TEXT);
