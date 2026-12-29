@@ -34,7 +34,8 @@ PLANNED = {
                   'build_with_us': '(self, problem)',                              # u161-ux S2 item 9
                   'fund': '(self)', 'support': '(self, where)'},                   # 1.8.0 T17-13 Support the project
     'update': {'state': '(self)', 'open': '(self, where)'},                         # lane gui-andrey (lead 26)
-    'analog': {'open': '(self, goggles=None)', 'check': '(self, goggles=None)', 'start': '(self, version=None, consent=False)',  # 171-analog
+    'analog': {'close_window': '(self, yes=False)',                                                  # lane 1103
+               'open': '(self, goggles=None)', 'check': '(self, goggles=None)', 'start': '(self, version=None, consent=False)',  # 171-analog
                'install': '(self, consent=False)', 'update': '(self, consent=False)', 'cancel': '(self)',
                'stop': '(self)', 'remove': '(self)', 'boot': '(self, on, consent=False)', 'usb_off': '(self)',
                'clean_up': '(self)', 'retry_restore': '(self)', 'more': '(self)', 'report_context': '(self)',
