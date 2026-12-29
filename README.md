@@ -438,8 +438,8 @@ To run it from source instead (Git, Python 3.11 or newer, FFmpeg and adb: [the l
 git clone https://github.com/AndriiShramko/shramko-goggles-link
 cd shramko-goggles-link
 
-# 2. Install the Python packages (nothing to build: the files for the goggles are in goggles-mods/dist)
-python -m pip install pyusb==1.2.1 pywebview==6.2.1
+# 2. The Python packages, one line: docs/your-own-copy.md, "Take it and start it"
+#    (nothing to build: the files for the goggles are in goggles-mods/dist)
 
 # 3. Plug your DJI Goggles 3 in over USB and run the launcher
 python shramko_goggles_link.py

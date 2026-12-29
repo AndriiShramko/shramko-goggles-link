@@ -64,6 +64,9 @@ def test_the_list_has_the_versions_of_ci_and_of_the_window():
 def test_a_start_from_source_needs_no_ndk_and_the_same_versions(name):
     block = next(b for b in re.findall(r'```\w*\n(.*?)```', read(name), re.S) if 'git clone' in b)
     assert 'build.sh' not in block and 'NDK' not in block
+    if name == 'README.md':             # the one-button law (tests/test_one_button_guard.py): it names the page, not the command
+        assert GUIDE in block and 'pip install' not in block
+        return
     install = re.search(r'pip install (.+)', block).group(1).split()
     assert set(install) <= set(re.search(r'pip install (.+)', read(GUIDE)).group(1).split()) and len(install) == 2
 
