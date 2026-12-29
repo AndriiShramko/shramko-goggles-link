@@ -42,7 +42,9 @@ words spoke of the cable and the port. wtfosG3 was not named.
   fail and the runs without wtfosG3 pass. 26 mutations: 25 noticed. The other one kept the old memo but cleared its state, so the
   next look wrote the flag anew; keeping the memo whole is noticed.
 - The 88 test files that name LINK_DROP, SETUP_LINK_LOST, foreign_mods or i18n, with the window tests in Chrome: 2437 passed,
-  59 skipped, 4 failed (`tests/test_gui_u162_res.py`, "no harness output"; the same 4 fail on 96ac35d6 on this PC).
+  59 skipped, 4 failed (`tests/test_gui_u162_res.py`, "no harness output"; the same 4 fail on 96ac35d6 on this PC). The cause is
+  local: Edge does not start headless there, and the Chrome stand-in reaches that file only when
+  `tests/test_gui_u161_quality_page.py` runs with it; together 35 passed.
 - The 4 other window test files: 42 passed. 90 files around the coexist gate, SESSION and the rounds: 1627 passed, 22 skipped.
 - Gate LINKS: passed. The whole suite was not run (CI).
 
