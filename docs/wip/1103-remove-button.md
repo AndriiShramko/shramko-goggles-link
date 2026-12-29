@@ -14,7 +14,11 @@ against goggles, no driver and no screen mode was changed, `n3_*` was not opened
 - [x] A3 tests with a negative control (`tests/test_gui_1103_remove.py`, numbers below)
 - [x] A4 `docs/FAQ.md`
 - [x] B: B-113 answer below (read only; the cause is narrowed down, not proven)
-- [ ] For the lead: the launcher defect below decides whether the USB driver button can ship as it is
+- [x] The launcher defect below is fixed (lead, 29.12.2026): the elevated copy is started with the hidden
+  `--restore-usb-elevated`, handled before the one-copy guard; it keeps the check for DJI Assistant 2 and never asks
+  Windows a second time. `tests/test_launcher_131.py`, the last four tests; the first fails on the old launcher.
+- [ ] Live, on a PC where this program set up WinUSB: the button, one Yes in Windows, DJI Assistant 2 sees the goggles,
+  the next Start sets the driver up again. "Remove from the goggles" on a Goggles 3.
 
 ## Where the buttons are
 

@@ -397,3 +397,80 @@ def test_update_check_failure_is_only_logged(rig):
     rig.monkeypatch.setattr(sl, 'log_only', log.append)
     REAL_UPDATE_HOOK([])
     assert any('update check: start hook failed' in t for t in log)
+
+
+# -- 1.10.3: the elevated copy of --restore-usb runs while the copy that asked holds the one-copy guard ------------------
+ELEVATED = ['--restore-usb-elevated']
+
+
+@pytest.fixture
+def elevated(monkeypatch):
+    """The real restore_usb() of both copies, a PC with one goggles interface on WinUSB: (run(argv), what happened)."""
+    import winpnp
+    node = {'id': 'USB\\VID_2CA3&PID_0020&MI_04\\X', 'mi': 4, 'service': 'WINUSB'}
+    seen = types.SimpleNamespace(admin=False, assistant=[], pnputil=[], asked=[], guard=[], out=[], in_child=False)
+    monkeypatch.setattr(sl, 'start_log', lambda: None)
+    monkeypatch.setattr(sl, 'log_only', lambda text: None)
+    monkeypatch.setattr(sl, 'say', lambda text='': seen.out.append(text))
+    monkeypatch.setattr(sl, 'cli_console', lambda: None)
+    monkeypatch.setattr(builtins, 'input', _forbidden_input)
+    monkeypatch.setattr(sl.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda: [dict(node)])
+    monkeypatch.setattr(winpnp, 'is_admin', lambda: seen.admin)
+    monkeypatch.setattr(winpnp, 'dji_assistant_processes', lambda: list(seen.assistant))
+
+    def pnputil(cmd, **kw):
+        assert seen.admin, 'pnputil without administrator rights'
+        seen.pnputil.append(cmd[1])
+        node['service'] = 'usbccgp'
+        return types.SimpleNamespace(returncode=0, stdout=b'', stderr=b'')
+    monkeypatch.setattr(sl.subprocess, 'run', pnputil)
+
+    def acquire(*a, **k):                       # the kernel object: taken by the first copy, refused to the second
+        seen.guard.append(seen.in_child)
+        return None if seen.in_child else FakeGuard()
+    monkeypatch.setattr(instance_guard, 'acquire', acquire)
+
+    def run(argv):
+        with pytest.raises(SystemExit) as e:
+            sl.main(list(argv))
+        return e.value.code
+
+    def run_elevated(args, wait_s=120, cancel=None):
+        seen.asked.append(list(args))
+        assert not seen.in_child, 'the hidden copy asked Windows again'
+        seen.in_child, was = True, seen.admin
+        seen.admin = True
+        try:
+            return run(args)
+        finally:
+            seen.in_child, seen.admin = False, was
+    monkeypatch.setattr(winpnp, 'run_elevated', run_elevated)
+    return run, seen
+
+
+def test_restore_usb_without_admin_rights_really_restores(elevated):
+    run, seen = elevated
+    assert run(['--restore-usb']) == 0
+    assert seen.asked == [ELEVATED] and seen.guard == [False]              # the hidden copy never asks for the guard
+    assert seen.pnputil == ['/remove-device', '/scan-devices']
+    assert any(line.startswith('Restored: ') for line in seen.out)
+    assert 'Done. DJI Assistant 2 can use the goggles again.' in seen.out
+
+
+def test_the_elevated_restore_does_nothing_while_the_assistant_runs(elevated):
+    run, seen = elevated
+    seen.admin, seen.in_child, seen.assistant = True, True, [(7, 'DJI Assistant 2.exe')]
+    assert run(ELEVATED) == 1 and seen.pnputil == []
+
+
+def test_the_elevated_restore_without_the_rights_changes_nothing_and_never_asks_again(elevated):
+    run, seen = elevated
+    assert run(ELEVATED) == 1
+    assert seen.pnputil == [] and seen.asked == []
+
+
+def test_the_elevated_restore_is_not_an_option_for_people():
+    assert sl.check_argv(ELEVATED) == ELEVATED[0] and ELEVATED[0] not in sl.usage()
+    assert sl.is_elevated_copy(ELEVATED) and sl.is_elevated_copy(['--bind-winusb', 'x', 'y', 'z'])
+    assert not sl.is_elevated_copy([]) and not sl.is_elevated_copy(['--restore-usb'])
