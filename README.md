@@ -132,7 +132,7 @@ DJI goggles have no HDMI input, so you normally cannot show a computer monitor i
 - **One launcher, no manual steps.** It detects the goggles model over USB and runs the right path for you.
 - **DJI Goggles 3 (verified live):** a receiver runs in the goggles over USB-debug (ADB) root; a Windows sender (`eyepiece-pc`) streams NVENC H.264 and the Eyepiece protocol. The root and injected process last until the goggles are powered off; SELinux is set back to enforcing when the program stops (or it prints the recovery steps); files in `/vendor/natartos/` and `/data/local/tmp/` stay until `--uninstall`. It never writes to `/system`.
 - **DJI Goggles Integra (supported since 1.6.1) and Goggles 2 (experimental):** through the goggles' built-in *DJI Virtual Flight* screen; no head tracking. Integra was run on real goggles with the built installer; Goggles 2 only by one contributor on earlier code.
-- **Head tracking:** the goggles' orientation (100 Hz) is forwarded to opentrack (UDP 4242) so you can look around in a simulator.
+- **Head tracking:** the goggles' orientation (100 Hz) is forwarded to opentrack (UDP 4242) so you can look around in a simulator. Setup: [head tracking guide](docs/head-tracking.md).
 - **Companion to our FPV simulator** — fly [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) in your goggles.
 
 ## The program window (new in 1.6.0)
