@@ -282,8 +282,8 @@ RESTORE_STOPPED_TEXT = ('Stopped. If Windows already started the change, or you 
                         'change is made: try again to check.')
 RESTORE_NO_DRIVER_TEXT = ('Done, but Windows has no DJI driver for the goggles now. Install DJI Assistant 2 again, then it '
                           'can use them.')
-UNINSTALL_LATE_TEXT = ('The stop did not finish in time, so it is not known what is left on the goggles. Switch them off and '
-                       'on before you fly.')
+UNINSTALL_LATE_TEXT = ('The stop has not finished yet. Keep the cable in and wait for the end message, then switch the '
+                       'goggles off and on before you fly.')      # late = it may still write: no power cut now
 REMOVAL_FORMS = {UNINSTALL_LEFT_TEXT: 'py.texts.uninstall_left', RESTORE_FAILED_TEXT: 'py.texts.restore_failed'}
 FORMS.update(REMOVAL_FORMS)            # the launcher's own words follow the first; the second holds a number
 _KNOWN.update(REMOVAL_FORMS)

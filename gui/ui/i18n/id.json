@@ -725,7 +725,7 @@
  "py.texts.restore_failed": "Tidak berubah: langkah gagal (kode keluar {n}). Cabut kacamata, pasang lagi, lalu coba lagi. Jika terulang, tekan \"Laporkan masalah\".",
  "py.texts.restore_stopped": "Sudah berhenti. Jika Windows sudah memulai perubahan, atau Anda tetap mengeklik Ya pada pertanyaannya, perubahan akan dilakukan: coba lagi untuk memeriksa.",
  "py.texts.restore_no_driver": "Selesai, tetapi sekarang Windows tidak punya driver DJI untuk kacamata. Instal lagi DJI Assistant 2, lalu ia bisa memakainya.",
- "py.texts.uninstall_late": "Penghentian tidak selesai tepat waktu, jadi tidak diketahui apa yang tersisa di kacamata. Matikan dan nyalakan lagi sebelum terbang.",
+ "py.texts.uninstall_late": "Penghentian belum selesai. Biarkan kabel terpasang dan tunggu pesan akhir, lalu matikan dan nyalakan lagi kacamata sebelum terbang.",
  "shell.assistant_title": "DJI Assistant 2 sedang terbuka",
  "shell.assistant_body": "Ia memegang kacamata untuk dirinya sendiri. Jika sedang memperbarui firmware sekarang, jangan ditutup: tunggu sampai pembaruan selesai. Memutus pembaruan bisa membuat kacamata tidak dapat digunakan.",
  "shell.assistant_close": "Tutup DJI Assistant 2",

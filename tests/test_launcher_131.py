@@ -517,3 +517,24 @@ def test_the_elevated_restore_is_not_an_option_for_people():
     assert sl.check_argv(ELEVATED) == ELEVATED[0] and ELEVATED[0] not in sl.usage()
     assert sl.is_elevated_copy(ELEVATED) and sl.is_elevated_copy(['--bind-winusb', 'x', 'y', 'z'])
     assert not sl.is_elevated_copy([]) and not sl.is_elevated_copy(['--restore-usb'])
+
+
+@pytest.mark.parametrize('argv, asked', [(ELEVATED, 0), (ELEVATED + ['--goggles', 'Goggles Integra-B'], 0), (['--restore-usb'], 1)])
+def test_only_a_person_at_the_console_is_asked_for_enter_when_the_assistant_is_open(monkeypatch, argv, asked):
+    pressed = []
+    monkeypatch.setattr(sl.sys, 'argv', ['shramko_goggles_link.py'] + argv)
+    monkeypatch.setattr(sl, '_console_read', lambda: True)
+    monkeypatch.setattr(sl, '_press_enter', lambda *a: pressed.append(1))
+    monkeypatch.setattr(sl, '_stop_bundled_adb', lambda: None)
+    monkeypatch.setattr(sl, 'LOG', dict(sl.LOG, path=None))
+    sl._run_end(sl.ASSISTANT_OPEN_RC)
+    assert len(pressed) == asked
+
+
+def test_the_console_says_it_too_when_windows_has_no_dji_driver(elevated, monkeypatch):
+    import winpnp
+    run, seen = elevated
+    seen.admin = False
+    monkeypatch.setattr(sl, 'restore_after_lines', lambda nodes, after: ['Restored: X is no longer on WinUSB (driver now: none).'])
+    assert run(['--restore-usb']) == 0
+    assert sl.RESTORE_NO_DRIVER in '\n'.join(seen.out) and winpnp.system_tool('x.exe').endswith('x.exe')

@@ -725,7 +725,7 @@
  "py.texts.restore_failed": "Nessuna modifica: il passaggio non è riuscito (codice di uscita {n}). Scollega le Goggles, ricollegale e riprova. Se si ripete, premi \"Segnala un problema\".",
  "py.texts.restore_stopped": "Arrestato. Se Windows ha già iniziato la modifica, o se fai comunque clic su Sì nella sua domanda, la modifica verrà fatta: riprova per controllare.",
  "py.texts.restore_no_driver": "Fatto, ma ora Windows non ha un driver DJI per le Goggles. Installa di nuovo DJI Assistant 2 e potrà usarle.",
- "py.texts.uninstall_late": "L'arresto non è finito in tempo, quindi non si sa cosa è rimasto sulle Goggles. Spegnile e riaccendile prima di volare.",
+ "py.texts.uninstall_late": "L'arresto non è ancora finito. Lascia il cavo collegato e aspetta il messaggio finale, poi spegni e riaccendi le Goggles prima di volare.",
  "shell.assistant_title": "DJI Assistant 2 è aperto",
  "shell.assistant_body": "Tiene le Goggles per sé. Se in questo momento sta aggiornando il firmware, non chiuderlo: aspetta che l'aggiornamento sia finito. Interrompere un aggiornamento può rendere le Goggles inutilizzabili.",
  "shell.assistant_close": "Chiudi DJI Assistant 2",

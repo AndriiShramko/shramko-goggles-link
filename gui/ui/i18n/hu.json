@@ -335,7 +335,7 @@
  "py.texts.restore_failed": "Nem változott: a lépés nem sikerült (kilépési kód: {n}). Húzd ki a szemüveget, csatlakoztasd újra, és próbáld meg ismét. Ha megismétlődik, nyomd meg a „Hiba jelentése” gombot.",
  "py.texts.restore_stopped": "Leállítva. Ha a Windows már elkezdte a módosítást, vagy ha a kérdésében mégis az Igenre kattintasz, a módosítás megtörténik: próbáld újra az ellenőrzéshez.",
  "py.texts.restore_no_driver": "Kész, de a Windowsnak most nincs DJI-illesztőprogramja a szemüveghez. Telepítsd újra a DJI Assistant 2-t, és akkor használhatja.",
- "py.texts.uninstall_late": "A leállítás nem fejeződött be időben, ezért nem tudni, mi maradt a szemüvegen. Repülés előtt kapcsold ki és be.",
+ "py.texts.uninstall_late": "A leállítás még nem fejeződött be. Hagyd bedugva a kábelt, és várd meg a befejező üzenetet, majd repülés előtt kapcsold ki és be a szemüveget.",
  "shell.assistant_title": "A DJI Assistant 2 nyitva van",
  "shell.assistant_body": "Lefoglalja magának a szemüveget. Ha éppen firmware-t frissít, ne zárja be: várja meg a frissítés végét. A megszakított frissítés használhatatlanná teheti a szemüveget.",
  "shell.assistant_close": "DJI Assistant 2 bezárása",

@@ -4473,7 +4473,7 @@ def _run_end(code):
                 pass
     elif code == ASSISTANT_OPEN_RC:
         closed = True              # nothing to report; a person at the console reads the lines first
-        if _console_read():
+        if _console_read() and not is_elevated_copy(sys.argv[1:]):      # the hidden copy has nobody to press Enter
             _press_enter()
     elif code and not is_elevated_copy(sys.argv[1:]):
         if LOG['path']:

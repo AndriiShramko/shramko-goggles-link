@@ -335,7 +335,7 @@
  "py.texts.restore_failed": "Nie zmieniono: krok się nie powiódł (kod wyjścia {n}). Odłącz gogle, podłącz je ponownie i spróbuj jeszcze raz. Jeśli to się powtórzy, naciśnij „Zgłoś problem”.",
  "py.texts.restore_stopped": "Zatrzymano. Jeśli Windows już zaczął zmianę albo mimo to klikniesz Tak w jego pytaniu, zmiana zostanie wykonana: spróbuj jeszcze raz, aby sprawdzić.",
  "py.texts.restore_no_driver": "Gotowe, ale Windows nie ma teraz sterownika DJI dla gogli. Zainstaluj DJI Assistant 2 ponownie, a będzie mógł z nich korzystać.",
- "py.texts.uninstall_late": "Zatrzymanie nie zakończyło się na czas, więc nie wiadomo, co zostało na goglach. Wyłącz je i włącz przed lotem.",
+ "py.texts.uninstall_late": "Zatrzymywanie jeszcze się nie zakończyło. Nie odłączaj kabla i poczekaj na komunikat o końcu, potem wyłącz i włącz gogle przed lotem.",
  "shell.assistant_title": "DJI Assistant 2 jest otwarty",
  "shell.assistant_body": "Trzyma gogle tylko dla siebie. Jeśli właśnie aktualizuje oprogramowanie, nie zamykaj go: poczekaj na koniec aktualizacji. Przerwana aktualizacja może unieruchomić gogle.",
  "shell.assistant_close": "Zamknij DJI Assistant 2",

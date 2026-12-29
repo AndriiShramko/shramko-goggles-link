@@ -941,7 +941,7 @@
  "py.texts.restore_failed": "Rien n'a changé : l'étape a échoué (code de sortie {n}). Débranchez les lunettes, rebranchez-les et réessayez. Si cela se répète, appuyez sur « Signaler un problème ».",
  "py.texts.restore_stopped": "Arrêté. Si Windows a déjà commencé le changement, ou si vous cliquez quand même sur Oui dans sa question, le changement sera fait : réessayez pour vérifier.",
  "py.texts.restore_no_driver": "Terminé, mais Windows n'a plus de pilote DJI pour les lunettes. Réinstallez DJI Assistant 2, il pourra alors les utiliser.",
- "py.texts.uninstall_late": "L'arrêt ne s'est pas terminé à temps, on ne sait donc pas ce qui reste sur les lunettes. Éteignez-les puis rallumez-les avant de voler.",
+ "py.texts.uninstall_late": "L'arrêt n'est pas encore terminé. Laissez le câble branché et attendez le message de fin, puis éteignez et rallumez les lunettes avant de voler.",
  "shell.assistant_title": "DJI Assistant 2 est ouvert",
  "shell.assistant_body": "Il garde les lunettes pour lui. S'il met à jour le firmware en ce moment, ne le fermez pas : attendez la fin de la mise à jour. Une mise à jour interrompue peut rendre les lunettes inutilisables.",
  "shell.assistant_close": "Fermer DJI Assistant 2",

@@ -725,7 +725,7 @@
  "py.texts.restore_failed": "Niet gewijzigd: de stap is mislukt (afsluitcode {n}). Koppel de Goggles los, sluit ze weer aan en probeer het opnieuw. Als het zich herhaalt, druk op \"Meld een probleem\".",
  "py.texts.restore_stopped": "Gestopt. Als Windows de wijziging al was begonnen, of als je toch nog op Ja klikt in de vraag van Windows, wordt de wijziging uitgevoerd: probeer het opnieuw om te controleren.",
  "py.texts.restore_no_driver": "Klaar, maar Windows heeft nu geen DJI-stuurprogramma voor de Goggles. Installeer DJI Assistant 2 opnieuw, dan kan die ze gebruiken.",
- "py.texts.uninstall_late": "Het stoppen eindigde niet op tijd, dus het is niet bekend wat er nog op de Goggles staat. Zet ze uit en weer aan voordat je vliegt.",
+ "py.texts.uninstall_late": "Het stoppen is nog niet klaar. Laat de kabel zitten en wacht op de eindmelding, zet de Goggles daarna uit en weer aan voordat je vliegt.",
  "shell.assistant_title": "DJI Assistant 2 is open",
  "shell.assistant_body": "Het houdt de Goggles voor zichzelf. Als het nu firmware bijwerkt, sluit het dan niet: wacht tot de update klaar is. Een update afbreken kan de Goggles onbruikbaar maken.",
  "shell.assistant_close": "DJI Assistant 2 sluiten",

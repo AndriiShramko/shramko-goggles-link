@@ -727,7 +727,7 @@
  "py.texts.restore_failed": "Not changed: the step failed (exit code {n}). Unplug the goggles, plug them in again and try again. If it repeats, press \"Report a problem\".",
  "py.texts.restore_stopped": "Stopped. If Windows already started the change, or you still click Yes in its question, the change is made: try again to check.",
  "py.texts.restore_no_driver": "Done, but Windows has no DJI driver for the goggles now. Install DJI Assistant 2 again, then it can use them.",
- "py.texts.uninstall_late": "The stop did not finish in time, so it is not known what is left on the goggles. Switch them off and on before you fly.",
+ "py.texts.uninstall_late": "The stop has not finished yet. Keep the cable in and wait for the end message, then switch the goggles off and on before you fly.",
  "shell.assistant_title": "DJI Assistant 2 is open",
  "shell.assistant_body": "It keeps the goggles to itself. If it is updating firmware right now, do not close it: wait until the update has finished. Cutting an update off can leave the goggles unusable.",
  "shell.assistant_close": "Close DJI Assistant 2",

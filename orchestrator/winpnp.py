@@ -345,7 +345,7 @@ def system_tool(name):
     itself, not from a variable of the person's environment."""
     try:
         buf = C.create_unicode_buffer(260)
-        if C.windll.kernel32.GetSystemDirectoryW(buf, 260):
+        if 0 < C.windll.kernel32.GetSystemDirectoryW(buf, 260) < 260:       # more: the buffer was too small, it is empty
             return os.path.join(buf.value, name)
     except (AttributeError, OSError):       # not Windows (tests, the Mac): no such folder
         pass
