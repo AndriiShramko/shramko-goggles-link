@@ -2,7 +2,7 @@
 """Byte pipes to the goggles' tinkerglass USB interfaces (and a TCP pipe for host tests).
 
 In the tinkerglass USB mode (docs/TINKERGLASS.md) the goggles keep VID:PID 2CA3:0020, report
-bcdDevice 0x0540 and add three interfaces of their own, each a one-interface FunctionFS function:
+bcdDevice 0x0540 (0x0541, 0x0542 in newer releases) and add three interfaces of their own, each a one-interface FunctionFS function:
 
     ff/54/01  control 0   the tinkerglass web app or `tg`, by convention
     ff/54/02  control 1   a PC app (this program), by convention
@@ -26,6 +26,7 @@ import sys
 
 VID, PID = 0x2CA3, 0x0020
 MODE_BCD = 0x0540
+MODE_BCDS = (MODE_BCD, 0x0541, 0x0542)      # 0.4.0, 0.5.0-dev (analog v0.6.1), its later main (analog v0.8.0); = tinkerglass_guard's
 TG_GUID = '{FB3E79DB-1002-4C4B-8308-ED6AE1D27E4A}'
 TG_CLASS, TG_SUBCLASS = 0xFF, 0x54
 PROTO_CONTROL0, PROTO_CONTROL1, PROTO_VIDEO = 1, 2, 3
@@ -390,17 +391,17 @@ def _wanted():
     return (os.environ.get('SHRAMKO_GOGGLES') or '').strip()
 
 
-def _rev_tag():
-    return 'vid_%04x&pid_%04x&rev_%04x' % (VID, PID, MODE_BCD)
+def _rev_tags():
+    return tuple('vid_%04x&pid_%04x&rev_%04x' % (VID, PID, bcd) for bcd in MODE_BCDS)
 
 
 def _windows_candidates(nodes):
     """winpnp's DJI devices (grouped by physical device, from PnP data only) whose present nodes carry tinkerglass'
-    hardware id REV_0540, whatever driver they have."""
+    hardware id (REV_0540, 0541 or 0542), whatever driver they have."""
     import winpnp
-    rev = _rev_tag()
+    revs = _rev_tags()
     return [d for d in winpnp.dji_devices(nodes) if d['kind'] != 'other'
-            and any(rev in hw.lower() for n in d['nodes'] for hw in (n.get('hwids') or ()))]
+            and any(rev in hw.lower() for rev in revs for n in d['nodes'] for hw in (n.get('hwids') or ()))]
 
 
 def _choose_windows(nodes):
@@ -434,7 +435,7 @@ def _product(dev):
 
 
 def _pyusb_candidates():
-    """PyUSB devices 2CA3:0020 with tinkerglass' bcdDevice 0x0540 (the cached device descriptor, no transfer),
+    """PyUSB devices 2CA3:0020 with tinkerglass' bcdDevice, one of MODE_BCDS (the cached device descriptor, no transfer),
     through the launcher's libusb-1.0 backend when it is there."""
     import usb.core
     backend = None
@@ -444,7 +445,7 @@ def _pyusb_candidates():
     except Exception:  # noqa: BLE001 - the sender alone: PyUSB's default backend
         backend = None
     devs = usb.core.find(find_all=True, idVendor=VID, idProduct=PID, backend=backend) or []
-    return [d for d in devs if getattr(d, 'bcdDevice', None) == MODE_BCD]
+    return [d for d in devs if getattr(d, 'bcdDevice', None) in MODE_BCDS]
 
 
 def _named(dev, want):

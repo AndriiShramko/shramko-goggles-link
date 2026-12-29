@@ -116,6 +116,8 @@ def young(age):
     ({'t5b': 'state=viewing', 't5b_age': '2', 'lock': [flock(SL), flock(SV, 901)]}, 'B1'),
     ({'t5b': 'state=searching', 't5b_age': '1', 'analog_view': '901'}, 'B1_on'),
     ({'t5d': ['mode=1', 'locked=0', 'freq='], **young(5)}, 'B1_o4'),
+    ({'t5d': ['mode=1', 'locked=1', 'freq_mhz=5800'], **young(40)}, 'B1_o4'),
+    ({'t5d': ['mode=1', 'locked=1', 'freq_mhz=5800'], **young(5)}, 'B2'),
     ({'t5d': ['mode=1', 'locked=1', 'freq=5800'], **young(40)}, 'B1_o4'),
     ({'session': 'mode=boot tgd=500 ui=600 started=1 healthy=0 dir=v1'}, 'B2'),
     ({'t5d': ['mode=1', 'locked=1', 'freq=5800'], 'session': 'mode=boot tgd=500 ui=600 started=1 healthy=0 dir=v1',

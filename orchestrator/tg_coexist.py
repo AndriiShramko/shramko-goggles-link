@@ -292,7 +292,7 @@ def analog_state(st):
 
     def on(k):
         return (d.get(k) or '0') != '0'
-    if on('mode') and on('locked') and on('freq') and st['ui_age'] is not None and st['ui_age'] < DUE_UI_S:
+    if on('mode') and on('locked') and (on('freq_mhz') or on('freq')) and st['ui_age'] is not None and st['ui_age'] < DUE_UI_S:
         return 'due'
     if d.get('mode') == '1':
         return 'chosen'
