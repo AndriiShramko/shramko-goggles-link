@@ -6,6 +6,7 @@ Fakes: the rig of tests/test_187_bridge_intel.py (the Pc of tests/test_bridge_18
 are those of the report (Intel HD Graphics 620, 30 fps, 8 Mbps). No Intel card, no ffmpeg run, no goggles.
 """
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -263,6 +264,8 @@ def test_the_delay_test_reports_its_largest_and_latest_pictures():
     class Encoder(ti.Encoder):
         def give(self):
             n = self.taken - 1
+            if n == 3:
+                time.sleep(0.2)           # the encoder's start: far the latest picture, and not one the delay counts
             self.out.put(picture(5 if n % 10 == 0 else 1, 500 if n == 20 else 100))
     row = bridge.bridge_intel.delay('ffmpeg', ['-c:v', 'x'], 100, [b'a', b'b'], count=30, popen=lambda cmd, **k: Encoder())
     assert row['big'][0] == 20 and row['big'][2:] == (500, True) and row['largest'] == 500
