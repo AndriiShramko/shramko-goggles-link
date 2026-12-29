@@ -40,7 +40,10 @@ python -m venv .venv
 .venv\Scripts\python.exe -X utf8 -c "import shramko_goggles_link as s; print(s.program_text())"
 ```
 
-The last line prints the name and the version. Then close the official program and start the copy:
+The last line prints the name and the version. This page and the list of known faults are on `main`; the files of an
+older version do not have them. Read them there: `git show origin/main:docs/known-faults.md`.
+
+Then close the official program and start the copy:
 
 ```powershell
 .venv\Scripts\python.exe shramko_goggles_link.py
@@ -58,7 +61,8 @@ The window opens. Until somebody presses a button in it, it only reads Windows' 
 ## Make it your own
 
 - In `shramko_goggles_link.py` set `__build__ = 'my'` and leave `__version__` alone. The log and a report then say
-  `1.10.3-my`, so everybody sees that the copy is changed, and the copy still gets our goggles-safety notices.
+  `1.10.3-my`, so everybody sees that the copy is changed, and the copy still gets our goggles-safety notices. Commit
+  this line on its own, apart from the repair.
 - **1.10.2 and older have no `__build__` line.** Change nothing there, and never write `1.10.2-my` into `__version__`:
   such a copy gets no notices at all. Say "my own copy" yourself when you write to us.
 - Commits stay on this PC, but they may become public later. Before the first one:
@@ -99,9 +103,9 @@ goggles. `python` is `.venv\Scripts\python.exe`; the times are from a busy PC.
 | `python -X utf8 eyepiece-pc/selftest.py --source test --frames 300` | 15 to 40 s | the picture is encoded, sent and decoded: 9 lines `PASS` (needs FFmpeg) |
 | `python -X utf8 scripts/simulate_waiting.py` | 4 minutes | waiting for the goggles and connecting again |
 
-Seen on clean code: the self-test was red once in 7 runs ("video": 0, nothing arrived) and green the next time; window
-tests that start Edge without a screen were red 3 times on one PC and all green in another run. Run a red test again,
-and on the clean version, before you believe it. The whole suite takes about an hour; you do not need it for your own
+Seen on clean code of 1.10.2: the self-test was red once in 7 runs (`"video": 0`, nothing arrived) and green after that;
+in one run 3 window tests that start Edge without a screen were red, in another run all 195 were green. Run a red test
+again, and on the clean version, before you believe it. The whole suite takes about an hour; you do not need it for your own
 copy.
 
 ## What you may change
@@ -147,7 +151,8 @@ git checkout my-copy -- tests/test_my_<name>.py
 ```
 
 - **Your test passes:** the fault is repaired there. Use the official program again.
-- **It fails:** carry your repair over with `git cherry-pick <your commit>`, set `__build__`, run the checks, let the
+- **It fails:** take the test file away again (`git rm -qf tests/test_my_<name>.py`, else the next command refuses), then
+  carry the repair over together with its test: `git cherry-pick <your commit>`. Set `__build__`, run the checks, let the
   person try it.
 - **It does not apply, or the test stays red:** use the official version and tell the person that the repair is not in
   it.
