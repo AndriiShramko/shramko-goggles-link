@@ -20,11 +20,14 @@ One variant: `-b:v` three quarters of the peak, `-maxrate` and `-bufsize` as bef
 
 - `-max_frame_size` is the only option of `h264_qsv` that is about a single picture, the first one included. Intel's
   documentation has it for the VBR kinds of rate control only, and FFmpeg picks CBR when `-b:v` equals `-maxrate` (the first try).
-- The lower average (6 of 8 Mbps, 12 of 16) makes it VBR, and it also makes the first picture smaller on a driver that ignores
-  the size. `-low_delay_brc`, already in the command, counts in VBR only as well.
+- The lower average (6 of 8 Mbps, 12 of 16) makes it VBR, and it should also make the first picture smaller on a driver that
+  ignores the size. `-low_delay_brc`, already in the command, counts in VBR only as well.
 - 48,000 is the buffer in bytes, not the goggles' limit: the documentation allows small overshoots.
-- Not chosen: only a lower bitrate (the encoder stays in CBR and nothing holds one picture); only a smaller buffer (48,000 bytes did
-  not hold the 64,119 there); `-extbrc`, look-ahead (they keep pictures back).
+- Not chosen: only a lower bitrate (the encoder stays in CBR and nothing holds one picture); only a smaller buffer (FFmpeg gives the encoder
+  an output packet of the buffer size the driver reports back, `qsvenc.c` `packet_size`, so a picture of 64,119 bytes means that the
+  driver had already raised our 48,000: a conclusion from the source, not seen in a log); `-extbrc`, look-ahead (they keep pictures back).
+- Sources: oneVPL "Encode structures" (`mfxExtCodingOption2::MaxFrameSize`: "used in VBR based bitrate control modes and ignored in
+  others", "minor overshoots are possible"; `LowDelayBRC`) and FFmpeg `libavcodec/qsvenc.c` (the choice of CBR or VBR), read 29.12.
 
 Rules: `better()` and `MAX_FRAME_BYTES` are unchanged. The second try comes only when the size or the worst delay refused Intel;
 not when the rate is too low, a test has no result, the usual delay is over the processor's, or the person named an encoder.

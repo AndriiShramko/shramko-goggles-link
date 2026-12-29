@@ -43,8 +43,8 @@ def encoder_args(fps, mbps, buffer_bits, keyframes, held=False):
 
     `held`, the second try: `-max_frame_size` is the only setting that is about one picture, the first one included, and
     Intel obeys it only in the VBR kinds of rate control; FFmpeg takes CBR when -b:v equals -maxrate, as in the first try.
-    So the average goes down to average_mbps() and the peak stays. That lower average also makes the first picture smaller
-    on a driver that ignores the size, and `-low_delay_brc` counts only in VBR too. The size asked for is the buffer
+    So the average goes down to average_mbps() and the peak stays. That lower average should also make the first picture
+    smaller on a driver that ignores the size, and `-low_delay_brc` counts only in VBR too. The size asked for is the buffer
     (48,000 bytes), not the goggles' 56,000: Intel's documentation allows small overshoots."""
     average, size = (average_mbps(mbps), ['-max_frame_size', str(buffer_bits // 8)]) if held else (mbps, [])
     return (['-c:v', QSV, '-preset', 'veryfast', '-async_depth', '1', '-look_ahead', '0', '-low_delay_brc', '1',
