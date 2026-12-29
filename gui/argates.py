@@ -1,16 +1,14 @@
 """AR gates in the window (1.10.3, owner 29.12): Shramko FPV AR, the author's open project in development.
 
-A card on Home and a screen of its own lead to its video on YouTube, say where the project is today and lead to its code.
-The page passes a kind and the window's language, never an address; every page opens in the default browser. The addresses:
-- YOUTUBE is the video: "Watch the video" opens it and people share it. While it is empty (or not an address of a YouTube
-  video) our own page stands in for it, so no button is dead;
-- our own site carries campaign words (utm_source=goggles-link, utm_medium=button, utm_campaign=ar-gates-page), and
-  utm_source=share alone in the address people share;
-- GitHub, YouTube and the networks get no words of ours.
+A card on Home and a screen of its own lead to its film, say where the project is today and bring people to its code. The
+page passes a kind and the window's language, never an address; every page opens in the default browser. The addresses:
+- the film is our own permanent address <page>/video/: the site sends the person on to the place where the film is;
+- people share the project's page (its picture, its film and the way to the code) with utm_source=share only;
+- our site carries campaign words (utm_source=goggles-link, utm_medium=button, utm_campaign=ar-gates-<kind>), GitHub and the
+  networks get none.
 The program holds only the poster (gui/ui/argates/gates.webp). Nothing here reads the network and nothing touches the
 goggles, adb or USB.
 """
-import re
 import urllib.parse
 import webbrowser
 
@@ -19,31 +17,29 @@ from gui import jsapi as js
 from gui.i18n import tr
 
 SITE = 'https://drony-bydgoszcz.flyreelstudio.eu'
-REPO = 'https://github.com/AndriiShramko/shramko-fpv-ar'      # the screen puts it into the sentence for the person's agent
+REPO = 'https://github.com/AndriiShramko/shramko-fpv-ar'
+GUIDE = 'https://raw.githubusercontent.com/AndriiShramko/shramko-fpv-ar/main/base/skills/fpv-ar-gates/SKILL.md'
+#       what the person's agent reads first; the screen puts it into the line for the agent
 PAGES = {'en': SITE + '/en/dji-goggles/ar-gates/',            # every language without a page of its own reads this one
          'pl': SITE + '/pl/gogle-dji/bramki-ar/',
          'ru': SITE + '/ru/dji-goggles/ar-gates/',
          'uk': SITE + '/uk/dji-goggles/ar-gates/'}
-YOUTUBE = ''                            # the video on YouTube: this one line, one of the three forms below
-YOUTUBE_FORM = re.compile(r'https://(?:www\.youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)[A-Za-z0-9_-]{11}')
-SHARE_TEXT = ('Shramko FPV AR: racing gates drawn inside DJI Goggles 3, over the live picture of an analog FPV drone. '
-              'In development, open source.')
-# Each network's own share address; {url} is share_link() below, {text} the sentence above in the person's language.
-SHARE = {'facebook': 'https://www.facebook.com/sharer/sharer.php?u={url}',
-         'whatsapp': 'https://wa.me/?text={text}%20{url}',
+SHARE_TEXT = ("Race gates that aren't there, standing in a real room: for a small analog drone and DJI Goggles 3. Still in "
+              "development, open source, and anyone can help build it:")
+SHARE_TITLE = 'Virtual race gates for your own room, in DJI Goggles 3 (open source, in development)'
+# Each network's own share address; {url} is share_link(), {text} and {title} the words above in the person's language.
+SHARE = {'whatsapp': 'https://wa.me/?text={text}%20{url}',
          'telegram': 'https://t.me/share/url?url={url}&text={text}',
-         'x': 'https://x.com/intent/post?url={url}&text={text}',
-         'reddit': 'https://www.reddit.com/submit?url={url}&title={text}'}
+         'facebook': 'https://www.facebook.com/sharer/sharer.php?u={url}',
+         'x': 'https://x.com/intent/post?text={text}&url={url}',
+         'reddit': 'https://www.reddit.com/submit?url={url}&title={title}',
+         'linkedin': 'https://www.linkedin.com/sharing/share-offsite/?url={url}'}
+PASTE = ('facebook', 'linkedin')        # these take only the link: the screen puts text and link on the clipboard first
 KINDS = ('code', 'tasks', 'page', 'video') + tuple(SHARE)     # all the page may ask for
 CARD_KEY = 'argates_card'               # false in the window's settings: the person closed the card on Home
 NO_BROWSER_TEXT = 'Could not open the browser. Open {url} yourself.'
 UNKNOWN_TEXT = 'This link is not offered here.'
 NOT_SAVED_TEXT = 'The choice could not be saved: {error}'
-
-
-def video():
-    """The video on YouTube, or '' while its address is not known."""
-    return YOUTUBE if YOUTUBE_FORM.fullmatch(YOUTUBE) else ''
 
 
 def language(lang):
@@ -56,8 +52,18 @@ def page(lang):
 
 
 def share_link(lang):
-    """The address a person sends to others: the video, else the page in their language."""
-    return video() or page(lang) + '?utm_source=share'
+    """The address a person sends to others: the page in their language."""
+    return page(lang) + '?utm_source=share'
+
+
+def share_words(lang):
+    """(text, title) in the person's language."""
+    lang = language(lang)
+    return (tr('py.argates.share_text', SHARE_TEXT, lang=lang), tr('py.argates.share_title', SHARE_TITLE, lang=lang))
+
+
+def _ours(address, kind):
+    return address + '?utm_source=goggles-link&utm_medium=button&utm_campaign=ar-gates-' + kind
 
 
 def address(kind, lang='en'):
@@ -65,10 +71,10 @@ def address(kind, lang='en'):
     if not isinstance(kind, str) or kind not in KINDS:
         return None
     if kind in SHARE:
-        text = tr('py.argates.share_text', SHARE_TEXT, lang=language(lang))
-        return SHARE[kind].format(url=urllib.parse.quote(share_link(lang), safe=''), text=urllib.parse.quote(text, safe=''))
-    ours = page(lang) + '?utm_source=goggles-link&utm_medium=button&utm_campaign=ar-gates-page'
-    return {'code': REPO, 'tasks': REPO + '/issues', 'page': ours, 'video': video() or ours}[kind]
+        url, text, title = (urllib.parse.quote(s, safe='') for s in (share_link(lang),) + share_words(lang))
+        return SHARE[kind].format(url=url, text=text, title=title)
+    return {'code': REPO, 'tasks': REPO + '/issues', 'page': _ours(page(lang), 'page'),
+            'video': _ours(page(lang) + 'video/', 'video')}[kind]
 
 
 class ArGatesApi(js.ArGatesApi):
@@ -89,7 +95,8 @@ class ArGatesApi(js.ArGatesApi):
         data['window'] = dict(data.get('window') or {}, **{CARD_KEY: False})      # the other keys stay
 
     def state(self, lang='en'):
-        return js.ok(card=self._card(), link=share_link(lang), repo=REPO)
+        link = share_link(lang)
+        return js.ok(card=self._card(), link=link, guide=GUIDE, paste=share_words(lang)[0] + ' ' + link)
 
     def hide_card(self):
         try:

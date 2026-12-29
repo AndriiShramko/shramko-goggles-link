@@ -373,9 +373,9 @@ class ArGatesApi:
     network. Contract default: nothing to show, so a window without the lane has no card."""
 
     def state(self, lang='en'):
-        """ok(card=bool (the card on Home is shown until the person closes it), link=url (what people share: the video
-        on YouTube, else the project's page in `lang`: the screen shows and copies it), repo=url (the repository, for the sentence the person
-        gives to their own agent))."""
+        """ok(card=bool (the card on Home is shown until the person closes it), link=url (the project's page in `lang`, English
+        where it has none: the screen shows and copies it), guide=url (what an AI reads first; the screen puts it into the
+        line for the person's own agent), paste=text (words and link, copied before a network that takes only the link))."""
         raise NotImplementedError
 
     def hide_card(self):
@@ -383,8 +383,8 @@ class ArGatesApi:
         raise NotImplementedError
 
     def open(self, kind, lang='en'):
-        """Open the whitelisted `kind` (gui/argates.KINDS: 'code', 'tasks', 'page', 'video' and the networks 'facebook',
-        'whatsapp', 'telegram', 'x', 'reddit') in the default browser; the page never passes a URL.
+        """Open the whitelisted `kind` (gui/argates.KINDS: 'code', 'tasks', 'page', 'video' and the networks 'whatsapp',
+        'telegram', 'facebook', 'x', 'reddit', 'linkedin') in the default browser; the page never passes a URL.
         ok(kind=..., url=...) | fail('unknown' | 'no_browser', ...)."""
         raise NotImplementedError
 

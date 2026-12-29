@@ -28,55 +28,57 @@
   @media(max-width:720px){#scr-argates .hero{grid-template-columns:1fr;gap:16px} #scr-argates .poster{max-width:260px;margin:0 auto}
     #scr-argates h1{font-size:21px}}
 </style>
-<!-- AR gates (1.10.3, owner 29.12): the open project Shramko FPV AR: its video on YouTube, where it is today, how to join and
-     how to pass it on. The page passes a kind and the window's language, never an address (gui/argates.py). Nothing here
-     reads the network: the poster comes from this program, the video opens in the browser. -->
+<!-- AR gates (1.10.3, owner 29.12): the open project Shramko FPV AR: its film, where it is today, how to join and how to
+     pass it on. The page passes a kind and the window's language, never an address (gui/argates.py). Nothing here
+     reads the network: the poster comes from this program, the film opens in the browser. -->
 <div class="card hero">
-  <button class="poster" type="button" data-ag="video" aria-label="Watch the video" data-i18n-aria-label="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#playsign"/></svg></span></button>
+  <button class="poster" type="button" data-ag="video" aria-label="Watch the film" title="Watch the film" data-i18n-aria-label="argates.watch" data-i18n-title="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#playsign"/></svg></span></button>
   <div>
-    <h1 data-i18n="argates.title">Shramko FPV AR: racing gates in DJI Goggles 3</h1>
-    <p data-i18n="argates.what">Racing gates drawn inside DJI Goggles 3, over the live picture of an analog FPV drone. A computer with a 3D scan of the room works out where the drone is.</p>
+    <h1 data-i18n="argates.title">Shramko FPV AR: virtual race gates for your own room</h1>
+    <p data-i18n="argates.what">Virtual race gates over the live video of your analog drone, in DJI Goggles 3. In development, and not for flying yet: so far we have drawn one gate in the goggles, a thin line, on a table. The film is a preview on a computer. The code is open, and anyone can work on it.</p>
     <h2 data-i18n="argates.today_title">Where it is today</h2>
     <ul>
-      <li data-i18n="argates.today_open">In development. The code is open, licence AGPL-3.0.</li>
-      <li data-i18n="argates.today_table">On real DJI Goggles 3 the drawing ran beside live analog video for ten minutes, on a table.</li>
-      <li data-i18n="argates.today_room">With a live drone in a room: not yet. It is not for flying yet.</li>
-      <li data-i18n="argates.today_only">Only DJI Goggles 3 so far. Goggles Link tells you about it and does not install it.</li>
+      <li data-i18n="argates.today_table">In real DJI Goggles 3, on a table: one gate, a thin line, was drawn beside live analog video for ten minutes.</li>
+      <li data-i18n="argates.today_pc">On a computer: the whole chain runs, with made-up flights.</li>
+      <li data-i18n="argates.today_room">With a live drone in a room: not yet.</li>
+      <li data-i18n="argates.today_install">There is nothing to install today.</li>
+      <li data-i18n="argates.today_film">The film is a preview on a computer. It was not filmed in the goggles.</li>
     </ul>
     <div class="bar">
-      <button class="btn primary" type="button" data-ag="video"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the video</span></button>
+      <button class="btn primary" type="button" data-ag="video"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the film</span></button>
       <button class="btn" type="button" data-ag="code"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="argates.code">Code on GitHub</span></button>
-      <button class="btn" type="button" data-ag="page"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="argates.page">More about it</span></button>
+      <button class="btn" type="button" data-ag="page"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="argates.page">Read more</span></button>
     </div>
     <p class="msg bad" id="ag-msg" role="status" hidden></p>
   </div>
 </div>
 
 <div class="two">
-  <div class="card">
-    <h2 data-i18n="argates.help_title">Help build it with your AI agent</h2>
-    <p data-i18n="argates.help_text">Send this to your agent. It reads the project, explains it to you and finds a first task that fits you.</p>
-    <textarea id="ag-ask" rows="7" readonly aria-label="Help build it with your AI agent" data-i18n-aria-label="argates.help_title"></textarea>
+  <div class="card" id="ag-connect">
+    <h2 data-i18n="argates.help_title">Build along with your own AI</h2>
+    <p data-i18n="argates.help_text">You do not have to be a programmer. Your agent reads the project and leads you step by step.</p>
+    <textarea id="ag-ask" rows="6" readonly aria-label="Build along with your own AI" data-i18n-aria-label="argates.help_title"></textarea>
     <div class="bar">
-      <button class="btn primary" type="button" id="ag-copy-ask"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span data-i18n="argates.copy_ask">Copy for my agent</span></button>
-      <button class="btn" type="button" data-ag="tasks"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="argates.tasks">See the open tasks</span></button>
+      <button class="btn primary" type="button" id="ag-copy-ask"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span data-i18n="argates.copy_ask">Copy the line</span></button>
+      <button class="btn" type="button" data-ag="tasks"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="argates.tasks">Open tasks on GitHub</span></button>
     </div>
     <p class="msg" id="ag-asked" role="status" hidden></p>
   </div>
 
   <div class="card">
-    <h2 data-i18n="argates.share_title">Share the video</h2>
-    <p data-i18n="argates.share_text">Show it to a friend or in your group.</p>
-    <input id="ag-link" type="text" readonly aria-label="Link to the video" data-i18n-aria-label="argates.link_label">
+    <h2 data-i18n="argates.share_title">Share the film</h2>
+    <p data-i18n="argates.share_text">Nothing is posted by itself: you see the text first, and you press the button.</p>
+    <input id="ag-link" type="text" readonly aria-label="Link to the film" data-i18n-aria-label="argates.link_label">
     <div class="bar">
       <button class="btn primary" type="button" id="ag-copy-link"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span data-i18n="argates.copy_link">Copy the link</span></button>
     </div>
     <div class="bar nets">
-      <button class="btn" type="button" data-ag="facebook"><svg class="i" aria-hidden="true"><use href="icons.svg#share"/></svg><span>Facebook</span></button>
       <button class="btn" type="button" data-ag="whatsapp"><svg class="i" aria-hidden="true"><use href="icons.svg#share"/></svg><span>WhatsApp</span></button>
       <button class="btn" type="button" data-ag="telegram"><svg class="i" aria-hidden="true"><use href="icons.svg#share"/></svg><span>Telegram</span></button>
+      <button class="btn" type="button" data-ag="facebook" data-paste><svg class="i" aria-hidden="true"><use href="icons.svg#share"/></svg><span>Facebook</span></button>
       <button class="btn" type="button" data-ag="x"><svg class="i" aria-hidden="true"><use href="icons.svg#share"/></svg><span>X</span></button>
       <button class="btn" type="button" data-ag="reddit"><svg class="i" aria-hidden="true"><use href="icons.svg#share"/></svg><span>Reddit</span></button>
+      <button class="btn" type="button" data-ag="linkedin" data-paste><svg class="i" aria-hidden="true"><use href="icons.svg#share"/></svg><span>LinkedIn</span></button>
     </div>
     <p class="msg" id="ag-shared" role="status" hidden></p>
   </div>
@@ -87,6 +89,8 @@
   const $ = id => document.getElementById(id);
   function line(id, text, bad){ const p = $(id); p.textContent = text || ''; p.hidden = !text; p.classList.toggle('bad', !!bad); }
   const lang = () => ggl.lang || 'en';
+  const put = text => { try { return navigator.clipboard.writeText(text); } catch (e) { return Promise.reject(e); } };
+  let paste = '';
 
   ggl.ready.then(api => {
     document.querySelectorAll('#scr-argates [data-ag]').forEach(b => {
@@ -94,14 +98,15 @@
       b.addEventListener('click', () => {
         const failed = r => line(where, (r && r.error && r.error.text) || ggl.t('moves.no_browser'), true);
         line(where, '');
-        ggl.act(b, () => api.argates.open(b.dataset.ag, lang())).then(r => { if (!r || !r.ok) failed(r); }, () => failed());
+        // a network that takes only the link: the words go to the clipboard first, and the screen says so
+        const ready = 'paste' in b.dataset ? put(paste).then(() => line(where, ggl.t('argates.pasted')), () => {}) : Promise.resolve();
+        ggl.act(b, () => ready.then(() => api.argates.open(b.dataset.ag, lang()))).then(r => { if (!r || !r.ok) failed(r); }, () => failed());
       });
     });
     function copy(button, field, where, done){
       $(button).addEventListener('click', () => {
         const byHand = () => { $(field).select(); line(where, ggl.t('moves.copy_by_hand')); };
-        try { navigator.clipboard.writeText($(field).value).then(() => line(where, ggl.t(done)), byHand); }
-        catch (e) { byHand(); }
+        put($(field).value).then(() => line(where, ggl.t(done)), byHand);
       });
     }
     copy('ag-copy-ask', 'ag-ask', 'ag-asked', 'argates.ask_copied');
@@ -112,9 +117,9 @@
       line('ag-asked', ''); line('ag-shared', '');
       Promise.resolve(api.argates.state(asked)).then(r => {
         if (lang() !== asked || !r || !r.ok) return;           // the language changed meanwhile: its own answer follows
-        $('ag-link').value = r.link || '';
-        $('ag-ask').value = r.repo ? ggl.t('argates.ask', {url: r.repo}) : '';
-        $('ag-copy-ask').disabled = !r.repo; $('ag-copy-link').disabled = !r.link;
+        $('ag-link').value = r.link || ''; paste = r.paste || '';
+        $('ag-ask').value = r.guide ? ggl.t('argates.ask', {url: r.guide}) : '';
+        $('ag-copy-ask').disabled = !r.guide; $('ag-copy-link').disabled = !r.link;
       }, () => {});
     }
     ggl.on('lang', draw);

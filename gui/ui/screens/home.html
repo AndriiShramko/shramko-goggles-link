@@ -44,12 +44,16 @@
   #scr-home .mm .bad{margin-top:10px;font-size:13px}
   #scr-home .mm .poster{position:absolute;left:0;top:0;width:38%;height:100%;padding:0;border:0;border-radius:0;background:none;cursor:pointer}
   #scr-home .mm .poster img{width:100%;object-position:50% 45%}
+  /* its text is longer than the one below: a slimmer poster and smaller letters keep the two cards of one height */
+  #scr-home #home-argates{padding:15px 20px 15px calc(30% + 20px)} #scr-home #home-argates .poster{width:30%}
+  #scr-home #home-argates h2{margin:6px 34px 6px 0} #scr-home #home-argates p{font-size:14px;line-height:1.4}
   #scr-home .poster .sign{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;display:flex;
     align-items:center;justify-content:center;background:rgba(8,12,18,.72);border:2px solid #fff;color:#fff}
   #scr-home .poster .sign .i{flex:none;width:30px;height:30px;margin-left:3px}
   #scr-home .poster:hover .sign{background:var(--accent2)}
   @media(max-width:720px){#scr-home .stats{grid-template-columns:repeat(2,1fr)}
-    #scr-home .mm{padding:168px 18px 18px} #scr-home .mm img,#scr-home .mm .poster{width:100%;height:150px}}
+    #scr-home .mm{padding:168px 18px 18px} #scr-home .mm img,#scr-home .mm .poster{width:100%;height:150px}
+    #scr-home #home-argates{padding:130px 18px 14px} #scr-home #home-argates .poster,#scr-home #home-argates .poster img{width:100%;height:118px}}
 </style>
 <!-- u161-quality B2: a visible mark while any manual setting is set (the Quality screen's 'manual' event), in every
      state, with the way to the Quality screen where Back to defaults is. -->
@@ -154,17 +158,17 @@
 </div>
 
 <!-- 1.10.3 (owner 29.12): AR gates, the first of the two cards. Closed once = gone for good (the menu entry stays). The
-     poster and "Watch the video" open the video in the browser; the buttons pass a kind, never an address
-     (gui/argates.py). -->
+     poster and "Watch the film" open the film in the browser, "Connect it to my AI" goes to the line for the agent on its
+     screen; the buttons pass a kind, never an address (gui/argates.py). -->
 <div class="card mm" id="home-argates" data-when="checking nogoggles ready ended error" hidden>
-  <button class="poster" id="home-argates-poster" type="button" data-agw aria-label="Watch the video" data-i18n-aria-label="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#playsign"/></svg></span></button>
+  <button class="poster" id="home-argates-poster" type="button" data-agw aria-label="Watch the film" title="Watch the film" data-i18n-aria-label="argates.watch" data-i18n-title="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#playsign"/></svg></span></button>
   <div>
-    <span class="newbadge" data-i18n="shell.analog_new">NEW</span>
-    <h2 data-i18n="argates.card_title">Racing gates drawn inside DJI Goggles 3</h2>
-    <p data-i18n="argates.card_text">Shramko FPV AR is an open project in development, and you can help build it with your own AI agent.</p>
+    <span class="newbadge" data-i18n="argates.badge">New</span>
+    <h2 data-i18n="argates.card_title">AR gates in your own room</h2>
+    <p data-i18n="argates.card_text">Virtual race gates over the live video of your analog drone, in DJI Goggles 3. In development, and not for flying yet: so far we have drawn one gate in the goggles, a thin line, on a table.</p>
     <div class="acts">
-      <button class="go" id="home-argates-watch" type="button" data-agw><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the video</span></button>
-      <button class="btn" id="home-argates-more" type="button" data-nav="argates"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="argates.join">How to join</span></button>
+      <button class="go" id="home-argates-watch" type="button" data-agw><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the film</span></button>
+      <button class="btn" id="home-argates-connect" type="button" data-nav="argates"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="argates.connect">Connect it to my AI</span></button>
     </div>
     <p class="bad" id="home-argates-msg" role="status" hidden></p>
   </div>
@@ -417,6 +421,9 @@
       const failed = r => { m.textContent = (r && r.error && r.error.text) || ggl.t('moves.no_browser'); m.hidden = false; };
       ggl.act(b, () => api.argates.open('video', ggl.lang || 'en')).then(r => { if (!r || !r.ok) failed(r); }, () => failed());
     }));
+    $('home-argates-connect').addEventListener('click', () => setTimeout(() => {      // after the shell shows the screen
+      const c = $('ag-connect'); if (c) c.scrollIntoView({block: 'center'});
+    }, 0));
     $('home-argates-hide').addEventListener('click', e => {
       $('home-argates').hidden = true;
       ggl.act(e.currentTarget, () => api.argates.hide_card()).then(r => { if (r && !r.ok) say((r.error && r.error.text) || ''); }, () => {});
