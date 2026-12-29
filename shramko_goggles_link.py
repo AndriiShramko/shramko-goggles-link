@@ -35,7 +35,11 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
+# Always three numbers, in an early version and in a changed copy too (the build scripts read this line as it is); what
+# kind of build it is stands in __build__: '' = the official release, 'alpha.1' = our early version, 'my' = a copy its
+# owner changed. Both kinds keep getting the goggles-safety notices.
 __version__ = '1.10.2'
+__build__ = ''
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -749,7 +753,7 @@ def update_check_at_start(argv):
     if un is None:
         return
     try:
-        un.at_start(__version__, argv, PAGE, say, log_only)
+        un.at_start(running_version(), argv, PAGE, say, log_only)
     except Exception as e:  # noqa: BLE001
         log_only('update check: start hook failed: %r' % e)
 
@@ -835,9 +839,15 @@ def windows_release():
     return product + (', %s' % release if release else '') + (', build %s' % build if build else '')
 
 
+def running_version():
+    """'1.10.2', '1.11.0-alpha.1' or '1.10.2-my': the number and which build it is, for the update check, the log and
+    the report. Everything that compares or sends a plain number keeps using __version__."""
+    return __version__ + ('-' + __build__ if __build__ else '')
+
+
 def program_text():
     """The program name and version, as the --version text gives it. One source for --selfcheck and the log."""
-    return 'Shramko Goggles Link %s%s' % (__version__, ' (single file)' if getattr(sys, 'frozen', False) else '')
+    return 'Shramko Goggles Link %s%s' % (running_version(), ' (single file)' if getattr(sys, 'frozen', False) else '')
 
 
 def windows_text():

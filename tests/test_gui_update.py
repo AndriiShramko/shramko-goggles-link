@@ -79,6 +79,15 @@ def test_a_newer_version_in_the_rollout_shows_the_banner(tmp_path):
     assert r['text'] == 'Version 1.6.1 is available.' and r['fixed'] == ['A fix'] and r['page'] == PAGE
 
 
+@pytest.mark.parametrize('running, latest', [('1.6.0-my', '1.6.1'), ('1.6.0-alpha.2', '1.6.0')])
+def test_a_changed_copy_and_an_early_version_get_the_safety_banner(tmp_path, running, latest):
+    a, opened = api(tmp_path, version=running)
+    write_state(tmp_path / 'update-check.json', dict(feed(latest), safety=True))
+    r = a.state()
+    assert r['newer'] is True and r['safety'] is True and r['current'] == running
+    assert a.open('banner')['ok'] and 'v1.6.0' in opened[0] and 'alpha' not in opened[0] and '-my' not in opened[0]
+
+
 @pytest.mark.parametrize('latest', ['1.6.0', '1.5.9', '0.9.0'])
 def test_equal_or_older_hides_the_banner_and_about_says_latest(tmp_path, latest):
     a, _ = api(tmp_path)
