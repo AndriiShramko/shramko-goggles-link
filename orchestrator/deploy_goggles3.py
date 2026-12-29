@@ -134,6 +134,7 @@ HOMEBREW_ADB = ('/opt/homebrew/bin/adb',      # Apple silicon
                 '/usr/local/bin/adb')         # Intel
 
 PLATFORM_TOOLS_URL = 'https://developer.android.com/tools/releases/platform-tools'
+GIVEN_ADB_TEXT = 'The adb given with --adb could not run: %s (%s). Nothing was changed on the goggles. Correct the path, or leave --adb out.'
 NO_ADB_TEXT = ('adb was not found. A run from source needs Android platform-tools (%s): put adb.exe on PATH or set '
                'SHRAMKO_ADB to it; or use the ready installer from the project page, %s.')
 
@@ -170,15 +171,24 @@ def _adb_fails(c):
 
 
 def find_adb(explicit=None, log=print):
-    """The first adb that answers `adb version`, in the order --adb, SHRAMKO_ADB, the bundled one (frozen build),
-    the dev tree's platform-tools, Homebrew (macOS only), PATH. None answers: the reason per candidate goes to `log`
+    """The adb given with --adb, and no other when that one does not answer (SystemExit): a test with a made-up path
+    once reached real goggles through the next candidate (29.12.2026, analog). Without it the first adb that answers
+    `adb version`, in the order SHRAMKO_ADB, the bundled one (frozen build), the dev tree's platform-tools, Homebrew
+    (macOS only), PATH; the last three never under pytest (it sets PYTEST_CURRENT_TEST, a child process inherits it).
+    None answers: the reason per candidate goes to `log`
     (the run log through the launcher's Tee) and SystemExit ends with one line; when the bundled adb.exe was
     expected, that line names its path, why it failed and what to do."""
+    if explicit:
+        why = _adb_fails(explicit)
+        if why is None:
+            return explicit
+        raise SystemExit(GIVEN_ADB_TEXT % (explicit, why))
     bundled = bundled_exe('adb.exe')
     tried = []
     mac = [('Homebrew', c) for c in HOMEBREW_ADB] if sys.platform == 'darwin' else []
-    for label, c in [('--adb', explicit), ('SHRAMKO_ADB', os.environ.get('SHRAMKO_ADB')), ('bundled', bundled),
-                     ('platform-tools', r'C:\dev\_tools\platform-tools\adb.exe'), *mac, ('PATH', 'adb')]:
+    own = [] if os.environ.get('PYTEST_CURRENT_TEST') else [
+        ('platform-tools', r'C:\dev\_tools\platform-tools\adb.exe'), *mac, ('PATH', 'adb')]
+    for label, c in [('SHRAMKO_ADB', os.environ.get('SHRAMKO_ADB')), ('bundled', bundled), *own]:
         if not c:
             continue
         why = _adb_fails(c)

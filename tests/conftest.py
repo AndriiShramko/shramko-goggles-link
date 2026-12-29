@@ -4,7 +4,10 @@ Tests use plain asserts; pytest is only the runner (gate G4).
 Tests never open USB devices and never call adb against a real device.
 """
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 
 import pytest
@@ -56,6 +59,48 @@ def _recording_start(self):
 
 
 threading.Thread.start = _recording_start
+
+
+# 29.12.2026: a test of our analog package with a made-up adb path ended on the real adb of this PC and installed a
+# package on the owner's goggles. In every test a real adb is what it is on a PC without one: a missing file. An "adb"
+# that a test wrote itself in the temporary folder still runs. A child process has no such patch: there
+# deploy_goggles3.find_adb leaves this PC's own adb out while PYTEST_CURRENT_TEST is set.
+_REAL_POPEN_INIT = subprocess.Popen.__init__
+_TMP = [os.path.normcase(os.path.realpath(tempfile.gettempdir())) + os.sep]      # and pytest's own folder, below
+
+
+def is_real_adb(args):
+    """True when `args` (a list or a command line) starts an adb that exists outside the temporary folder."""
+    first = args
+    if isinstance(args, str) and args.split():
+        first = args.split('"')[1] if args.lstrip().startswith('"') else args.split()[0]
+    if isinstance(first, (list, tuple)):
+        first = first[0] if first else ''
+    first = os.fsdecode(first) if isinstance(first, (bytes, os.PathLike)) else str(first)
+    if os.path.basename(first.replace('\\', '/')).lower() not in ('adb', 'adb.exe'):
+        return False
+    found = shutil.which(first)
+    return found is not None and not os.path.normcase(os.path.realpath(found)).startswith(tuple(_TMP))
+
+
+def _popen_without_real_adb(self, args, *a, **kw):
+    if is_real_adb(args):
+        raise FileNotFoundError(2, 'a test never runs the real adb of this PC')
+    _REAL_POPEN_INIT(self, args, *a, **kw)
+
+
+subprocess.Popen.__init__ = _popen_without_real_adb
+
+
+@pytest.fixture(autouse=True, scope='session')
+def _adb_of_a_test_folder_runs(tmp_path_factory):
+    _TMP.append(os.path.normcase(os.path.realpath(str(tmp_path_factory.getbasetemp()))) + os.sep)
+
+
+@pytest.fixture(autouse=True)
+def _no_adb_from_the_shell(monkeypatch):
+    """SHRAMKO_ADB in the developer's shell names a real adb: it never reaches a test or its child processes."""
+    monkeypatch.delenv('SHRAMKO_ADB', raising=False)
 
 
 @pytest.fixture(autouse=True)
