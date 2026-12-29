@@ -754,7 +754,7 @@
  "analog.battery": "Batteria carica almeno a metà. Una batteria che si scarica durante l'installazione è l'unico caso non ancora testato.",
  "analog.charge_first": "Prima carica le Goggles almeno a metà. Se restano senza alimentazione mentre l'analogico scrive nella loro memoria di sistema, potrebbero non avviarsi mai più.",
  "analog.stay.on_t": "Non spegnere le Goggles. Non scollegare il cavo.",
- "analog.stay.on": "L'analogico sta scrivendo nella memoria di sistema delle Goggles. Se ora restano senza alimentazione, potrebbero non avviarsi mai più. Questo messaggio scompare quando la scrittura è finita.",
+ "analog.stay.on": "L'analogico sta scrivendo nella memoria di sistema delle Goggles. Se ora restano senza alimentazione, potrebbero non avviarsi mai più. Questo messaggio scompare quando la scrittura è finita. Fino ad allora lasciale accese e collegate, anche se un'altra riga qui dice altro.",
  "analog.stay.unsure_t": "Lascia le Goggles accese e collegate ancora per un minuto.",
  "analog.stay.unsure": "Le Goggles non hanno confermato che la scrittura è finita. Non spegnerle e non scollegare ancora il cavo, anche se un'altra riga qui lo chiede.",
  "analog.close.title": "Le Goggles ora devono restare accese",

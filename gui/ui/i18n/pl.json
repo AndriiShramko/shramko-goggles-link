@@ -756,7 +756,7 @@
  "analog.battery": "Bateria naładowana co najmniej do połowy. Bateria, która padnie w trakcie instalacji, to jedyny jeszcze nieprzetestowany przypadek.",
  "analog.charge_first": "Najpierw naładuj gogle co najmniej do połowy. Jeśli stracą zasilanie, gdy analog zapisuje w ich pamięci systemowej, mogą już nigdy się nie uruchomić.",
  "analog.stay.on_t": "Nie wyłączaj gogli. Nie odłączaj kabla.",
- "analog.stay.on": "Analog zapisuje w pamięci systemowej gogli. Jeśli teraz stracą zasilanie, mogą już nigdy się nie uruchomić. Ten komunikat zniknie, gdy zapis się skończy.",
+ "analog.stay.on": "Analog zapisuje w pamięci systemowej gogli. Jeśli teraz stracą zasilanie, mogą już nigdy się nie uruchomić. Ten komunikat zniknie, gdy zapis się skończy. Do tego czasu zostaw je włączone i podłączone, nawet jeśli inny wiersz tutaj mówi co innego.",
  "analog.stay.unsure_t": "Zostaw gogle włączone i podłączone jeszcze przez minutę.",
  "analog.stay.unsure": "Gogle nie potwierdziły, że zapis się skończył. Jeszcze ich nie wyłączaj i nie odłączaj kabla, nawet jeśli inny wiersz tutaj o to prosi.",
  "analog.close.title": "Gogle muszą teraz pozostać włączone",

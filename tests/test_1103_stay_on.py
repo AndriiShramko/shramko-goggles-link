@@ -556,6 +556,7 @@ def test_every_language_has_its_own_texts():
         assert all(d.get(k, '').strip() for k in KEYS), f.name
         assert f.stem == 'en' or not [k for k in KEYS if d[k] == en[k]], f.name
     assert 'switch the goggles off' in en['analog.stay.on_t'] and 'unplug the cable' in en['analog.stay.on_t']
+    assert 'even if another line here' in en['analog.stay.on'] and 'even if another line here' in en['analog.stay.unsure']
     assert 'one more minute' in en['analog.stay.unsure_t'] and 'at least half' in en['analog.charge_first']
 
 
@@ -565,14 +566,12 @@ def _snap(row, stay=None, charge=False, state='idle'):
             'row': an.choose_row(facts), 'read': facts.get('read'), 'stay_on': stay, 'charge_first': charge}
 
 
-def test_the_window_shows_it_large_in_the_panel_and_without_it(tmp_path):
+def _page(tmp_path, **window):
+    """What tests/u1103_stay_fake_api.js saw in the real page, with `window`'s names set before it loads."""
     browsers = [b for b in BROWSERS if os.path.exists(b)]
     if not browsers:
         pytest.skip('neither Edge nor Chrome on this PC')
-    on = {'state': 'on', 'text': 'KEEP THE GOGGLES ON <b>now</b>', 'left_s': None}
-    snaps = {'none': _snap('ready'), 'on': _snap('ready', on, True, 'writing'), 'ready': _snap('ready', charge=True),
-             'unsure': _snap('ready', {'state': 'unsure', 'text': None, 'left_s': 50.0}), 'old': _snap('ready')}
-    preamble = 'window.SNAPS = %s;' % json.dumps(snaps).replace('</', '<\\/')
+    preamble = ''.join('window.%s = %s;' % (k, json.dumps(v).replace('</', '<\\/')) for k, v in window.items())
     srv, url = panel._serve(tmp_path, preamble)
     shutil.copy(Path(__file__).with_name('u1103_stay_fake_api.js'), tmp_path / 'ui' / 'fake.js')
     try:
@@ -587,8 +586,20 @@ def test_the_window_shows_it_large_in_the_panel_and_without_it(tmp_path):
         srv.shutdown()
     assert m, 'no harness output: ' + r.stdout[-400:] + r.stderr[-400:]
     out = json.loads(m.group(1).replace('&quot;', '"').replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&'))
-    en = panel.EN
     assert 'error' not in out, out
+    return out
+
+
+UNSURE = {'state': 'unsure', 'text': None, 'left_s': 50.0}
+
+
+def test_the_window_shows_it_large_in_the_panel_and_without_it(tmp_path):
+    on = {'state': 'on', 'text': 'KEEP THE GOGGLES ON <b>now</b>', 'left_s': None}
+    out = _page(tmp_path, SNAPS={
+        'none': _snap('ready'), 'on': _snap('ready', on, True, 'writing'), 'ready': _snap('ready', charge=True),
+        'unsure': _snap('ready', UNSURE), 'old': _snap('ready'), 'cycle': _snap('ready', state='power_cycle'),
+        'cycle_unsure': _snap('ready', UNSURE, state='power_cycle')})
+    en = panel.EN
     assert out['none'] == {'bar': False, 'held': False}
     bar = out['on_closed']['bar']                                    # the panel is closed: the bar of every screen
     assert bar['shown'] and bar['inview'] and bar['ontop'] and bar['px'] >= 20, bar
@@ -600,7 +611,25 @@ def test_the_window_shows_it_large_in_the_panel_and_without_it(tmp_path):
     assert out['on_scrolled']['scrolled'] > 0
     assert out['ask'] == {'shown': True, 'title': en['analog.close.title'], 'body': en['analog.close.body'],
                           'yes': en['analog.close.yes'], 'no': en['analog.close.no'], 'focus': 'ask-no'}
-    assert out['answers'] == [False, True]
+    assert out['again'] == {'shown': True, 'answers': 0}                 # a second X is no answer
+    other = en['shell.reconnect_title']                                  # one question at a time, and no "no" by itself
+    assert out['other'] == [other, other, 2, en['analog.close.title'], True]
+    assert out['answers'] == [False, True, True]
+    assert out['late'] is True                                           # an older answer never hides a newer event
     assert out['unsure']['stay']['title'] == en['analog.stay.unsure_t'] and not out['unsure']['held']
     assert out['over'] == {'panel': False, 'held': False}
+    assert out['cycle'] == [False, en['analog.state.power_cycle']]       # "switch them off" only after the minute
     assert (out['charge_ready'], out['charge_old'], out['charge_on']) == (True, False, False)
+
+
+def test_a_page_with_no_events_follows_the_run_of_another_window(tmp_path):
+    on = {'state': 'on', 'text': None, 'left_s': None}
+    snaps = {'quiet': _snap('run_live'), 'on': _snap('run_live', on), 'none': _snap('ready')}
+    title = panel.EN['analog.stay.on_t']
+    # opened before the first KEEP of an Install, which writes twice; after the run nobody asks any more
+    assert _page(tmp_path, SNAPS=snaps, FIRST='quiet', THEN=['on', 'quiet', 'on', 'none', 'on']) == ['', title, '', title, '', '']
+
+
+def test_a_page_opened_in_the_minute_after_a_run_that_died_says_it(tmp_path):
+    snaps = {'unsure': _snap('ready', UNSURE), 'none': _snap('ready')}
+    assert _page(tmp_path, SNAPS=snaps, FIRST='unsure', THEN=['none']) == [panel.EN['analog.stay.unsure_t'], '']

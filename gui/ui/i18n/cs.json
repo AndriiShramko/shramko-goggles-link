@@ -754,7 +754,7 @@
  "analog.battery": "Baterie alespoň z poloviny nabitá. Baterie, která se vybije během instalace, je jediný dosud nevyzkoušený případ.",
  "analog.charge_first": "Nejdřív brýle nabijte alespoň do poloviny. Pokud přijdou o napájení, zatímco analog zapisuje do jejich systémové paměti, už se možná nikdy nespustí.",
  "analog.stay.on_t": "Nevypínejte brýle. Neodpojujte kabel.",
- "analog.stay.on": "Analog zapisuje do systémové paměti brýlí. Pokud teď přijdou o napájení, už se možná nikdy nespustí. Tato zpráva zmizí, až zápis skončí.",
+ "analog.stay.on": "Analog zapisuje do systémové paměti brýlí. Pokud teď přijdou o napájení, už se možná nikdy nespustí. Tato zpráva zmizí, až zápis skončí. Do té doby je nechte zapnuté a připojené, i když jiný řádek zde říká něco jiného.",
  "analog.stay.unsure_t": "Nechte brýle zapnuté a připojené ještě jednu minutu.",
  "analog.stay.unsure": "Brýle nepotvrdily, že zápis skončil. Zatím je nevypínejte a neodpojujte kabel, i když to jiný řádek zde říká.",
  "analog.close.title": "Brýle teď musí zůstat zapnuté",

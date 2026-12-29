@@ -758,7 +758,7 @@
   "analog.battery": "Batería al menos a medio cargar. Una batería que se agote durante la instalación es el único caso aún no probado.",
   "analog.charge_first": "Primero carga las gafas al menos hasta la mitad. Si se quedan sin energía mientras el analógico escribe en su memoria del sistema, puede que no vuelvan a arrancar nunca.",
   "analog.stay.on_t": "No apagues las gafas. No desconectes el cable.",
-  "analog.stay.on": "El analógico está escribiendo en la memoria del sistema de las gafas. Si se quedan sin energía ahora, puede que no vuelvan a arrancar nunca. Este mensaje desaparece cuando termina la escritura.",
+  "analog.stay.on": "El analógico está escribiendo en la memoria del sistema de las gafas. Si se quedan sin energía ahora, puede que no vuelvan a arrancar nunca. Este mensaje desaparece cuando termina la escritura. Hasta entonces déjalas encendidas y conectadas, aunque otra línea aquí diga otra cosa.",
   "analog.stay.unsure_t": "Deja las gafas encendidas y conectadas un minuto más.",
   "analog.stay.unsure": "Las gafas no confirmaron que la escritura terminó. No las apagues ni desconectes el cable todavía, aunque otra línea aquí lo pida.",
   "analog.close.title": "Las gafas deben seguir encendidas",

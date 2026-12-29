@@ -754,7 +754,7 @@
  "analog.battery": "Baterai minimal setengah penuh. Baterai yang habis saat pemasangan adalah satu-satunya kasus yang belum diuji.",
  "analog.charge_first": "Isi daya kacamata minimal setengah dulu. Jika dayanya terputus saat analog menulis ke memori sistemnya, kacamata mungkin tidak akan pernah menyala lagi.",
  "analog.stay.on_t": "Jangan matikan kacamata. Jangan cabut kabel.",
- "analog.stay.on": "Analog sedang menulis ke memori sistem kacamata. Jika dayanya terputus sekarang, kacamata mungkin tidak akan pernah menyala lagi. Pesan ini hilang saat penulisan selesai.",
+ "analog.stay.on": "Analog sedang menulis ke memori sistem kacamata. Jika dayanya terputus sekarang, kacamata mungkin tidak akan pernah menyala lagi. Pesan ini hilang saat penulisan selesai. Sampai saat itu biarkan tetap menyala dan terhubung, meskipun baris lain di sini mengatakan hal lain.",
  "analog.stay.unsure_t": "Biarkan kacamata menyala dan terhubung satu menit lagi.",
  "analog.stay.unsure": "Kacamata tidak mengonfirmasi bahwa penulisan sudah selesai. Jangan matikan dan jangan cabut kabel dulu, meskipun baris lain di sini memintanya.",
  "analog.close.title": "Kacamata harus tetap menyala sekarang",

@@ -18,11 +18,17 @@ Round 2, after an independent reader (his findings by number; each one was seen 
 - [x] 1. The window never closes while a run writes or the last minute runs. `AnalogApi.wait_over` is the last step of X, "Close
   when it is over", a page that is gone and a signal: this window's runner is idle, no run of another window lives, `stay_on()`
   is None. `closing()` lets nothing new start, and an Update ends after its first step.
-- [ ] 4. The page asks on while a run of another window lives.
-- [ ] 5. A second X leaves the question open.
+- [x] 4. The page asks for the snapshot every 2 s also while a run of another window lives, from the page load on, so the second
+  KEEP of an Install shows too.
+- [x] 5. A second X leaves the question open, and another open question is answered first. No "no" goes out by itself.
 - [ ] 7. The stall line of a write does not say that the PC did not answer.
-- [ ] Tests for `wire_analog_close` in `build()` (done with 1), the question at page load, `turns.skip()`.
-- [ ] 6 (done with 1), 8, 9, 10, 11.
+- [ ] Tests for `wire_analog_close` in `build()` and the question at page load (done), `turns.skip()`.
+- [x] 6. A window opened within a minute of a run that died with the last one says "one more minute".
+- [x] 8. An answer older than an `analog` event is dropped.
+- [ ] 9. The last stall line is written after the encoder has ended.
+- [x] 11, two of three: "switch them off and on" of an Update shows only after the minute; "even if another line here says
+  otherwise" is in `analog.stay.on` too, 15 languages. Not done: see "Left".
+- [ ] 10: see "Left".
 
 ## Decisions
 

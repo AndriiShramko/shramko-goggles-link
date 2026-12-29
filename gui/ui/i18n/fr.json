@@ -739,7 +739,7 @@
  "analog.battery": "Batterie au moins à moitié chargée. Une batterie qui se vide pendant l'installation est le seul cas pas encore testé.",
  "analog.charge_first": "Chargez d'abord les lunettes au moins à moitié. Si elles perdent l'alimentation pendant que l'analogique écrit dans leur mémoire système, elles risquent de ne plus jamais démarrer.",
  "analog.stay.on_t": "N'éteignez pas les lunettes. Ne débranchez pas le câble.",
- "analog.stay.on": "L'analogique écrit dans la mémoire système des lunettes. Si elles perdent l'alimentation maintenant, elles risquent de ne plus jamais démarrer. Ce message disparaît quand l'écriture est terminée.",
+ "analog.stay.on": "L'analogique écrit dans la mémoire système des lunettes. Si elles perdent l'alimentation maintenant, elles risquent de ne plus jamais démarrer. Ce message disparaît quand l'écriture est terminée. D'ici là, laissez-les allumées et branchées, même si une autre ligne ici dit autre chose.",
  "analog.stay.unsure_t": "Laissez les lunettes allumées et connectées encore une minute.",
  "analog.stay.unsure": "Les lunettes n'ont pas confirmé que l'écriture est terminée. Ne les éteignez pas et ne débranchez pas encore le câble, même si une autre ligne ici le demande.",
  "analog.close.title": "Les lunettes doivent rester allumées",

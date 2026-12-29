@@ -754,7 +754,7 @@
  "analog.battery": "Batarya en az yarı dolu olsun. Kurulum sırasında biten batarya, henüz test edilmemiş tek durumdur.",
  "analog.charge_first": "Önce gözlüğü en az yarıya kadar şarj edin. Analog sistem belleğine yazarken gözlüğün gücü kesilirse bir daha hiç açılmayabilir.",
  "analog.stay.on_t": "Gözlüğü kapatmayın. Kabloyu çıkarmayın.",
- "analog.stay.on": "Analog, gözlüğün sistem belleğine yazıyor. Şimdi gücü kesilirse gözlük bir daha hiç açılmayabilir. Yazma bitince bu mesaj kaybolur.",
+ "analog.stay.on": "Analog, gözlüğün sistem belleğine yazıyor. Şimdi gücü kesilirse gözlük bir daha hiç açılmayabilir. Yazma bitince bu mesaj kaybolur. O zamana kadar, buradaki başka bir satır farklı bir şey söylese bile gözlüğü açık ve bağlı bırakın.",
  "analog.stay.unsure_t": "Gözlüğü bir dakika daha açık ve bağlı bırakın.",
  "analog.stay.unsure": "Gözlük, yazmanın bittiğini doğrulamadı. Buradaki başka bir satır söylese bile gözlüğü henüz kapatmayın ve kabloyu çıkarmayın.",
  "analog.close.title": "Gözlük şimdi açık kalmalı",

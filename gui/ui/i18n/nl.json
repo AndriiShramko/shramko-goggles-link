@@ -754,7 +754,7 @@
  "analog.battery": "Batterij minstens half vol. Een batterij die tijdens de installatie leegloopt, is het enige geval dat nog niet is getest.",
  "analog.charge_first": "Laad de Goggles eerst minstens half op. Als ze zonder stroom komen te zitten terwijl analoog in hun systeemgeheugen schrijft, starten ze misschien nooit meer.",
  "analog.stay.on_t": "Zet de Goggles niet uit. Koppel de kabel niet los.",
- "analog.stay.on": "Analoog schrijft in het systeemgeheugen van de Goggles. Als ze nu zonder stroom komen te zitten, starten ze misschien nooit meer. Dit bericht verdwijnt als het schrijven klaar is.",
+ "analog.stay.on": "Analoog schrijft in het systeemgeheugen van de Goggles. Als ze nu zonder stroom komen te zitten, starten ze misschien nooit meer. Dit bericht verdwijnt als het schrijven klaar is. Laat ze tot dan aan en aangesloten, ook als een andere regel hier iets anders zegt.",
  "analog.stay.unsure_t": "Laat de Goggles nog één minuut aan en verbonden.",
  "analog.stay.unsure": "De Goggles hebben niet bevestigd dat het schrijven klaar is. Zet ze nog niet uit en koppel de kabel nog niet los, ook als een andere regel hier dat zegt.",
  "analog.close.title": "De Goggles moeten nu aan blijven",

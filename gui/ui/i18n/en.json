@@ -756,7 +756,7 @@
  "analog.battery": "Battery at least half full. A battery that dies during the install is the one case not tested yet.",
  "analog.charge_first": "Charge the goggles to at least half first. If they lose power while analog writes to their system memory, they might never start again.",
  "analog.stay.on_t": "Do not switch the goggles off. Do not unplug the cable.",
- "analog.stay.on": "Analog is writing to the goggles' system memory. If they lose power now, they might never start again. This message goes away when the writing is over.",
+ "analog.stay.on": "Analog is writing to the goggles' system memory. If they lose power now, they might never start again. This message goes away when the writing is over. Until then leave them on and connected, even if another line here says otherwise.",
  "analog.stay.unsure_t": "Leave the goggles on and connected for one more minute.",
  "analog.stay.unsure": "The goggles did not confirm that the writing is over. Do not switch them off and do not unplug the cable yet, even if another line here says so.",
  "analog.close.title": "The goggles must stay on now",
