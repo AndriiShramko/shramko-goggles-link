@@ -112,12 +112,15 @@ def test_keep_and_over_twice_in_one_install(tmp_path):
 
 def test_a_try_keeps_the_pc_awake_only_while_it_writes(tmp_path):
     _s, _o, pkg = tr._pkg(tmp_path)
-    gate = threading.Event()
-    r, _fp, events = _runner(tmp_path, {'try': [(None, KEEP), (gate, OVER)]})
+    gate, end = threading.Event(), threading.Event()
+    r, _fp, events = _runner(tmp_path, {'try': [(None, KEEP), (gate, OVER), (end, '')]})
     run = r.start('try', pkg, accept_risk=True, **tr._args(tmp_path))
     _until(lambda: _stays(events))
     assert [c[0] for c in r.power.calls] == ['begin']
     gate.set()
+    _until(lambda: [c[0] for c in r.power.calls] == ['begin', 'end'])
+    assert not run.done.is_set()                                        # the Try itself goes on: the PC may sleep now
+    end.set()
     assert run.wait(20) and [c[0] for c in r.power.calls] == ['begin', 'end']
     assert len({c[-1] for c in r.power.calls}) == 1                     # begun and ended by the thread that waits
 
