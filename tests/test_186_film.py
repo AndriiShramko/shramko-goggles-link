@@ -332,6 +332,7 @@ def test_an_edited_film_and_a_wrong_film_are_refused(film):
 
 def test_the_reader_names_a_missing_empty_or_broken_log(tmp_path, capsys):
     """A mistyped path or a cut log gives one line with the file, not a traceback."""
+    pytest.importorskip('numpy')
     import film_read
     log = tmp_path / 'film-log.json'
     for text in (None, '', '{"format":'):
