@@ -132,6 +132,9 @@ public struct ReceiveStatus: Equatable, Sendable {
     public var recording = false
     public var recordFile = ""
     public var folder = ""
+    /// This program switched the share tile on but could not confirm it off again (T5, gl-wp3-fix1,
+    /// backend/gl_receive.py `tile_warning`): sent once per incident, never while none is pending.
+    public var tileWarning = ""
     /// Every recording's outcome of this run, in the order they ended (empty until one ends).
     public var recordings: [RecordingOutcome] = []
 
@@ -193,6 +196,7 @@ public enum ReceiveLine: Equatable, Sendable {
             status.recording = object["recording"] as? Bool ?? false
             status.recordFile = object["record_file"] as? String ?? ""
             status.folder = object["folder"] as? String ?? ""
+            status.tileWarning = object["tile_warning"] as? String ?? ""
             status.recordings = (object["recordings"] as? [[String: Any]] ?? []).map { entry in
                 var outcome = RecordingOutcome()
                 outcome.result = entry["result"] as? String ?? ""

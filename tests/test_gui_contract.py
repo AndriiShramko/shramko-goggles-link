@@ -41,7 +41,8 @@ PLANNED = {
                'snapshot': '(self)'},
     'moves': {'state': '(self)', 'hide_card': '(self)', 'open': '(self, kind)', 'news': '(self, lang)'},   # 1.10.0
     'receive': {'state': '(self)', 'start': '(self, opts)', 'stop': '(self)', 'record': '(self, on)',   # 181-recv
-                'setup_network': '(self)', 'choose_folder': '(self)', 'open_folder': '(self)'},
+                'setup_network': '(self)', 'choose_folder': '(self)', 'open_folder': '(self)',
+                'dismiss_tile_warning': '(self)'},   # gl-wp3-fix1 (T5): the share-tile warning's Dismiss button
 }
 SESSION = {'run_session': '(self, kind, options)', 'clean_stop': '(self, reason)', 'busy': '(self)'}
 

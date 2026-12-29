@@ -28,6 +28,9 @@ struct ReceiveTab: View {
             }
             picture
             controls
+            if !receiver.tileWarning.isEmpty {
+                tileWarningCard
+            }
             if let line = statusText {
                 line.font(.callout).fixedSize(horizontal: false, vertical: true)
             }
@@ -169,6 +172,34 @@ struct ReceiveTab: View {
             still looks connected. Switch them on: press the power button once, then press it again and hold it \
             for 2 seconds. If they are on, switch them off and on again.
             """)
+    }
+
+    /// gl-wp3-fix1 (T5): the app switched the share tile on but could not confirm it off again. Kept apart from
+    /// the status line, in the user's language (the helper's own technical line stays as it came), until Dismiss.
+    private var tileWarningCard: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.title3).foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("The “Share Liveview to Mobile Device via Wi-Fi” tile may still be on")
+                    .font(.callout.weight(.semibold))
+                Text("""
+                    The app switched this tile on but could not confirm it is off again. The goggles may still \
+                    share their liveview with other devices. Switch the goggles off and on, then check \
+                    that the tile is off.
+                    """)
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: receiver.tileWarning)
+                    .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer(minLength: 8)
+                    Button("Understood", action: receiver.dismissTileWarning).controlSize(.small)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .panel(tint: .orange)
     }
 
     private var statusText: Text? {

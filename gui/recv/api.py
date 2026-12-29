@@ -268,6 +268,8 @@ class ReceiveApi(js.ReceiveApi):
         self._net_every_s = net_every_s
         self._clock = clock
         self._session_options = dict(session_options or {})
+        self._tile_warning = ''         # T5 (gl-wp3-fix1): the tab's pending share-tile warning, kept until the
+                                        # user dismisses it (latched: a new Start's session never clears it)
         self._lock = threading.Lock()
         self._rx = None
         self._net = 'unknown'
@@ -337,6 +339,7 @@ class ReceiveApi(js.ReceiveApi):
         if rx is None:
             out = {'phase': 'idle', 'message': 'shell.rx_msg_idle', 'detail': '', 'vars': {}, 'preview_url': '',
                    'recording': False, 'record_file': '', 'folder': self.folder, 'recordings': [],
+                   'tile_warning': '',
                    'stats': {'width': None, 'height': None, 'fps': None, 'mbps': None, 'pictures': None,
                              'dropped': None, 'seconds': None}}
         else:
@@ -377,6 +380,12 @@ class ReceiveApi(js.ReceiveApi):
         # F2a: the OTG path that runs because service mode was not used says why, as long as it runs
         out['fallback'] = fallback if (fallback is not None and running and rx is not None
                                        and rx is self._fallback_rx) else ''
+        # T5 (gl-wp3-fix1): the share-tile warning, kept apart from the session's message/detail. Latched, so a new
+        # Start (a new session), a later success, another message or another warning never clears or replaces what
+        # is pending; dismiss_tile_warning() is the only way out, and the source's own copy is cleared with it.
+        if out.get('tile_warning') and not self._tile_warning:
+            self._tile_warning = out['tile_warning']
+        out['tile_warning'] = self._tile_warning
         return out
 
     def _refused(self, own=False):
@@ -579,6 +588,19 @@ class ReceiveApi(js.ReceiveApi):
             return _answer(True, 'shell.rx_msg_idle')
         rx.stop()           # first: the recording's store limit counts from the Stop, even with a stuck log
         self._run_log('Goggles -> PC: Stop pressed')
+        return _answer(True, 'shell.rx_msg_idle')
+
+    def dismiss_tile_warning(self):
+        """The window's Dismiss on the share-tile warning (T5): it goes and does not come back for that incident;
+        only a new incident warns again. The latch and the source's own pending copy are cleared together, so the
+        next state() cannot re-latch the same incident."""
+        with self._lock:
+            self._tile_warning = ''
+            rx = self._rx
+        source = getattr(rx, 'source', None) if rx is not None else None
+        clear = getattr(source, 'clear_tile_warning', None)
+        if callable(clear):
+            clear()
         return _answer(True, 'shell.rx_msg_idle')
 
     def record(self, on):

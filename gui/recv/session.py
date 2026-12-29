@@ -541,5 +541,9 @@ class ReceiveSession:
             return {'phase': phase, 'message': message, 'detail': detail or '', 'vars': words,
                     'preview_url': '%s?k=%s' % (PREVIEW_PATH, self.token) if show else '',
                     'recording': self._rec is not None, 'record_file': self.record_file, 'folder': self.folder,
+                    # T5 (gl-wp3-fix1): the share-tile warning of the source, kept apart from message/detail; it
+                    # rides unchanged whatever the session's message is, until the user dismisses it
+                    'tile_warning': str(getattr(self.source, 'tile_warning', '') or ''),
+                    'tile_warn_seq': int(getattr(self.source, 'tile_warn_seq', 0) or 0),
                     'recordings': [dict(r) for r in self._recordings],      # every outcome of this run
                     'stats': self._stats(now)}

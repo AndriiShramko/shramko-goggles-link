@@ -31,7 +31,9 @@ stdout  the picture, copied: for each video unit of the goggles a 4-byte big-end
         instead of waiting for the next start code.
 stderr  JSON lines in the gl_events format: `receive` (phase, size, fps, Mbit/s, recording, file, and
         `recordings`: the run's outcome of every ended recording as result/file/detail, with one 'refused'
-        entry per Record the run refused), `log`, `exit`.
+        entry per Record the run refused; plus `tile_warning`, once per incident, when this program switched
+        the share tile on but could not confirm it off again -- gui/recv/source.py `tile_warning`; the app
+        keeps it apart from the messages, in the user's language, until he dismisses it), `log`, `exit`.
 
 The receiving thread never waits for the app: units go to stdout through a short queue; when it is full a unit is
 dropped (counted as `pipe_dropped`) and the next ones wait for a unit with an SPS, where a decoder can start again.
@@ -423,10 +425,16 @@ class Controls:
         return out
 
 
-def status(session, source, pipe):
+def status(session, source, pipe, warned=None):
     """One `receive` line: the session's snapshot in the shape the app reads (GogglesLinkCore/ReceiveStatus.swift).
     Every recording's outcome of the run travels in `recordings` as it is reported (an adverse one stays the
-    line's pinned message until the next run, never hidden by a later saved one)."""
+    line's pinned message until the next run, never hidden by a later saved one).
+
+    gl-wp3-fix1 (T5): the share-tile warning rides as `tile_warning`, kept apart from the messages. `warned` is a
+    one-cell list with the incident number (gui/recv/source.py `tile_warn_seq`) already delivered to the app: the
+    warning is carried once per incident, never repeated on later lines (a repeated one would re-show the card the
+    user dismissed, and a second incident while the first is pending keeps the first text). Without `warned` the
+    pending warning rides every line."""
     snap = session.snapshot()
     message = snap['message'].rsplit('_msg_', 1)[-1]
     if message == 'no_ffmpeg':          # the window's "no preview" text; the app decodes by itself
@@ -437,6 +445,14 @@ def status(session, source, pipe):
             'via': getattr(source, 'via', ''), 'usb_problem': getattr(source, 'usb_problem', ''),
             'pipe_dropped': pipe.dropped}
     line.update(snap['stats'])
+    text = str(snap.get('tile_warning') or '')
+    if text:
+        seq = int(snap.get('tile_warn_seq') or 0)
+        if warned is None:              # a one-shot call reports what is pending
+            line['tile_warning'] = text
+        elif seq != warned[0]:          # a new incident (the source counts one per warning, text never repeated)
+            warned[0] = seq
+            line['tile_warning'] = text
     return line
 
 
@@ -485,18 +501,19 @@ def run(args, out, events, source, ffmpeg, controls, sleep=time.sleep, tick_s=TI
                              net=lambda: getattr(source, 'net', None) or 'no_adapter',
                              make_preview=lambda _ffmpeg, _hub: NoPreview())
     session.start()
+    warned = [0]                        # the share-tile incident the app was told about (status, gl-wp3-fix1 T5)
     try:
         while not controls.stop and session.running():
             for on in controls.take():
                 ok, _message, detail = session.set_record(on)
                 if not ok:
                     events.warn('Recording did not start. %s' % detail)
-            events.emit('receive', **status(session, source, pipe))
+            events.emit('receive', **status(session, source, pipe, warned))
             sleep(tick_s)
     finally:
         session.stop(wait=stop_wait_s)
         pipe.close()
-    final = status(session, source, pipe)
+    final = status(session, source, pipe, warned)
     events.emit('receive', **final)
     if unfinished(session):
         events.warn('The run is leaving with unfinished work: the receiver or a recording did not finish '

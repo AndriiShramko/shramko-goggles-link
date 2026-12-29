@@ -933,8 +933,10 @@ class FakeServiceGoggles:
     """What service_finder's `wrap` gives: the goggles in service mode as the relay and the share tile see them.
     test_binder answers like DJI's (tile off after power-on), the relay sends `units` paced at 50 a second."""
 
-    def __init__(self, units, want, tile=0):
+    def __init__(self, units, want, tile=0, off_ok=True, read_answers=None):
         self.units, self.want, self.tile = list(units), want, tile
+        self.off_ok = off_ok                              # False: the OFF set is refused (Album playback)
+        self.read_answers = list(read_answers) if read_answers else None   # one scripted READ answer per read
         self.commands, self.pushed, self.relays = [], [], []
         self.fed = 0
         self._remote = ''
@@ -945,8 +947,11 @@ class FakeServiceGoggles:
             return ('            5 : Format storage dev with index   \r\n            8 : Set parameter       \r\n'
                     '            9 : Get parameter       \r\n')
         if cmd == share_switch.READ_COMMAND:
-            return 'get param succeed: valInt %d valBool %d\n' % (self.tile, self.tile)
+            return (self.read_answers.pop(0) if self.read_answers
+                    else 'get param succeed: valInt %d valBool %d\n' % (self.tile, self.tile))
         if cmd in (share_switch.ON_COMMAND, share_switch.OFF_COMMAND):
+            if cmd == share_switch.OFF_COMMAND and not self.off_ok:
+                return 'cmd excute failed\n'
             self.tile = 1 if cmd == share_switch.ON_COMMAND else 0
             return 'cmd excute succeed\n'
         if cmd.startswith('sha256sum '):
@@ -1068,10 +1073,10 @@ class ServiceMode(unittest.TestCase):
         tile = [c for c in goggles.commands if 'test_binder' in c]
         self.assertEqual(tile, [share_switch.MENU_COMMAND, share_switch.READ_COMMAND, share_switch.ON_COMMAND,
                                 share_switch.READ_COMMAND, share_switch.MENU_COMMAND,
-                                share_switch.OFF_COMMAND])            # on at Start, back off at the end (it was off)
+                                share_switch.OFF_COMMAND, share_switch.READ_COMMAND])   # on at Start, back off, read back
         self.assertEqual(goggles.tile, 0)
         # the core's close() (gui/recv/source.py) deletes the relay from the goggles after the tile went back
-        self.assertEqual(goggles.commands[-2:], [share_switch.OFF_COMMAND,
+        self.assertEqual(goggles.commands[-3:], [share_switch.OFF_COMMAND, share_switch.READ_COMMAND,
                                                  'rm -f /data/local/tmp/ggl_lvrelay /data/local/tmp/ggl_lvrelay.tmp'])
         live = [e for e in events_of(self.err, 'receive') if e['phase'] == 'live']
         self.assertTrue(live)
@@ -1079,6 +1084,55 @@ class ServiceMode(unittest.TestCase):
         tile_logs = [e['text'] for e in events_of(self.err, 'log') if e['text'].startswith('share tile:')]
         self.assertEqual(tile_logs, ['share tile: switched on by this program (it was off)',
                                      'share tile: switched back off'])
+
+    def test_a_tile_not_confirmed_on_warns_once_in_the_status_lines_and_the_log(self):
+        # gl-wp3-fix1, defect 1: the ON lands but the confirming read never parses -- the tile may still be on. The
+        # helper delivers the warning in the `receive` lines (the app's card) and in its `log` (the command line).
+        units = make_units(30)
+        adb = FakeAdb('/app/bin/adb', service=True)
+        goggles = FakeServiceGoggles(units, self.want, tile=0,
+                                     read_answers=['get param succeed: valInt 0 valBool 0\n',
+                                                   'a torn answer without a state line\n'])
+        source = self.choose(self.already, adb, goggles)
+        self.assertIsInstance(source, AdbLiveSource)
+        out = Output()
+        args = gl_receive.parse_cli(['--folder', self.folder])
+        thread = threading.Thread(target=lambda: gl_receive.run(args, out, self.events, source, None, self.controls,
+                                                                tick_s=0.1, stop_wait_s=20), daemon=True)
+        thread.start()
+        end = time.monotonic() + 15
+        while goggles.fed < len(units) and time.monotonic() < end:
+            time.sleep(0.05)
+        time.sleep(0.4)
+        self.controls.request_stop()
+        thread.join(30)
+        self.assertFalse(thread.is_alive())
+        warned = [e for e in events_of(self.err, 'receive') if e.get('tile_warning')]
+        self.assertEqual(len(warned), 1)                           # one incident: one status line, never repeated
+        self.assertIn('may still be on', warned[0]['tile_warning'])
+        tile_logs = [e['text'] for e in events_of(self.err, 'log') if e['text'].startswith('share tile:')]
+        self.assertEqual(len(tile_logs), 1)                        # ... and one line on the command line (the log)
+        self.assertIn('may still be on', tile_logs[0])
+        tile = [c for c in goggles.commands if 'test_binder' in c]
+        self.assertEqual(tile, [share_switch.MENU_COMMAND, share_switch.READ_COMMAND, share_switch.ON_COMMAND,
+                                share_switch.READ_COMMAND])        # never an OFF: the switch-on stayed unconfirmed
+        self.assertEqual(goggles.tile, 1)
+
+    def test_the_tile_warning_rides_a_status_line_once_per_incident(self):
+        # the once-per-incident cell of gl_receive.status: repeated lines do not repeat the warning; a new incident
+        # (the pair's number, not its text) rides again, even after the user dismissed the first in the app
+        snap = {'phase': 'live', 'message': 'shell.rx_msg_live', 'detail': '', 'recording': False, 'record_file': '',
+                'folder': '/x', 'stats': {}, 'tile_warning': 'share tile: ... it may still be on', 'tile_warn_seq': 1}
+        session = types.SimpleNamespace(snapshot=lambda: dict(snap))
+        source, pipe = types.SimpleNamespace(via='adb', usb_problem=''), types.SimpleNamespace(dropped=0)
+        warned = [0]
+        self.assertEqual(gl_receive.status(session, source, pipe, warned)['tile_warning'], snap['tile_warning'])
+        for _ in range(3):
+            self.assertNotIn('tile_warning', gl_receive.status(session, source, pipe, warned))
+        snap['tile_warn_seq'] = 2                     # a second incident (the pending text is kept, never replaced)
+        self.assertEqual(gl_receive.status(session, source, pipe, warned)['tile_warning'], snap['tile_warning'])
+        snap['tile_warning'] = ''                     # dismissed / all off again: nothing rides
+        self.assertNotIn('tile_warning', gl_receive.status(session, source, pipe, warned))
 
     def test_the_tile_commands_are_exactly_the_fixed_ones(self):
         goggles = FakeServiceGoggles([], self.want, tile=0)

@@ -391,6 +391,14 @@ class ServiceGoggles:
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 bufsize=0, env=self._env, creationflags=self._flags)
 
+    def identity(self):
+        """The (serial, transport) that pins this connection to one goggles in service mode: what the share-tile
+        duty belongs to. None when there is no adb behind this (a bare test fake)."""
+        adb = self._adb
+        if adb is None:
+            return None
+        return (getattr(adb, 'serial', None), getattr(adb, 'transport', None))
+
 
 _ADB_PATH = []
 
@@ -446,7 +454,9 @@ class AdbLiveSource(Source):
     close(): the local adb process ends, the relay on the goggles ends with its stdout (never a kill by PID), the
     tile goes back (below), then REMOVE_COMMAND deletes the relay and its .tmp (a failure is a log line only).
     The share tile (gui/recv/share_switch.py): open() switches it on when it is off, close() switches it back off
-    only when open() did; on any failure the tile stays as it is (the tile-off and share-paused messages remain)."""
+    only when open() did and only on the same goggles and connection; on any failure the tile stays as it is (the
+    tile-off and share-paused messages remain), and a "this program may have left it on" is the `tile_warning` the
+    window and the Mac app keep until the user dismisses it (T5, gl-wp3-fix1)."""
 
     name = 'adb'
     via = 'adb'
@@ -481,6 +491,10 @@ class AdbLiveSource(Source):
         self.confirmed = False
         self.copied = False             # open() copied the relay to the goggles (it was missing or other bytes)
         self._placed = False            # open() reached the relay file on the goggles: close() removes it
+        self._lost = False              # the relay pipe ended (the adb link was lost) since the last open()
+        self.tile_warning = ''          # T5: this program switched the share tile on but could not confirm it off
+        self.tile_warn_seq = 0          # T5: the incidents so far; a reader tells a new one from one already shown
+        self._warn_lock = threading.Lock()
 
     def ready(self):
         find = self._find or find_service_goggles
@@ -508,12 +522,16 @@ class AdbLiveSource(Source):
         helper = self._helper or relay_path()
         self._relay_bytes_ok(helper)
         self._placed = True             # from here on close() removes the relay from the goggles
+        self._lost = False
         try:
             self._place(adb, helper)
             self._had_video = False
             if self._switch_share:
-                if self._share is None:
-                    self._share = ShareSwitch(adb)
+                if self._share is None or self._share._goggles is not adb:
+                    old = self._share
+                    if old is not None and old.switched:     # a different goggles/connection: never carry the duty
+                        old.abandon()
+                    self._share = ShareSwitch(adb, warn=self._tile_warn)
                 self._share.switch_on()
             self.restart()
         except Exception:
@@ -543,8 +561,29 @@ class AdbLiveSource(Source):
             raise OSError(str(error)) from None
 
     def _share_back(self):
-        if self._share is not None:
-            self._share.switch_back()
+        share = self._share
+        if share is None:
+            return
+        if self._lost:
+            share.abandon()             # the link was lost: no tile command (T2), the warning instead (T5)
+        else:
+            share.switch_back()
+
+    def _tile_warn(self, text):
+        """T5: the share tile was switched on but could not be confirmed off again. One incident = one number and one
+        run-log line; a warning still pending is never cleared or replaced by another — it stands until the user
+        dismisses it (clear_tile_warning), and the next incident after that warns again. The window and the Mac app
+        read `tile_warning` and `tile_warn_seq`."""
+        with self._warn_lock:
+            self.tile_warn_seq += 1
+            if not self.tile_warning:
+                self.tile_warning = text
+
+    def clear_tile_warning(self):
+        """The user dismissed the share-tile warning (T5). Nothing else clears it: not a new Start, not a later
+        success, not another message, not another warning."""
+        with self._warn_lock:
+            self.tile_warning = ''
 
     def _start(self):
         proc = self._adb.exec_out(RELAY_COMMAND)
@@ -598,6 +637,7 @@ class AdbLiveSource(Source):
         except queue.Empty:
             return None
         if chunk is None:
+            self._lost = True
             raise OSError('the relay on the goggles ended (adb exec-out closed)')
         self._buffer += chunk
         try:

@@ -15,7 +15,9 @@ literals, none built from any input. Menu items 9 (get) and 8 (set) only; never 
 exactly "8 : Set parameter" and "9 : Get parameter" (each once; spaces collapsed): another firmware could
 number its items differently. No write to /system,
 no property set, no process signalled. Any failure (no test_binder, another menu, output that does not parse, a
-refusal, a timeout) leaves the tile as it is and writes one line to the run log.
+refusal, a timeout) leaves the tile as it is and writes one line to the run log. When the ON went out but no read
+confirms the tile off again, the tile may be on: that is never silent — the warning (T5, gl-wp3-fix1) is raised
+once, in the window, the Mac app and the run log.
 """
 import re
 
@@ -59,6 +61,8 @@ def _text(out):
 
 def _reason(text):
     """A short printable reason from test_binder's or adb's answer (the line naming the failure), for the log."""
+    if len(_STATE.findall(text)) > 1:
+        return 'several state results in one answer'
     for line in text.splitlines():
         if _REASON.search(line):
             line = ''.join(ch if ' ' <= ch <= '~' else '?' for ch in line.strip())
@@ -68,12 +72,27 @@ def _reason(text):
 
 class ShareSwitch:
     """switch_on() at the source's open(), switch_back() at its close(): the tile goes back off only when
-    switch_on() was the one that switched it on (confirmed by a second read)."""
+    switch_on() was the one that switched it on (confirmed by a second read), and only on the same goggles and
+    connection. A different pair later, or a link lost before Stop, is never sent a tile command on the strength of
+    it (T2, T3); instead the warning (T5) is raised once, through `warn`, and kept in `.warning`."""
 
-    def __init__(self, goggles, log=None):
+    def __init__(self, goggles, log=None, warn=None):
         self._goggles = goggles
         self._log = log or run_log
+        self._warn = warn or (lambda _text: None)
         self.switched = False           # this program switched the tile on and has not switched it back yet
+        self._on = None                 # the (serial, transport) of the goggles+connection switched on, else None
+        self.warning = ''               # T5: set once when switched on but could not be confirmed off again
+
+    def _identity(self):
+        ident = getattr(self._goggles, 'identity', None)
+        return ident() if callable(ident) else None
+
+    def _warn_text(self, text):
+        self._log(text)             # every incident reaches the command line (the run log) with one line (T5)
+        if not self.warning:        # a pending warning is never cleared or replaced by a later one (T5)
+            self.warning = text
+        self._warn(text)            # the source's `tile_warning` (the window and the Mac app; it keeps the first)
 
     def _send(self, cmd):
         if cmd not in COMMANDS:
@@ -99,17 +118,24 @@ class ShareSwitch:
         return False
 
     def _read(self):
-        """(state, answer): 1 on, 0 off, None not known."""
+        """(state, answer): 1 on, 0 off, None not known. An answer with several state results is never a state (T6)."""
         text = self._send(READ_COMMAND)
-        found = _STATE.search(text)
-        return (int(found.group(1)) if found else None), text
+        found = _STATE.findall(text)
+        return (int(found[0]) if len(found) == 1 else None), text
 
     def _set(self, cmd):
+        """True only for one clean success (T6): exactly one `cmd excute succeed` and no failure line, never a partial
+        or several-result answer."""
         text = self._send(cmd)
-        return _SET_OK in text, text
+        return text.count(_SET_OK) == 1 and not _REASON.search(text), text
 
     def switch_on(self):
-        """Switch the tile on when it is off. True when it is on now (it was, or this call switched it)."""
+        """Switch the tile on when it is off. True when it is on now (it was, or this call switched it).
+
+        gl-wp3-fix1: the ON went out — then the tile is re-read for sure. It reads 0: the ON did not take (a refusal
+        says why, with one log line, no warning). It reads 1: the switch-on is confirmed, the duty for Stop is taken
+        (no warning). The state cannot be read back: the tile may be on, which is never silent — the warning (T5)
+        is raised once, with one log line, and an OFF is never sent for a switch-on that was not confirmed."""
         if not self._menu_ok():
             return False
         state, text = self._read()
@@ -119,24 +145,68 @@ class ShareSwitch:
         if state == 1:
             return True
         ok, text = self._set(ON_COMMAND)
-        if not ok:
-            self._log('share tile: switching on refused (%s); left off' % _reason(text))
+        state, rtext = self._read()         # the confirming read: after the ON, never skipped
+        if state == 1:                      # confirmed on by re-reading: this call switched it on (also T1)
+            self.switched = True
+            self._on = self._identity()
+            self._log('share tile: switched on by this program (it was off)')
+            return True
+        if state == 0:                      # confirmed off: the ON did not take, and the tile is off for sure
+            if not ok:
+                self._log('share tile: switching on refused (%s); left off' % _reason(text))
+            else:
+                self._log('share tile: the switch-on was answered, but the tile reads off again; left off')
             return False
-        state, text = self._read()
-        if state != 1:
-            self._log('share tile: switched on but reads %s (%s)' % (state, _reason(text)))
-            return False
-        self.switched = True
-        self._log('share tile: switched on by this program (it was off)')
-        return True
+        self._warn_text('share tile: this program sent the switch-on but the tile could not be read back (%s); '
+                        'it may still be on' % _reason(rtext))
+        return False
 
     def switch_back(self):
-        """Switch the tile off again, only when switch_on() switched it on."""
+        """Switch the tile off again, only when switch_on() switched it on, once, and only on the same goggles and
+        connection it switched on (T1, T3). Any refusal or failure leaves the tile as it is with one log line (T4)
+        and, because it cannot be confirmed off, the warning (T5).
+
+        gl-wp3-fix2: a clean OFF reply is only the command's acknowledgement, not the state. After it the tile is
+        read back once (the existing bounded READ_COMMAND) while the same goggles and connection are still
+        established; only an unambiguous 0 is "switched back off". A tile that reads on, that cannot be read back,
+        or that cannot safely be read (the link or identity changed), raises the warning (T5) once with one log
+        line, and an OFF is never sent a second time."""
         if not self.switched:
             return
         self.switched = False
+        if self._on is not None and self._identity() != self._on:
+            self._warn_text('share tile: this program switched it on, but this is no longer the same goggles and '
+                            'connection; it was left as it is')
+            return
         if not self._menu_ok():
+            self._warn_text('share tile: this program switched it on but could not read the tile menu to switch it '
+                            'back off; it may still be on')
             return
         ok, text = self._set(OFF_COMMAND)
-        self._log('share tile: switched back off' if ok else
-                  'share tile: switching back off failed (%s); left on' % _reason(text))
+        if not ok:
+            self._warn_text('share tile: this program switched it on but switching it back off failed (%s); it may '
+                            'still be on' % _reason(text))
+            return
+        # the read-back of gl-wp3-fix2: only while the same goggles and connection are still established
+        if self._on is not None and self._identity() != self._on:
+            self._warn_text('share tile: this program switched it off but the goggles and connection changed before '
+                            'it could be read back; it may still be on')
+            return
+        state, rtext = self._read()
+        if state == 0:
+            self._log('share tile: switched back off')
+            return
+        if state == 1:
+            self._warn_text('share tile: this program switched it off but the tile reads on again; it may still be on')
+            return
+        self._warn_text('share tile: this program switched it off but the tile could not be read back (%s); it may '
+                        'still be on' % _reason(rtext))
+
+    def abandon(self):
+        """The goggles link was lost (or replaced) while the tile was still switched on by this program: the duty
+        cannot be met. The warning (T5) is raised once and no tile command is sent (T2)."""
+        if not self.switched:
+            return
+        self.switched = False
+        self._warn_text('share tile: this program switched it on but the goggles link was lost before Stop, so it '
+                        'could not be switched back off; the goggles may still share their liveview')

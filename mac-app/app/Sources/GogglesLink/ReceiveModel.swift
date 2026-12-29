@@ -25,6 +25,11 @@ final class ReceiveModel {
     private(set) var lastText = ""
     /// The helper ended with a problem it could not describe in a status line.
     private(set) var endedBadly = false
+    /// The "share tile may still be on" warning (T5, gl-wp3-fix1): kept apart from the status line, and kept, word
+    /// for word, until the user dismisses it. A new Start's fresh status, a later success, another message or
+    /// another warning never clears or replaces it; the helper sends each incident once, so the dismissed card
+    /// stays out and the next incident warns again.
+    private(set) var tileWarning = ""
 
     let feeder = LiveVideoFeeder()
     private var process: ReceiveProcess?
@@ -65,6 +70,11 @@ final class ReceiveModel {
         process?.requestStop()
     }
 
+    /// The warning card's Dismiss: the warning goes and does not come back for that incident.
+    func dismissTileWarning() {
+        tileWarning = ""
+    }
+
     func setRecording(_ on: Bool) {
         guard canRecord else { return }
         process?.setRecording(on)
@@ -79,6 +89,9 @@ final class ReceiveModel {
         case .status(let new):
             status = new
             isListening = true
+            if !new.tileWarning.isEmpty && tileWarning.isEmpty {
+                tileWarning = new.tileWarning       // the pending one stands; a second incident never replaces it
+            }
         case .log(let text):
             Self.logger.info("\(text, privacy: .public)")
         case .unparsed(let text):

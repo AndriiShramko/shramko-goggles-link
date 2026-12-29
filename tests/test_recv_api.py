@@ -14,8 +14,9 @@ from gui.recv import session as session_mod
 from gui.recv.source import Source
 
 STATE_KEYS = {'phase', 'message', 'detail', 'vars', 'preview_url', 'recording', 'record_file', 'folder', 'stats',
-              'can_start', 'net', 'source', 'sources', 'step', 'fallback', 'recordings'}   # step, fallback: G8
-              # 59c28050 F1/F2a; recordings: every ended recording's result
+              'can_start', 'net', 'source', 'sources', 'step', 'fallback', 'recordings',
+              'tile_warning'}   # step, fallback: G8 59c28050 F1/F2a; recordings: every ended recording's
+              # result; tile_warning: gl-wp3-fix1 (T5, kept apart)
 STATS_KEYS = {'width', 'height', 'fps', 'mbps', 'pictures', 'dropped', 'seconds'}
 
 

@@ -167,6 +167,27 @@ struct ReceiveStreamTests {
         #expect(ReceiveLine.parse(line: "Traceback (most recent call last):") == .unparsed("Traceback (most recent call last):"))
     }
 
+    @Test("Die Kachel-Warnung der Statuszeile (T5): nur wenn der Helfer sie sendet")
+    func parsesTileWarning() {
+        let with = #"{"v":1,"event":"receive","phase":"waiting_picture","message":"waiting_picture","detail":"","#
+            + #""tile_warning":"share tile: this program sent the switch-on but the tile could not be read back; "#
+            + #"it may still be on"}"#
+        guard case .status(let warned) = ReceiveLine.parse(line: with) else {
+            Issue.record("not a status line")
+            return
+        }
+        #expect(warned.tileWarning.hasPrefix("share tile:"))
+        #expect(warned.tileWarning.contains("may still be on"))
+
+        let without = #"{"v":1,"event":"receive","phase":"live","message":"live"}"#
+        guard case .status(let clean) = ReceiveLine.parse(line: without) else {
+            Issue.record("not a status line")
+            return
+        }
+        #expect(clean.tileWarning.isEmpty)      // the key is optional: no warning stays an empty card
+        #expect(ReceiveStatus().tileWarning.isEmpty)
+    }
+
     @Test("Der Empfänger startet mit demselben Python wie der Sender")
     func receiveCommand() throws {
         let toolchain = Toolchain(paths: [
