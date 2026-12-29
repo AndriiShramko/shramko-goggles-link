@@ -14,6 +14,7 @@
     goggles: {devices: () => ok({devices: [], selected: null}), select: () => ok(), pose: () => Promise.resolve({ok: false})},
     update: {state: () => ok({newer: false})},
     report: {build: () => ok({ticked: [], groups: {}, preview: '', sha256: 'x', summary: []})},
+    argates: {state: () => ok({card: true, link: 'https://example.invalid/', repo: 'https://example.invalid/r'}), open: () => ok(), hide_card: () => ok()},
     moves: {state: () => ok({card: true, guide: 'https://moves.flyreelstudio.eu/llms.txt'}), news: () => ok({items: []}),
             open: () => ok(), hide_card: () => ok()},
     sim: {links: () => ok({links: {}}), state: () => ok({})},

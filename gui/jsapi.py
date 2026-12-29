@@ -368,6 +368,27 @@ class MovesApi:
         raise NotImplementedError
 
 
+class ArGatesApi:
+    """1.10.3 (gui/argates.py): AR gates, the author's open project Shramko FPV AR. Never touches the goggles and reads no
+    network. Contract default: nothing to show, so a window without the lane has no card."""
+
+    def state(self, lang='en'):
+        """ok(card=bool (the card on Home is shown until the person closes it), link=url (what people share: the video
+        on YouTube, else the project's page in `lang`: the screen shows and copies it), repo=url (the repository, for the sentence the person
+        gives to their own agent))."""
+        raise NotImplementedError
+
+    def hide_card(self):
+        """The person closed the card on Home: kept in the window's settings. ok(card=False) | fail('not_saved', ...)."""
+        raise NotImplementedError
+
+    def open(self, kind, lang='en'):
+        """Open the whitelisted `kind` (gui/argates.KINDS: 'code', 'tasks', 'page', 'video' and the networks 'facebook',
+        'whatsapp', 'telegram', 'x', 'reddit') in the default browser; the page never passes a URL.
+        ok(kind=..., url=...) | fail('unknown' | 'no_browser', ...)."""
+        raise NotImplementedError
+
+
 class CommunityApi:
     """Lane D (gui/community.py). Read-only data; the one network read is COMMUNITY_FEED_URLS."""
 
@@ -561,7 +582,7 @@ class Desktop:
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
     def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None,
-                 analog=None, receive=None, moves=None):
+                 analog=None, receive=None, moves=None, argates=None):
         self.home = home
         self.goggles = goggles
         self.report = report
@@ -569,6 +590,7 @@ class Desktop:
         self.community = community if community is not None else CommunityApi()
         self.update = update if update is not None else UpdateApi()
         self.moves = moves if moves is not None else MovesApi()
+        self.argates = argates if argates is not None else ArGatesApi()
         self.receive = receive if receive is not None else ReceiveApi()     # lane 181-recv: Goggles -> PC tab
         self._session = session
         self._version = version
@@ -601,7 +623,8 @@ class Desktop:
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi, 'moves': MovesApi}
+              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi, 'moves': MovesApi,
+              'argates': ArGatesApi}
 
 
 def public_methods(cls):
