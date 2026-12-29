@@ -135,11 +135,11 @@ class RawWriter:
                 data = parts[0] if len(parts) == 1 else b''.join(parts)
                 self._file.write(data)
                 self.written += len(data)
-            except OSError as error:
+            except Exception as error:
                 self._first('writing the file failed: %s' % error)
         try:
             self._file.close()                      # flushes what the buffer still holds; may fail too
-        except OSError as error:
+        except Exception as error:
             self._first('closing the file failed: %s' % error)
         with _ENDED_LOCK:
             _ENDED.discard(self)
