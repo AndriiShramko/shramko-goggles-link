@@ -36,6 +36,16 @@ words spoke of the cable and the port. wtfosG3 was not named.
   back. No report shows this.
 - Nothing here ran against goggles.
 
+## What was run
+
+- `tests/test_b135_wtfos_link_lost.py`: 25 passed; on the launcher, `foreign_mods.py` and `deploy_goggles3.py` of 96ac35d6 18 of them
+  fail and the runs without wtfosG3 pass. 26 mutations: 25 noticed. The other one kept the old memo but cleared its state, so the
+  next look wrote the flag anew; keeping the memo whole is noticed.
+- The 88 test files that name LINK_DROP, SETUP_LINK_LOST, foreign_mods or i18n, with the window tests in Chrome: 2437 passed,
+  59 skipped, 4 failed (`tests/test_gui_u162_res.py`, "no harness output"; the same 4 fail on 96ac35d6 on this PC).
+- The 4 other window test files: 42 passed. 90 files around the coexist gate, SESSION and the rounds: 1627 passed, 22 skipped.
+- Gate LINKS: passed. The whole suite was not run (CI).
+
 ## Cost notes
 
 Most turns went to reading the launcher's rounds and the fakes of four test files. The negative control passed at first only
