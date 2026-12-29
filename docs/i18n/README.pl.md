@@ -413,9 +413,8 @@ Alternatywnie, możesz samodzielnie skompilować i uruchomić oprogramowanie z k
 git clone https://github.com/AndriiShramko/shramko-goggles-link
 cd shramko-goggles-link
 
-# 2. Kompilacja odbiornika dla gogli (wymaga Android NDK w wersji r26 lub nowszej)
-#    (najpierw pobierz wymagane zewnętrzne źródła za pomocą skryptu: scripts/fetch_upstreams.ps1)
-bash goggles-mods/build.sh
+# 2. Python, FFmpeg, adb: docs/your-own-copy.md, "What you need"
+python -m pip install pyusb==1.2.1 pywebview==6.2.1
 
 # 3. Podłącz gogle DJI Goggles 3 przez USB i uruchom program startowy (launcher)
 python shramko_goggles_link.py

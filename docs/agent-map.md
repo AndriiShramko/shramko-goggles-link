@@ -4,6 +4,8 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 
 | Area | Where | Function or note |
 |---|---|---|
+| A person's own copy, repaired on their PC | `docs/your-own-copy.md` | what is needed, with versions (the one list); what such a copy may change; `__build__` in `shramko_goggles_link.py`; tests `tests/test_1103_own_copy_docs.py` |
+| What the person sees → cause → place in the code | `docs/known-faults.md` | at most 15 rows, each with its test and source; a repair that people met gets its row here |
 | Launcher, one entry for the user | `shramko_goggles_link.py` | `main()`, `run()`; service-mode step `reach_service_mode()`; waiting for goggles `AbsentWait`; `--restore-usb` = `restore_usb()` |
 | Windows USB driver (WinUSB bind, PnP list) | `orchestrator/winpnp.py` | `list_goggles()`, `usb_nodes()`, `bind_winusb()`, `other_dji()`, `close_dji_assistant()` |
 | USB access, model detect, ADB enable | `orchestrator/goggles_usb.py` | `detect()` reads the model only; `enable()` turns ADB on |
@@ -26,7 +28,7 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 | H.264 Annex-B splitting | `eyepiece-pc/annexb.py` | access units at AUD, IDR detection |
 | Sender self-test, no goggles | `eyepiece-pc/selftest.py` | `--source test --frames 300` |
 | Waiting and reconnect simulation | `scripts/simulate_waiting.py` | no goggles needed |
-| Receiver on the goggles (C, Android NDK) | `goggles-mods/` | `build.sh`; checksums in `goggles-mods/dist/SHA256SUMS.txt` |
+| Receiver on the goggles (C, Android NDK) | `goggles-mods/` | `build.sh` (needs `NDKBIN`, Android NDK r26d); the built files are committed, checksums in `goggles-mods/dist/SHA256SUMS.txt` |
 | Upstream sources | `scripts/fetch_upstreams.ps1`, `THIRD_PARTY.md` | pinned commits |
 | N3 analog-video foundation (OpenDJI / AnalG3N) | `docs/research/n3/N3_ANALOG_VIDEO.md` | open-source analog FPV on the N3: OpenDJI (MIT) = N3 root + Sparrow2 SDR raw I/Q (Live on fw 0900); AnalG3N (GPL-3.0) = FM/MRC demodulator. Live analog video on the N3 is the open gap — read before planning N3 analog work; do not rebuild from scratch |
 | Installer build (the lead only, G7) | `packaging/`, `scripts/build_onefile.ps1` (called by the lead's release command) | PyInstaller spec, version info; FFmpeg pin `packaging/ffmpeg_pin.py` (build stops unless SHRAMKO_FFMPEG has the SHA-256 of `packaging/licenses/ffmpeg-SOURCE.txt`; the gates' Shutter Encoder FFmpeg is refused, so build in a shell without it), tests `tests/test_ffmpeg_pin.py` |
