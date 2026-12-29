@@ -118,6 +118,8 @@ def young(age):
     ({'t5d': ['mode=1', 'locked=0', 'freq='], **young(5)}, 'B1_o4'),
     ({'t5d': ['mode=1', 'locked=1', 'freq_mhz=5800'], **young(40)}, 'B1_o4'),
     ({'t5d': ['mode=1', 'locked=1', 'freq_mhz=5800'], **young(5)}, 'B2'),
+    ({'t5e': 'b00t-1'}, 'B1_on'),                          # the O4 radio is in the analog state, no service runs
+    ({'lock': [flock(SL), flock(VI)]}, 'B10'),             # an install holds /vendor beside the live session
     ({'t5d': ['mode=1', 'locked=1', 'freq=5800'], **young(40)}, 'B1_o4'),
     ({'session': 'mode=boot tgd=500 ui=600 started=1 healthy=0 dir=v1'}, 'B2'),
     ({'t5d': ['mode=1', 'locked=1', 'freq=5800'], 'session': 'mode=boot tgd=500 ui=600 started=1 healthy=0 dir=v1',
@@ -140,6 +142,10 @@ def test_b_states(over, code):
     d, sh, _ = run(base(**over))
     assert d == code and zero_writes(sh)
     assert code in tc.TEXTS and 'Nothing was changed' in tc.TEXTS[code] or code in ('B8',)
+
+
+def test_a_radio_marker_of_an_earlier_power_on_counts_as_off():
+    assert run(base(t5e='b00t-0'))[0] == 'C' and run(base())[0] == 'C'
 
 
 def test_b7_ram():

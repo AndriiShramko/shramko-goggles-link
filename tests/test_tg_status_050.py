@@ -34,7 +34,15 @@ def test_the_line_is_read_when_the_json_is_only_an_error(word, want, nl):
     assert tc.status_ram(text.replace('\n', nl)) is want
 
 
+@pytest.mark.parametrize('word, want', [('no', False), ('yes', True)])
+def test_the_lines_alone_are_read_the_same_way(word, want):
+    """0.6.0 drops the JSON object."""
+    assert tc.status_ram(LINES.replace('ram: no', 'ram: ' + word)) is want
+
+
 @pytest.mark.parametrize('text', [
+    LINES.replace('installed: yes', 'installed: no'),           # the lines alone, nothing installed
+    LINES.replace('ram: no\n', ''),                             # the lines alone, cut
     ERR,                                                        # no lines at all
     LINES.replace('ram: no\n', '') + ERR,                       # the line is missing
     LINES.replace('ram: no', 'ram: ?') + ERR,                   # another word

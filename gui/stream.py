@@ -104,7 +104,7 @@ WTFOS_RUNNING_TEXT = ('wtfosG3 / ThirdParty is still running on these goggles, a
 # the same words; tests/test_gui_keep_screen_172.py pins them) instead of the Remove text. The page (shell.html
 # analogPause) shows it with Continue / Cancel; Continue = home.pause_analog(True), then the same start again.
 ANALOG_PAUSE_TEXT = ("These goggles have Analog FPV (Permanent). The PC screen pauses it: ANALOG leaves the goggles' "
-                     'menu until you switch the goggles off and on. Continue?')
+                     'menu until you switch the goggles off and on. A running hotspot or Screen Cast ends too. Continue?')
 ANALOG_PAUSE_CODE = 'analog_pause'
 # 1.8.0 B-001: the launcher stopped after LINK_DROP_MAX short connections in a row (its LINK_DROP_TEXT, the goggles
 # stopped first); the end carries this code and the page offers Try again (the bar's Start with the same settings)

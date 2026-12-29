@@ -68,6 +68,8 @@ TG_STATE = ' '.join((
     # T5d: absent reads as mode 0, as tinkerglass reads it (entry.c:396,468,480 `conf[0] = 0`); unreadable = doubt
     'C=$D/data/analog/analog.conf; if [ ! -e $C ]; then echo t5d_rc=absent;',
     'elif sed "s/^/t5d./" $C 2>/dev/null; then echo; echo t5d_rc=0; else echo; echo t5d_rc=unread; fi;',
+    # T5e: analog 0.9.0 keeps this boot's id here while the O4 radio is in the analog state (entry.c g_radio)
+    'echo "t5e=$(head -n 1 $D/data/analog/radio 2>/dev/null)"',
     'echo "sel=$(getenforce 2>&1)"; echo "enf=$(cat /sys/fs/selinux/enforce 2>&1)";',
     'echo "p_boot=$(getprop init.svc.tinkerglass_boot)"; echo "p_tg=$(getprop init.svc.tinkerglass)";',
     'echo "p_ui=$(getprop init.svc.dji_glasses)"; echo "p_sdrs=$(getprop init.svc.dji_sdrs_agent)";',
@@ -125,7 +127,7 @@ TEXTS = {
                    'power-on. This run writes nothing to it.'),
     # stage C2: the handover through `tgd stop` (P1, E1 and R1 are "by code" until G8 steps 8-9 pass)
     'P1': ("These goggles have Analog FPV (Permanent). The PC screen pauses it: ANALOG leaves the goggles' menu until "
-           'you switch the goggles off and on. Continue?'),
+           'you switch the goggles off and on. A running hotspot or Screen Cast ends too. Continue?'),
     'P1_no': 'Analog FPV was left running, so the PC screen did not start. ' + SAME,
     # review minor 2: the window has no P1 dialog yet (wiring debt, UI stage); its "no" was nobody's answer
     'P1_win': ('These goggles have Analog FPV (Permanent). The window cannot pause it yet, so the PC screen did not '
@@ -272,6 +274,7 @@ def parse_tg_state(text):
     st['t5b_state'] = dict(_KV.findall(t5b)).get('state') if t5b else None
     st['t5b_age'] = _num(kv.get('t5b_age'))
     st['t5d'] = dict(kv_ for line in lists['t5d'] for kv_ in _KV.findall(line))
+    st['t5e'] = (kv.get('t5e') or '').strip()
     st['t5d_rc'] = kv.get('t5d_rc')        # '0' read, 'absent' (mode 0, as tinkerglass reads it), else doubt
     st['t5c'] = bool(st['analog_view']) or (st['svlock_ino'] is not None and st['svlock_ino'] in st['locks'])
     for name, bad in (('complete', not st['complete']), ('uptime', st['uptime'] is None),
@@ -288,6 +291,8 @@ def analog_state(st):
     if st['t5c']:
         fresh = st['t5b_state'] == 'viewing' and st['t5b_age'] is not None and -1 <= st['t5b_age'] <= FRESH_S
         return 'live' if fresh else 'on'
+    if st['boot_id'] and st.get('t5e') == st['boot_id']:
+        return 'on'         # no service, but the O4 radio is still in the analog state: after a stop nobody puts it back
     d = st['t5d']
 
     def on(k):
@@ -360,6 +365,8 @@ def status_ram(out):
             return _ram_line(text) if 'ram' not in obj else None
         ram = obj.get('ram')
         return ram if isinstance(ram, bool) else None
+    if re.search(r'^installed: ', text, re.M):     # 0.5.0's lines without the JSON (it goes in 0.6.0), or a cut answer
+        return _ram_line(text)
     m = re.search(r'\bram\s*[=:]\s*(true|false|yes|no|1|0)\b', text, re.I)
     return None if m is None else m.group(1).lower() in ('true', 'yes', '1')
 
@@ -416,6 +423,8 @@ def decide(st, wd_sha, ram=None):
             return {'live': 'B1', 'on': 'B1_on', 'chosen': 'B1_o4'}[a]
         if ses.get('healthy') != '1' or a == 'due':
             return 'B2'
+        if st['vendor_ino'] is not None and st['vendor_ino'] in st['locks']:
+            return 'B10'    # an install, update or removal holds /vendor beside the session: never `tgd stop` into it
         return 'C'
     if st['props']['p_tg'] == 'running' or (st['props']['p_ui'] == 'stopped'
                                             and not any(u['ours'] for u in st['uis'])):
@@ -883,12 +892,12 @@ POLL_S = 2.0
 _SAFE_ID = re.compile(r'[0-9A-Za-z-]+')
 
 
-def tg_stop_cmd(st, data=TG_DATA, tgd=TGD, marker=MARKER, proc='/proc'):
+def tg_stop_cmd(st, data=TG_DATA, tgd=TGD, marker=MARKER, proc='/proc', vendor='/vendor'):
     """Rule S as one shell text for the session `st` read (decision C), or None when its fields are not plain ids.
 
     Prints S_BEGIN first; re-reads T3 and T5 and refuses (REFUSED_<code>, nothing written, nothing stopped) unless it is
-    the same live boot session, healthy, no picture, analog not on and not chosen, and no marker of ours for this
-    boot_id (tgd stop is never sent twice in one power-on); then writes the marker (boot_id + session line) and runs
+    the same live boot session, healthy, no picture, analog not on and not chosen, the O4 radio not in the analog
+    state, no install holding /vendor, and no marker of ours for this boot_id (tgd stop is never sent twice in one power-on); then writes the marker (boot_id + session line) and runs
     `ulimit -c 0; <tgd> stop`; prints S_END rc=<n> last. The paths are parameters only for the shell tests."""
     ses, boot = st.get('session') or {}, st.get('boot_id') or ''
     p, q = ses.get('tgd', ''), ses.get('ui', '')
@@ -909,6 +918,8 @@ def tg_stop_cmd(st, data=TG_DATA, tgd=TGD, marker=MARKER, proc='/proc'):
         f'if [ -n "$A" ] || {{ [ -n "$I" ] && grep -Eq "FLOCK.*:$I( |$)" {proc}/locks; }}; then',
         'case "$(head -n 1 $D/data/analog/analog.status 2>/dev/null)" in *state=viewing*) r B1;; *) r B1_on;; esac;',
         'fi;',
+        f'[ "$(head -n 1 $D/data/analog/radio 2>/dev/null)" = "{boot}" ] && r B1_on;',
+        f'V=$(stat -c %i {vendor} 2>/dev/null); [ -n "$V" ] && grep -Eq "FLOCK.*:$V( |$)" {proc}/locks && r B10;',
         'C=$D/data/analog/analog.conf; if [ -e $C ]; then M=$(sed -n "s/^mode=//p" $C 2>/dev/null) || r B3;',
         'M=$(echo "$M" | head -n 1); [ "${M:-0}" = 0 ] || r B1_o4; fi;',
         'case " $S " in *" healthy=1 "*) ;; *) r B2;; esac;',
