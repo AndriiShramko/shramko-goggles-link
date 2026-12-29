@@ -100,6 +100,11 @@ LINK_DROP_TEXT = ('The connection to the goggles kept ending soon after the star
                   'USB-C cable,\n  switch the goggles off and on, then run this program again.')
 LINK_DROP_LAST = ('Leave this window open: when the goggles are back, this program stops the receiver on them and '
                   'ends. It does not start the picture again.')
+# B-135: shramko_goggles_link.WTFOS_LINK_LOST_TEXT. Its 14 non-English values are machine translations until a native
+# speaker checks them
+WTFOS_LINK_LOST_TEXT = ('wtfosG3 / ThirdParty is running on these goggles, and it can cut the connection, so this program '
+                        'stopped.\n  Close the program on this PC that puts it there, also the one next to the clock.\n'
+                        '  Then switch the goggles off and on and press Start.')
 # review-39 F1: shramko_goggles_link.SERVICE_MODE_STOP_TEXT ({n} = deploy_goggles3.REACH_AGAIN_S)
 SERVICE_MODE_STOP_TEXT = ('The goggles are on USB but did not go into service mode within {n} s, so this program '
                           'stopped.\n  Switch the goggles off and on, then run this program again.')
@@ -155,6 +160,7 @@ FORMS = {ADB_NOT_LISTED_TEXT: 'py.texts.adb_not_listed', SETUP_FAILED: 'py.texts
          SETUP_LOST_LINE: 'py.texts.setup_lost_line', REPORT_FW_LINE: 'py.texts.report_fw_line',
          REPORT_LINE: 'py.texts.report_line', LINK_DROP_HINT: 'py.texts.link_drop_hint',
          LINK_DROP_TEXT: 'py.texts.link_drop_stop', LINK_DROP_LAST: 'py.texts.link_drop_last',
+         WTFOS_LINK_LOST_TEXT: 'py.texts.wtfos_link_lost',
          SERVICE_MODE_STOP_TEXT: 'py.texts.service_mode_stop', NO_ANSWER_TEXT: 'py.texts.no_answer',
          STILL_STARTING_HINT: 'py.texts.still_starting', SESSION_HELD_END_TEXT: 'py.texts.session_held_end',
          NO_USB_DRIVER_TEXT: 'py.texts.no_usb_driver', NOTHING_CHANGED_TEXT: 'py.texts.nothing_changed',

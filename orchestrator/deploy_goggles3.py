@@ -70,6 +70,8 @@ SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'rece
 RUN_FLAGS = {'unrestorable': False, 'tg_installed': None, 'selinux_owner': None, 'tg_paused': False,
              'radio_not_back': False, 'owner_log': None, 'tg_refused': False, 'charger_boot': None,
              'boot_id': None,       # 183-stopfix review 3: this power-on's id, from coexist_gate's TG_STATE read
+             'uptime': None,        # B-135: how long this power-on lasts (s), the same read; for wtfos_gate's log line
+             'wtfos_seen': False,   # B-135: wtfos_gate saw wtfosG3 running in this run (the launcher's last words)
              'stop_doubt': ''}      # 183-stopfix review 1: the verdict of this run's last stop (_doubt)
 # 171 coexist rule E (C1c): SESSION['selinux_kept'] (per process, like 'selinux_wrote') is True when this process's own
 # permissive write was made while tinkerglass read installed: it is never undone, by this run or a later one (_rule_e).
@@ -1328,6 +1330,7 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
         out = ''
     st = tg_coexist.parse_tg_state(out if isinstance(out, str) else '')
     SESSION['boot_id'] = st.get('boot_id')      # 183-stopfix review 3: read-only, part of the same TG_STATE answer
+    SESSION['uptime'] = st.get('uptime')
     if 't1=' not in (out or ''):
         raise RuntimeError(TG_NO_ANSWER)
     SESSION['tg_installed'] = st['installed'] is not False      # doubt counts as installed (rule E)
@@ -1423,8 +1426,9 @@ def wtfos_gate(adb, log):
     ends it. Asked twice in one setup: before anything is written, and again after the SELinux write, because under
     enforcing the PC may not see another program's process (rule E). Read-only. It never sets 'tg_refused': what this run
     or an earlier round of it owes the goggles (SELinux, the receiver) is still undone by the stop hook, and a run that
-    wrote nothing owes nothing (stop_once)."""
-    if foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s), boot=SESSION.get('boot_id')):
+    wrote nothing owes nothing (stop_once). SESSION['wtfos_seen'] tells the launcher that it runs (B-135)."""
+    if foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s), boot=SESSION.get('boot_id'),
+                                    uptime=SESSION.get('uptime'), seen=SESSION):
         raise tg_coexist.TgRefused('wtfos', foreign_mods.WTFOS_TEXT)
 
 
