@@ -23,12 +23,12 @@ A double free corrupts the heap or aborts the bridge, depending on the allocator
 `goggles-mods/build.sh` builds `dist/` with every patch of this folder, and the project builds the shared receiver only this way. The script takes a clean copy of the pinned commit `f51ba1d` from your natartos checkout, applies the `*.patch` files of this folder in name order, and builds. A patch that does not apply stops it before anything is built. Run it with bash (Git Bash) from the repository root:
 
 ```bash
-export NDKBIN=/c/dev/_tools/android-ndk-r26d/toolchains/llvm/prebuilt/windows-x86_64/bin   # Android NDK r26d
-export UPSTREAM=/c/dev/_upstream/natartos   # a natartos checkout with f51ba1d (scripts/fetch_upstreams.ps1)
+powershell -ExecutionPolicy Bypass -File scripts/fetch_upstreams.ps1   # the pinned sources, into _upstream/
+export NDKBIN="<NDK r26d>/toolchains/llvm/prebuilt/windows-x86_64/bin"   # where your Android NDK r26d is
 bash goggles-mods/build.sh
 ```
 
-- The two paths above are the script's defaults; set them for your PC.
+- `NDKBIN` has no default. The sources are taken from `_upstream/natartos`; `UPSTREAM=<folder>` names another checkout that has `f51ba1d`.
 - The same bytes as the committed `dist/` are known for NDK r26d only; another NDK may build other bytes.
 - It writes `goggles-mods/dist/` and its `SHA256SUMS.txt`. `OUT=<folder>` writes to another folder.
 - `SRC=<source tree>` builds that tree as it is: the patches of this folder are not applied.

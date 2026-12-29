@@ -4,9 +4,9 @@
 
 ## Сборка
 ```
-bash build.sh
+NDKBIN="<NDK r26d>/toolchains/llvm/prebuilt/windows-x86_64/bin" bash build.sh
 ```
-Нужен Android NDK (по умолчанию `C:\dev\_tools\android-ndk-r26d`). Исходники берутся из `_upstream/natartos` (см. `scripts/fetch_upstreams.ps1`). Выход в `dist/` (бинарники закоммичены в репозиторий, чтобы установщик их бандлил):
+Сборка нужна только тому, кто меняет сам приёмник: чтобы запустить или изменить программу на ПК, хватает готовых файлов в `dist/` ([../docs/your-own-copy.md](../docs/your-own-copy.md)). Нужен Android NDK r26d, путь к его папке `bin` задаёт `NDKBIN`. Исходники берутся из `_upstream/natartos` (см. `scripts/fetch_upstreams.ps1`). Выход в `dist/` (бинарники закоммичены в репозиторий, чтобы установщик их бандлил):
 - `natartos_loader.so` — загрузчик модов (LD_PRELOAD в dji_glasses).
 - `hook_overlay.so` — overlay (прячет GUI, инъекция кадров через fb_shared).
 - `hook_menu.so` — меню-фреймворк; `mod_zuim_eyepiece.so` — пункт меню Eyepiece.
