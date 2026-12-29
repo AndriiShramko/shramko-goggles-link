@@ -557,6 +557,31 @@
   {
    "area": "",
    "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-17",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/382",
+     "what": "Pilots who read Korean have a guide in their own language"
+    }
+   ],
+   "login": "Song-d-s",
+   "name": "Dansaem Song",
+   "tier": "supporter",
+   "url": "https://github.com/Song-d-s",
+   "what": "Pilots who read Korean have a guide in their own language"
+  },
+  {
+   "area": "",
+   "kinds": {
     "bug_report": 1,
     "code": 1,
     "goggles_test": 2,
@@ -814,6 +839,31 @@
    "tier": "supporter",
    "url": "https://github.com/enriquetosabioiii",
    "what": "Brought us a firmware that our first versions had never met"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 1,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-17",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/368",
+     "what": "The Mac app sees the goggles again"
+    }
+   ],
+   "login": "ihabmmali",
+   "name": "Eyecon",
+   "tier": "supporter",
+   "url": "https://github.com/ihabmmali",
+   "what": "The Mac app sees the goggles again"
   },
   {
    "area": "",
@@ -2135,6 +2185,31 @@
    "tier": "supporter",
    "url": "https://github.com/shkurdado-a",
    "what": "Closed a working pull request in favour of someone else's and then tested that one"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-18",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/389",
+     "what": "You can look around a third-party 360 web player by turning your head"
+    }
+   ],
+   "login": "underspirit",
+   "name": "Songru Li",
+   "tier": "first-pr",
+   "url": "https://github.com/underspirit",
+   "what": "You can look around a third-party 360 web player by turning your head"
   },
   {
    "area": "",
