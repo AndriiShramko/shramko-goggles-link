@@ -1,12 +1,23 @@
 # AGENTS.md — notes for AI coding agents
 
-Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** or **DJI Goggles Integra** over the USB cable (1080p, up to 100 fps), with head tracking on Goggles 3. A double-click opens a program window (`--cli` or any option gives the console as before). Verified live on **Goggles 3**; **DJI Goggles Integra is supported** since 1.6.1 (run on our own Integra, no head tracking); **Goggles 2 is an experiment** (the window starts it only after a risk box; not checked by us on the released code); **the N3 is experimental** (on firmware 01.00.0900 the PC screen and, since 1.9.0, the Analog FPV Try each start in one button over USB, built from the chain N3 pilots fly with; not run by us on an N3). AGPL-3.0-or-later. Current version (1.9.0) and what changed: [docs/STATUS.md](docs/STATUS.md).
+## First question: repair it for yourself, or send a change?
 
-For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_SETUP.md](AGENT_SETUP.md).
+Ask the person you work for, unless they have said it already. The first does not need the second.
+
+- **Repair or change it on my own PC.** Go to [docs/your-own-copy.md](docs/your-own-copy.md): take the source, run it without a build, make it their own copy, repair it with a test, go back to the official version, move to a new one. No fork, no pull request, no GitHub account. What people see when something breaks, and where it is in the code: [docs/known-faults.md](docs/known-faults.md).
+- **Send a change to the project.** Go to [Helping a first-time contributor](#helping-a-first-time-contributor), or to [CONTRIBUTING.md](CONTRIBUTING.md) if the person has done it before.
+
+## The project in short
+
+Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** or **DJI Goggles Integra** over the USB cable (1080p, up to 100 fps), with head tracking on Goggles 3. A double-click opens a program window (`--cli` or any option gives the console as before). Verified live on **Goggles 3**; **DJI Goggles Integra is supported** since 1.6.1 (run on our own Integra, no head tracking); **Goggles 2 is an experiment** (the window starts it only after a risk box; not checked by us on the released code); **the N3 is experimental** (on firmware 01.00.0900 the PC screen and, since 1.9.0, the Analog FPV Try each start in one button over USB, built from the chain N3 pilots fly with; not run by us on an N3). AGPL-3.0-or-later. Current version and what changed: [docs/STATUS.md](docs/STATUS.md).
+
+To set it up from source and see a picture, with a copy-paste prompt: [AGENT_SETUP.md](AGENT_SETUP.md). What is needed, with versions: [the list](docs/your-own-copy.md#what-you-need).
 
 Phone apps (Android, iPhone; prototype) live in their own repository, [shramko-goggles-link-mobile](https://github.com/AndriiShramko/shramko-goggles-link-mobile) (page: https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/); all our goggles projects: [docs/ecosystem.md](docs/ecosystem.md).
 
 ## Helping a first-time contributor
+
+This mode is for **sending a change**. For a repair on the person's own PC only, use [docs/your-own-copy.md](docs/your-own-copy.md) instead.
 
 Many people who open this repo with an agent have never written code or sent a pull request. If the person you work for says so, or asks "what is a fork", work in this mode:
 
@@ -41,7 +52,7 @@ After the pull request is open: tell the person that the maintainer answers in t
 | `eyepiece-pc/annexb.py` | Splits the H.264 stream into access units at AUDs; IDR detection. |
 | `eyepiece-pc/selftest.py` | Loopback self-test, no goggles: real sender → fake receiver → ffmpeg decode. `python eyepiece-pc/selftest.py`. |
 | `goggles-mods/` | The on-goggles receiver, **built from source** (natartos PR #5) with the Android NDK — not shipped as a prebuilt binary we run blindly. |
-| `goggles-mods/build.sh` | Cross-compiles the aarch64 Android receiver (loader + overlay + menu + eyepiece mod + bridge) into `dist/`. Needs NDK r26+. |
+| `goggles-mods/build.sh` | Cross-compiles the aarch64 Android receiver (loader + overlay + menu + eyepiece mod + bridge) into `dist/`. Needs NDK r26d. The built files are in the repository: the PC side runs and changes without this. |
 | `scripts/fetch_upstreams.ps1` | Fetch upstream sources (goggles-bridge, toolya, natartos) at the pinned commits in THIRD_PARTY.md. |
 | `mac/` | The macOS port (menu-bar app, `HANDOFF-mac-port.md`, `selftest_mac.sh`). Separate from the Windows launcher. |
 | `macos-native/` | Native Mac capture helper in Swift, with its benchmark and stream validator. |
@@ -51,7 +62,7 @@ After the pull request is open: tell the person that the maintainer answers in t
 | `scripts/` | Helper scripts: `fetch_upstreams.ps1`, `build_onefile.ps1`, `roundtrip_frame.py`, `simulate_waiting.py` (no-goggles check). |
 | `packaging/` | PyInstaller spec, version info, icon and (stage 6) `licenses/` for the installer. |
 | `tests/` | pytest tests, no goggles needed. Run `python -m pytest -q tests`. |
-| `docs/` | `ARCHITECTURE.md` (two paths + Eyepiece protocol), `STATUS.md` (what works / next), `warnings.md`, `FAQ.md`, `agent-map.md` (entry points per area), `research/` (N3 research), `goggles-to-device/` (plan of the goggles to PC research), `i18n/` (README translations). |
+| `docs/` | `your-own-copy.md` (repair it on your own PC), `known-faults.md` (what the person sees → place in the code), `ARCHITECTURE.md` (two paths + Eyepiece protocol), `STATUS.md` (what works / next), `warnings.md`, `FAQ.md`, `agent-map.md` (entry points per area), `research/` (N3 research), `goggles-to-device/` (plan of the goggles to PC research), `i18n/` (README translations). |
 
 ## Rules that matter
 
@@ -86,6 +97,6 @@ python scripts/simulate_waiting.py                        # waiting / reconnect 
 python -m pytest -q tests                                 # unit tests
 python -m ruff check .                                    # lint
 python eyepiece-pc/selftest.py --source test --frames 300 # sender: encode -> loopback -> ffmpeg decode, all PASS
-bash goggles-mods/build.sh                                 # rebuild the receiver from source (NDK r26+)
+bash goggles-mods/build.sh                                 # only after a change in goggles-mods/ (NDK r26d)
 python scripts/gates.py                                    # G1-G6 in one command, as CI runs them
 ```
