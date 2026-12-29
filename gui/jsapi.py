@@ -213,12 +213,14 @@ class HomeApi:
         """ok(version=str, text=str, contributors=[str], links={...}) — notices.ABOUT, CONTRIBUTORS.md."""
         raise NotImplementedError
 
-    def uninstall(self):
-        """Remove the receiver button. -> Session.run_session('uninstall', ['--uninstall'])."""
+    def uninstall(self, goggles=None):
+        """Remove from the goggles (the Goggles screen's button). -> Session.run_session('uninstall', ['--uninstall']),
+        with ['--goggles', name] when a device is chosen in the table. The page asks before it calls this."""
         raise NotImplementedError
 
-    def restore_usb(self):
-        """Restore the USB driver. -> Session.run_session('restore_usb', ['--restore-usb'])."""
+    def restore_usb(self, goggles=None):
+        """Give the USB driver back to DJI (the Goggles screen's button, Windows only). -> Session.run_session(
+        'restore_usb', ['--restore-usb']), with ['--goggles', name] as uninstall. The page asks first."""
         raise NotImplementedError
 
     def open_logs(self):
@@ -231,7 +233,9 @@ class GogglesApi:
 
     def devices(self):
         """ok(devices=[{'bus_name': str, 'model': str, 'code': str|None, 'path': 'receiver'|'bridge'|'refused',
-        'supported': bool, 'experimental': bool, 'state': str}]) — winpnp.list_goggles + device_profiles; read-only."""
+        'supported': bool, 'experimental': bool, 'state': str}]) — winpnp.list_goggles + device_profiles; read-only.
+        1.10.3, for the card "Remove this program": taken=bool (the Analog FPV panel or the Goggles -> PC tab uses the
+        goggles), usb_restore=bool (this system has a USB driver change to undo: Windows)."""
         raise NotImplementedError
 
     def select(self, bus_name):

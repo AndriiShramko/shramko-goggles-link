@@ -29,6 +29,9 @@ RULES = (
      r'Unknown monitor \1: nothing was started.'),
     (re.compile(r'--tinkerglass runs in the console version for now: start the program with --cli --tinkerglass\.'),
      'The tinkerglass mode runs only in the console version for now (see docs/TINKERGLASS.md).'),
+    # 1.10.3: step 2 of notices.RECOVERY; without it the page showed a bare "2."
+    (re.compile(r'Run the program with --uninstall to remove our files from the goggles\.'),
+     'Press "Remove from the goggles" on the Goggles screen.'),
     (re.compile(r'\s*\([^()]*--[a-z][^()]*\)'), ''),          # a bracket that names a key goes
 )
 TEXT_KEYS = ('text', 'hint', 'step', 'before')
@@ -246,6 +249,49 @@ _KNOWN.update({ASSISTANT_OPEN_TEXT: 'py.texts.assistant_open', ASSISTANT_STAYS_T
 _KNOWN.update({ADB_NOT_SEEN_TEXT: 'py.texts.adb_not_seen', SCREEN_HELD_TEXT: 'py.texts.screen_held',
                ADB_OFFLINE_TEXT: 'py.texts.adb_offline'})
 _KNOWN.update(FORMS)
+
+
+# 1.10.3 (lane 1103-remove-button): how the two removal sessions end, in window words. The launcher says its results only
+# in the run log and the console (orchestrator/notices.py UNINSTALL_DONE, shramko_goggles_link.restore_usb with its
+# restore_* texts and elevation_message); gui/stream.py own_end() finds those lines and shows the sentence here. Where the
+# launcher's line is already one plain sentence it is the same; a USB path, an interface number and an option name go.
+# The 14 non-English values are machine translations until a native speaker checks them
+UNINSTALL_DONE_TEXT = ('Uninstall finished: the receiver files were removed from the goggles. Switch the goggles off and '
+                       'on now to end the debugging session.')
+UNINSTALL_STOPPED_TEXT = ('Stopped. The goggles are back to their own state, but the receiver files may still be on them: '
+                          'press "Remove from the goggles" again.')
+UNINSTALL_LEFT_TEXT = ('Not finished: the receiver files may still be on the goggles. Switch the goggles off and on, '
+                       'connect them and press "Remove from the goggles" again.')
+RESTORE_DONE_TEXT = 'Done. DJI Assistant 2 can use the goggles again.'
+RESTORE_NO_GOGGLES_TEXT = ('Nothing to restore: no DJI goggles were found on USB. Switch the goggles off and on, connect '
+                           'them and try again.')
+RESTORE_OTHER_MODE_TEXT = ('Nothing to restore: the goggles are not in their normal mode. Switch the goggles off and on, '
+                           'connect them and try again.')
+RESTORE_NOTHING_TEXT = 'Nothing to restore: there is no driver change of this program to undo on these goggles.'
+RESTORE_STILL_TEXT = ('Not finished: Windows still uses the driver this program set up. Unplug the goggles, plug them in '
+                      'again and try again.')
+RESTORE_UNLISTED_TEXT = ('Windows does not list the goggles after the change. Connect them again and try again to check.')
+RESTORE_DECLINED_TEXT = 'The Windows confirmation was declined (No), so nothing was changed.'
+RESTORE_NO_ANSWER_TEXT = ('The Windows confirmation got no answer in time and closed by itself, so nothing was changed. '
+                          'Try again and click Yes.')
+RESTORE_UNFINISHED_TEXT = ('The step with administrator rights did not finish in time. Try again to see what changed.')
+RESTORE_NOT_STARTED_TEXT = 'Windows could not start the step with administrator rights, so nothing was changed.'
+RESTORE_FAILED_TEXT = ('Not changed: the step failed (exit code {n}). Unplug the goggles, plug them in again and try again. '
+                       'If it repeats, press "Report a problem".')
+RESTORE_STOPPED_TEXT = ('Stopped. If Windows already started the change, it still finishes: try again to check.')
+REMOVAL_FORMS = {UNINSTALL_LEFT_TEXT: 'py.texts.uninstall_left', RESTORE_FAILED_TEXT: 'py.texts.restore_failed'}
+FORMS.update(REMOVAL_FORMS)            # the launcher's own words follow the first; the second holds a number
+_KNOWN.update(REMOVAL_FORMS)
+_FORM_RX = tuple((form_rx(en), key, en) for en, key in sorted(FORMS.items(), key=lambda kv: -len(kv[0])))
+_KNOWN.update({UNINSTALL_DONE_TEXT: 'py.texts.uninstall_done', UNINSTALL_STOPPED_TEXT: 'py.texts.uninstall_stopped',
+               RESTORE_DONE_TEXT: 'py.texts.restore_done', RESTORE_NO_GOGGLES_TEXT: 'py.texts.restore_no_goggles',
+               RESTORE_OTHER_MODE_TEXT: 'py.texts.restore_other_mode', RESTORE_NOTHING_TEXT: 'py.texts.restore_nothing',
+               RESTORE_STILL_TEXT: 'py.texts.restore_still', RESTORE_UNLISTED_TEXT: 'py.texts.restore_unlisted',
+               RESTORE_DECLINED_TEXT: 'py.texts.restore_declined',
+               RESTORE_NO_ANSWER_TEXT: 'py.texts.restore_no_answer',
+               RESTORE_UNFINISHED_TEXT: 'py.texts.restore_unfinished',
+               RESTORE_NOT_STARTED_TEXT: 'py.texts.restore_not_started',
+               RESTORE_STOPPED_TEXT: 'py.texts.restore_stopped'})
 
 
 def window_text(text):

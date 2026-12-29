@@ -607,7 +607,13 @@ class GogglesApi(js.GogglesApi):
             notes['n3_consent'] = n3_report.CONSENT
         except Exception:  # noqa: BLE001
             pass
-        return js.ok(devices=rows, selected=self._selected, **notes)
+        return js.ok(devices=rows, selected=self._selected, taken=self._taken(), usb_restore=os.name == 'nt', **notes)
+
+    def _taken(self):
+        """1.10.3: the Analog FPV panel or the Goggles -> PC tab uses the goggles now: run_session would refuse, so the
+        page does not offer the removal. A session of this window is not looked at here: the page knows its state."""
+        from gui import stream
+        return stream._receiving() or stream._analog_gate(self._selected) == 'analog_busy'
 
     def select(self, bus_name):
         # review 28 A3: the table the window shows locked is locked here too while a session runs
