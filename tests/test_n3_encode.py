@@ -89,8 +89,8 @@ def test_every_kind_of_pc_ends_at_an_encoder_that_works_there(monkeypatch, cards
     assert got == [want] and "dxgi-nvenc" in why
 
 
-def test_a_locked_screen_starts_with_the_first_card_that_encodes(monkeypatch):
-    assert detect(monkeypatch, Pc(sender="x", cards=("qsv", "x264")))[0] == ["qsv-zc"]
+def test_an_encoder_that_cannot_take_the_screen_is_never_started(monkeypatch):
+    assert detect(monkeypatch, Pc(sender="x", cards=("qsv", "x264")))[0] == []
 
 
 def test_nothing_works_and_the_person_and_the_report_get_every_reason(monkeypatch):
