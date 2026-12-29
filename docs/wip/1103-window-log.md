@@ -21,11 +21,12 @@ Round 2, after an independent reader (his findings by number; each one was seen 
 - [x] 4. The page asks for the snapshot every 2 s also while a run of another window lives, from the page load on, so the second
   KEEP of an Install shows too.
 - [x] 5. A second X leaves the question open, and another open question is answered first. No "no" goes out by itself.
-- [ ] 7. The stall line of a write does not say that the PC did not answer.
-- [ ] Tests for `wire_analog_close` in `build()` and the question at page load (done), `turns.skip()`.
+- [x] 7. The stall line of a write names no side: "the send loop stood still for N s ..., in a write to the goggles or in other
+  work: the PC or the goggles can be the cause". "The PC did not answer" stays for a wait that a running PC ends in 0.5 s.
+- [x] Tests for `wire_analog_close` in `build()`, the question at page load and `turns.skip()` in a real step-down.
 - [x] 6. A window opened within a minute of a run that died with the last one says "one more minute".
 - [x] 8. An answer older than an `analog` event is dropped.
-- [ ] 9. The last stall line is written after the encoder has ended.
+- [x] 9. The last stall line is written after the encoder has ended.
 - [x] 11, two of three: "switch them off and on" of an Update shows only after the minute; "even if another line here says
   otherwise" is in `analog.stay.on` too, 15 languages. Not done: see "Left".
 - [ ] 10: see "Left".
@@ -57,7 +58,7 @@ Round 2, after an independent reader (his findings by number; each one was seen 
 - B: the stall line starts with `Low picture rate:` like the "picture frozen" lines of 1.8.6. So the launcher always logs it,
   the watchdog never takes it for progress, the Mac backend knows it, and no prefix list changes.
 - B: the wait for a picture ends after 0.5 s by itself. A longer wait is the PC. A gap in the loop's own work can also be a
-  write that the goggles do not take, and the line then says that both look the same.
+  write that the goggles do not take, and the line then names both.
 - B: a restart of the encoder inside the loop is no stall: it has its own lines.
 
 ## What was run

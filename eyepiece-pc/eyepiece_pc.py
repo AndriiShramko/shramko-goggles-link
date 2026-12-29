@@ -2884,13 +2884,15 @@ class LoopTurns:
 
     def _line(self, now, waiting):
         """`waiting`: the time went by in a wait that ends after half a second on a PC that runs, so it was the PC.
-        Else it went by in the loop's work, and a write that the goggles do not take holds that up too."""
+        Else it went by in the loop's work, most of all in the write to the goggles: goggles that take no data hold that
+        up on a PC that is well (the usual lost link), so the line names no side."""
         last, self.last = self.last, now
         if now - last <= LOOP_GAP_S:
             return None
-        return '%s the PC did not answer for %.1f s, from %.1f s to %.1f s.%s' % (
-            LOW_RATE_PREFIX, now - last, self.at(last), self.at(now),
-            '' if waiting else ' It was writing to the goggles or at other work: goggles that take no data look the same.')
+        return '%s %s for %.1f s, from %.1f s to %.1f s%s.' % (
+            LOW_RATE_PREFIX, 'the PC did not answer' if waiting else 'the send loop stood still', now - last,
+            self.at(last), self.at(now),
+            '' if waiting else ', in a write to the goggles or in other work: the PC or the goggles can be the cause')
 
 
 class FlowWatch:
@@ -4090,9 +4092,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         _CLEANUP.add(threading.get_ident())      # 182-stopreconnect: no window stop is raised from a line written here
         try:
             result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
-            note = turns.end() if locals().get('turns') is not None else None
-            if note:
-                args.on_stats(note)
+            stall = turns.end() if locals().get('turns') is not None else None      # the time is taken here, told below
             if result.get('reason') == 'restart' and locals().get('fq') is not None:
                 args.open_gap = fq.gap()            # the picture stands until the next session's key picture
             stop_player()
@@ -4119,6 +4119,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                 sock.close()
             except OSError:
                 pass
+            if stall:
+                args.on_stats(stall)
             log_helper(lines, stopped=True)      # last: everything above is done whatever the log does
         finally:
             _CLEANUP.discard(threading.get_ident())

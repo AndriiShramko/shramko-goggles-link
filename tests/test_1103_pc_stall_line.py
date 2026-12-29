@@ -5,6 +5,7 @@ more than LOOP_GAP_S between two turns of the send loop gets a line with its sec
 encoder and a fake receiver on this PC only; no goggles, no adb.
 """
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -19,10 +20,16 @@ import shramko_goggles_link as launcher
 from gui import stream
 from test_idr_wait_slow_capture import FAKE
 from test_resume_after_pause import DARK, Receiver
+from test_step_down import FakePlan, run_with
 
 SAYS = 'the PC did not answer for '
+STOOD = 'the send loop stood still for '
 AT = re.compile(re.escape(ep.FLOW_PREFIX) + r' at (\d+\.\d) s \| frame bytes avg ')
-LOOKS_THE_SAME = 'goggles that take no data look the same.'
+EITHER = ', in a write to the goggles or in other work: the PC or the goggles can be the cause.'
+
+
+def _stalls(lines):
+    return [ln for ln in lines if SAYS in ln or STOOD in ln]
 
 
 # -- the times, on a clock of the test ---------------------------------------------------------------------------------
@@ -47,11 +54,12 @@ def test_a_wait_over_two_seconds_is_the_pc_and_the_line_says_from_when_to_when()
     assert _turn(clock, turns, 0.5) is None                                            # one line for one gap
 
 
-def test_a_gap_in_the_loops_own_work_does_not_blame_the_pc_alone():
+def test_a_gap_in_the_loops_own_work_names_no_side():
     clock, turns = _turns()
     _turn(clock, turns, 0.5)
     line = _turn(clock, turns, 0.4, work=3.0)
-    assert SAYS + '3.4 s, from 0.5 s to 3.9 s.' in line and line.endswith(LOOKS_THE_SAME)
+    assert line == 'Low picture rate: ' + STOOD + '3.4 s, from 0.5 s to 3.9 s' + EITHER
+    assert 'did not answer' not in line             # who reads or searches the log takes the first words
 
 
 def test_a_gap_that_ends_the_loop_is_told_and_an_encoder_restart_is_none():
@@ -61,7 +69,7 @@ def test_a_gap_that_ends_the_loop_is_told_and_an_encoder_restart_is_none():
     turns.skip()                                    # the encoder was restarted: that has its own lines
     assert turns.end() is None
     clock[0] += 4.0
-    assert SAYS + '4.0 s, from 9.5 s to 13.5 s.' in turns.end()
+    assert STOOD + '4.0 s, from 9.5 s to 13.5 s' + EITHER in turns.end()
 
 
 # -- who reads the two lines -------------------------------------------------------------------------------------------
@@ -78,9 +86,10 @@ def test_the_counters_line_keeps_its_prefix_and_its_readers():
     assert not deadman.ShownProgress()(line) and not launcher.plain_stats_line(line)
 
 
-def test_the_stall_line_is_always_logged_never_progress_and_new_nowhere_in_the_window():
+@pytest.mark.parametrize('wait, work', [(6.0, 0.0), (0.1, 6.0)])
+def test_the_stall_line_is_always_logged_never_progress_and_new_nowhere_in_the_window(wait, work):
     clock, turns = _turns()
-    line = _turn(clock, turns, 6.0)
+    line = _turn(clock, turns, wait, work)
     logged, state = [], {'n': 0, 'flow': 4}         # 4: a counters line at this place would not reach the log
     assert launcher.flow_stats_line(line, state, lambda ln, mark=True: logged.append((ln, mark)))
     assert logged == [(line, False)] and state['n'] == 0
@@ -120,8 +129,8 @@ def test_a_session_tells_its_stall_and_its_times_go_on_after_a_reconnect(monkeyp
     monkeypatch.setattr(ep.FreshQueue, 'get', get)
     args = _args(monkeypatch, 7.0, lines)
     _run(args)
-    stalls = [ln for ln in lines if SAYS in ln]
-    assert len(stalls) == 1 and stalls[0].startswith(ep.LOW_RATE_PREFIX) and 'look the same' not in stalls[0], stalls
+    stalls = _stalls(lines)
+    assert len(stalls) == 1 and stalls[0].startswith(ep.LOW_RATE_PREFIX) and SAYS in stalls[0], stalls
     assert 2.3 <= float(re.search(SAYS + r'(\d+\.\d) s', stalls[0]).group(1)) < 4.0
     first = [float(m.group(1)) for m in map(AT.match, lines) if m]
     assert first and first == sorted(first) and first[0] >= 3.0
@@ -145,8 +154,55 @@ def test_a_write_that_held_the_loop_and_then_failed_is_told_before_the_disconnec
     monkeypatch.setattr(ep, 'goggles_send', send)
     r = _run(_args(monkeypatch, 15.0, lines))
     assert r['reason'] == 'lost'
-    stalls = [ln for ln in lines if SAYS in ln]
-    assert len(stalls) == (1 if told else 0) and all(ln.endswith(LOOKS_THE_SAME) for ln in stalls), stalls
+    stalls = _stalls(lines)
+    assert len(stalls) == (1 if told else 0) and all(STOOD in ln and ln.endswith(EITHER) for ln in stalls), stalls
+
+
+def test_a_log_that_fails_on_the_last_stall_line_leaves_no_encoder(monkeypatch):
+    lines, real, n, procs = [], ep.goggles_send, {'k': 0}, []
+
+    class Popen(subprocess.Popen):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            procs.append(self)
+
+    def send(sock, data):
+        n['k'] += 1
+        if n['k'] == 40:
+            time.sleep(2.4)
+            raise ConnectionResetError(10054, 'connection reset')
+        return real(sock, data)
+
+    def on_stats(line):
+        if _stalls([line]):
+            raise BrokenPipeError(32, 'nobody reads the log')
+        lines.append(line)
+    monkeypatch.setattr(ep.subprocess, 'Popen', Popen)
+    monkeypatch.setattr(ep, 'goggles_send', send)
+    args = _args(monkeypatch, 15.0, lines)
+    args.on_stats = on_stats
+    try:
+        with pytest.raises(BrokenPipeError):
+            _run(args)
+        assert procs and all(p.poll() is not None for p in procs)
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+
+
+def test_a_slow_restart_of_the_encoder_in_a_step_down_is_no_stall(monkeypatch):
+    real, slept = ep.native_sender.quit_helper, []
+
+    def quit_helper(*a):
+        if not slept:
+            slept.append(1)
+            time.sleep(2.4)                         # the old encoder takes its time to end
+        return real(*a)
+    monkeypatch.setattr(ep.native_sender, 'quit_helper', quit_helper)
+    _t, _rx, _a, lines, _log, _s, _took = run_with(monkeypatch, FakePlan(100, 30, after_s=0.5), [('ddagrab', 'h264_nvenc')])
+    assert slept and any('autotune step-down' in ln for ln in lines), lines
+    assert _stalls(lines) == []
 
 
 def test_no_thread_and_two_clock_reads_a_turn():
