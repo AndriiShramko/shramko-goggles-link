@@ -116,6 +116,43 @@ console start never does. The full coexistence design — what the analog Perman
 to the DJI UI, the read-only markers, the watchdog, the failure cases — is
 `docs/wip/train-plan/171-analog-coexist.md`.
 
+## 9. Test strategy
+
+The module is tested without goggles: all 27 `tests/test_analog_*.py` files run on a plain PC
+(`python -m pytest tests/test_analog_*.py`), which is what #298's "Tests run without goggles
+(the analog scripts have `--dry`)" asked for. What they pin down, by area:
+
+- **The channel** (`test_analog_channel.py`, `test_analog_release.py`): the Ed25519 signature
+  over `shramko-analog-channel/1\n` + bytes, the JSON type and serial-order checks, the
+  version zip's size + SHA-256 (a mismatch refuses and runs nothing), the built-in copy
+  showing texts only, and the "Startable" gate (`entry.kind`/`protocol`, `adb_version`,
+  the `writes` allowlist).
+- **The runner contract** (`test_analog_runner.py`, `test_analog_package.py`,
+  `test_analog_read.py`): one verb at a time through `--analog-run`, the `--json` output
+  contract, the exit-code and last-line checks that decide *restored* vs *not restored*, and
+  the `stop.request` file as the only stop path (never a kill).
+- **The panel and its state machine** (`test_analog_panel.py`, `test_analog_wiring.py`,
+  `test_analog_texts_1412b.py`): the consent box before every live start (`CONSENT_VERBS`),
+  the read path, and the i18n texts the panel shows.
+- **The coexistence gate** (`test_analog_coexist_1412c.py`, `test_analog_keep_per_goggles.py`,
+  `test_analog_multi_goggles.py`, `test_analog_guard_*.py`): `pc_screen_gate()` refusals
+  (`analog_busy` / `after_try` / `keep` / `power_cycle`), the Keep fact keyed per goggles by
+  the sha256 of the USB bus serial, and the pause path.
+- **The firmware gate and version facts** (`test_analog_e3t_172.py`,
+  `test_analog_facts_1412b.py`, `test_analog_status_version_172d.py`,
+  `test_analog_older_ours_172.py`, `test_analog_dead_end_172.py`,
+  `test_analog_restore_needed_172.py`): the per-incremental firmware keys, the version
+  reporting, and the dead-end / restore-needed paths.
+- **The adversary cases** (`test_analog_adversary_7b.py`, `7f`, `7j`, `test_analog_review_*.py`,
+  `test_analog_guard_any_state_d20.py`): the review adversaries from the 1.7.1 lane —
+  tampered channel bytes, a wrong protocol, a state the verb does not expect, and the
+  any-state guard.
+
+The strategy for the remaining module-folder refactor (#298's structure) is the same: the 27
+tests follow the move (their imports are updated to the `analog/` package), no test changes
+behaviour, and the call-site list is checked by `test_analog_wiring.py` — so the refactor is
+verified by the existing suite plus the wiring test, with no new test surface needed.
+
 ## What #298 still adds, if the owner wants it
 
 The one point 1.7.1 did not take is #298's structure: the analog code sits as three files in
