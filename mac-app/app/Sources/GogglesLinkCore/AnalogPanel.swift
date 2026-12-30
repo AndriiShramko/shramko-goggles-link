@@ -134,7 +134,9 @@ public struct AnalogSnapshot: Equatable, Sendable {
 /// One line of the helper's output, for the panel.
 public enum AnalogMessage: Equatable, Sendable {
     case snapshot(AnalogSnapshot)
-    case reply(id: Int?, ok: Bool, code: String?, snapshot: AnalogSnapshot?)
+    /// `text`: the program's own sentence of a refusal (`last.text` of the answer, "" without one), shown as the
+    /// Windows page shows it.
+    case reply(id: Int?, ok: Bool, code: String?, text: String, snapshot: AnalogSnapshot?)
     case failed(code: String, text: String)
     case other
 
@@ -151,8 +153,9 @@ public enum AnalogMessage: Equatable, Sendable {
         case "analog_reply":
             let result = object["result"] as? [String: Any] ?? [:]
             let code = result["code"] as? String
+            let last = result["last"] as? [String: Any]
             return .reply(id: object["id"] as? Int, ok: result["ok"] as? Bool ?? (code == nil), code: code,
-                          snapshot: AnalogSnapshot(object: result))
+                          text: last?["text"] as? String ?? "", snapshot: AnalogSnapshot(object: result))
         case "error":
             return .failed(code: object["code"] as? String ?? "internal", text: object["text"] as? String ?? "")
         default:
@@ -168,9 +171,17 @@ public struct AnalogPanelState: Equatable, Sendable {
     public var keepConsent = false
     public var waiting = false
     public var lastCode: String?
+    public var lastText = ""           // the program's own sentence of the last refusal
     public var helperError: String?
 
     public init() {}
+
+    /// The line the panel shows for its last refusal, as the Windows page shows it (shell.html anaCodeText):
+    /// `analog.code.<code>` with the program's sentence in {text} and the code in {code}; "" without a refusal.
+    public func codeText(_ texts: AnalogTexts) -> String {
+        guard let code = lastCode else { return "" }
+        return texts.text("analog.code.\(code)", ["text": lastText, "code": code])
+    }
 
     /// The buttons of the row: its primary first, then its actions; what only the Windows window has (the report,
     /// the PC screen's Stop, the updater) is not offered here. Before the first snapshot: Check.
@@ -213,9 +224,10 @@ public struct AnalogPanelState: Equatable, Sendable {
         switch message {
         case .snapshot(let next):
             take(next)
-        case let .reply(_, ok, code, next):
+        case let .reply(_, ok, code, text, next):
             waiting = false
             lastCode = ok ? nil : code
+            lastText = ok ? "" : text
             if let next { take(next) }
         case let .failed(code, text):
             waiting = false
