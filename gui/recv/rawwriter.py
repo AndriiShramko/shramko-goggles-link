@@ -67,6 +67,7 @@ class RawWriter:
         self.cause = ''                             # the first write or close error seen (the one reported)
         self.written = 0                            # bytes handed to the file so far (diagnostics)
         self._done = threading.Event()
+        self._done_at = None                        # when the file was closed, on this writer's clock
         self._thread = threading.Thread(target=self._work, name='recv-rawwrite', daemon=True)
         self._thread.start()
 
@@ -113,6 +114,8 @@ class RawWriter:
             self._done.wait(max(0.0, deadline - self._clock()))
         if not self._done.is_set():
             return None, ''
+        if deadline is not None and not self.cause and self._done_at > deadline:
+            return None, ''                         # closed after the limit: late, however late it is looked at
         return not self.cause, self.cause
 
     # -- the writer thread ----------------------------------------------------------------------------------
@@ -141,6 +144,7 @@ class RawWriter:
             self._file.close()                      # flushes what the buffer still holds; may fail too
         except Exception as error:
             self._first('closing the file failed: %s' % error)
+        self._done_at = self._clock()
         with _ENDED_LOCK:
             _ENDED.discard(self)
         self._done.set()
