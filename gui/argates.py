@@ -6,8 +6,7 @@ page passes a kind and the window's language, never an address; every page opens
   film or a repository that moves needs no new version of the program (the code moved once before the first release);
 - the person's agent reads <page>/index.md, the page as plain text: what works, the way to the code and its guide;
 - people share the project's page (its picture, its film and the way to the code) with utm_source=share only;
-- the buttons to our site carry campaign words (utm_source=goggles-link, utm_medium=button, utm_campaign=ar-gates-<kind>),
-  the networks get none.
+- the buttons to our site are tagged by gui/links.py like every other button of the window, the networks get no tags.
 The program holds only the poster (gui/ui/argates/gates.webp). Nothing here reads the network and nothing touches the
 goggles, adb or USB.
 """
@@ -16,6 +15,7 @@ import webbrowser
 
 from gui import i18n
 from gui import jsapi as js
+from gui import links as utm
 from gui.i18n import tr
 
 SITE = 'https://drony-bydgoszcz.flyreelstudio.eu'
@@ -36,6 +36,7 @@ SHARE = {'whatsapp': 'https://wa.me/?text={text}%20{url}',
 PASTE = ('facebook', 'linkedin')        # these take only the link: the screen puts text and link on the clipboard first
 OURS = {'code': 'code/', 'tasks': 'tasks/', 'page': '', 'video': 'video/'}        # under the page in the person's language
 KINDS = tuple(OURS) + tuple(SHARE)      # all the page may ask for
+CAMPAIGN = 'ar_gates'                   # utm_campaign of every button here; utm_content is the kind
 CARD_KEY = 'argates_card'               # false in the window's settings: the person closed the card on Home
 NO_BROWSER_TEXT = 'Could not open the browser. Open {url} yourself.'
 UNKNOWN_TEXT = 'This link is not offered here.'
@@ -74,7 +75,7 @@ def address(kind, lang='en'):
     if kind in SHARE:
         url, text, title = (urllib.parse.quote(s, safe='') for s in (share_link(lang),) + share_words(lang))
         return SHARE[kind].format(url=url, text=text, title=title)
-    return page(lang) + OURS[kind] + '?utm_source=goggles-link&utm_medium=button&utm_campaign=ar-gates-' + kind
+    return utm.tag(page(lang) + OURS[kind], CAMPAIGN, kind)
 
 
 class ArGatesApi(js.ArGatesApi):

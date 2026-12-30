@@ -14,6 +14,7 @@ import gui.argates as argates
 import gui.host as host
 import gui.i18n as i18n
 import gui.jsapi as js
+import gui.links as links
 
 SCREEN = SCREENS / 'argates.html'
 NETS = {'whatsapp': 'wa.me', 'telegram': 't.me', 'facebook': 'www.facebook.com', 'x': 'x.com', 'reddit': 'www.reddit.com',
@@ -22,7 +23,7 @@ KINDS = {'code', 'tasks', 'page', 'video'} | set(NETS)
 LANGS = sorted(p.stem for p in (UI / 'i18n').glob('*.json'))
 SITE = 'drony-bydgoszcz.flyreelstudio.eu'
 OWN_PAGE = {'pl': '/pl/gogle-dji/bramki-ar/', 'ru': '/ru/dji-goggles/ar-gates/', 'uk': '/uk/dji-goggles/ar-gates/'}
-WORDS = 'utm_source=goggles-link&utm_medium=button&utm_campaign=ar-gates-'
+WORDS = 'utm_source=shramko_goggles_link&utm_medium=app&utm_campaign=ar_gates&utm_content=%s&utm_term=v' + links.program_version()
 
 
 def table(lang):
@@ -54,7 +55,7 @@ def test_every_kind_has_one_address_and_nothing_else_opens(tmp_path):
         r = a.open(kind, 'en')
         p = urllib.parse.urlsplit(r['url'])
         assert r['ok'] and r['kind'] == kind and opens[-1] == r['url'] and (p.scheme, p.netloc) == ('https', where[kind]), kind
-        assert ('goggles-link' in r['url']) is (p.netloc == SITE), kind       # our campaign words: on our site only
+        assert ('shramko_goggles_link' in r['url']) is (p.netloc == SITE), kind       # our campaign words: on our site only
     n = len(opens)
     for bad in ('https://evil.example', '', None, 5, ['code'], {'code': 1}, 'CODE', '../code', 'share', 'code '):
         assert a.open(bad)['error']['code'] == 'unknown'
@@ -65,10 +66,10 @@ def test_every_kind_has_one_address_and_nothing_else_opens(tmp_path):
 def test_a_language_leads_to_its_page_its_film_and_its_words(tmp_path, lang):
     link = our_page(lang) + '?utm_source=share'
     text, title = table(lang)['py.argates.share_text'], table(lang)['py.argates.share_title']
-    assert argates.address('page', lang) == our_page(lang) + '?' + WORDS + 'page'
-    assert argates.address('video', lang) == our_page(lang) + 'video/?' + WORDS + 'video'      # the site sends the person on
+    assert argates.address('page', lang) == our_page(lang) + '?' + WORDS % 'page'
+    assert argates.address('video', lang) == our_page(lang) + 'video/?' + WORDS % 'video'      # the site sends the person on
     for kind in ('code', 'tasks'):
-        assert argates.address(kind, lang) == our_page(lang) + kind + '/?' + WORDS + kind
+        assert argates.address(kind, lang) == our_page(lang) + kind + '/?' + WORDS % kind
     state = api(tmp_path)[0].state(lang)
     assert state['guide'] == our_page(lang) + 'index.md'
     assert state['link'] == link and state['paste'] == text + ' ' + link
