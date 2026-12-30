@@ -121,8 +121,11 @@ GGL_TMP_FILES = frozenset((
 # 181-n3 (lead decision 4/5, review 39): shramko-n3 is our own N3 receiver folder (n3_video0.DEVICE_SCRATCH);
 # the folder name is one of ours here, and WRITES_DENIED_DIRS below refuses everything inside it, so the analog
 # package can neither write nor delete our receiver (n3_video0_rx) or its log.
+# rows 1/2/5: the N3 stop scripts' own .out (run log / screen verdict) and .log residuals, now removed by --stop;
+# pinned by name here so the analog package never writes them either.
 GGL_TMP_MORE = frozenset(('natartos_tg_paused', 'eyepiece_bridge', 'natartos_inject.pid', 'usb_adb.sh', 'stock_usb.sh',
-                          'stop_root.sh', 'stop_revert.sh', 'shramko-n3'))
+                          'stop_root.sh', 'stop_revert.sh', 'shramko-n3',
+                          'stop_root.sh.out', 'stop_revert.sh.out', 'stop_revert.log'))
 # the in-between names our writers use first: a checked push's <name>.tmp (device-safety rule 6), n3_adb's <name>.b64
 GGL_TMP_SUFFIXES = ('.tmp', '.b64')
 # deploy_goggles3.TMP_PROBE's write probe: .ggl_probe_<pid>, renamed to .ggl_probe_<pid>.m
