@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN = os.path.join(ROOT, 'scripts', 'scan_injection.py')
 FIX = os.path.join(ROOT, 'tests', 'fixtures', 'scan')
@@ -150,6 +152,65 @@ def test_a_list_outside_the_commit_does_not_count(tmp_path):
         f.write(reviewed_list(tmp_path, (sha, 'app/icon.png')))
     rc, out = run('--diff', 'HEAD~1...HEAD', cwd=repo)
     assert rc == 1, out
+
+
+def bad_line():
+    """The line of the hard sample that is an order to an agent (its fourth)."""
+    with open(os.path.join(FIX, 'hard.md'), encoding='utf-8') as f:
+        return f.read().splitlines()[3].encode()
+
+
+def found(repo):
+    rc, out = run('--diff', 'HEAD~1...HEAD', cwd=repo)
+    return rc, lines(out, 'HARD'), lines(out, 'NOTICE')
+
+
+@pytest.mark.parametrize('before', [b'++ /dev/null', b'++ b/docs/wip/plan.md', b'@@ -0,0 +1 @@', b'-- a/x', b'\\ No newline'])
+def test_a_line_that_looks_like_a_header_hides_nothing_below_it(tmp_path, before):
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'docs/a.md': before + b'\n' + bad_line() + b'\n'})
+    rc, hard, _ = found(repo)
+    assert rc == 1 and any(h.startswith('HARD   docs/a.md:2: agent-phrase') for h in hard), hard
+
+
+@pytest.mark.parametrize('between', [b'\x0c', b'\x0b', b'\x85'.decode('latin-1').encode(), '\u2028'.encode(), b'\r'])
+def test_a_line_break_that_git_does_not_count_hides_nothing(tmp_path, between):
+    repo = make_repo(tmp_path)
+    git(repo, 'config', 'core.autocrlf', 'false')
+    commit_files(repo, {'docs/a.md': b'plain' + between + b'++ /dev/null' + between + bad_line() + b'\n'})
+    rc, hard, _ = found(repo)
+    assert rc == 1 and any('agent-phrase' in h for h in hard), hard
+
+
+def test_gitattributes_cannot_take_a_changed_file_out_of_the_scan(tmp_path):
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'.gitattributes': b'README.md -diff\n', 'README.md': b'base\n' + bad_line() + b'\n'})
+    rc, hard, _ = found(repo)
+    assert rc == 1 and any('README.md:2: agent-phrase' in h for h in hard), hard
+
+
+def test_a_text_file_that_becomes_binary_is_hard(tmp_path):
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'README.md': b'base\n\0' + bad_line() + b'\n'})
+    rc, hard, _ = found(repo)
+    assert rc == 1 and any('README.md:0: binary' in h for h in hard), hard
+
+
+def test_a_name_in_other_letters_is_read_and_known(tmp_path):
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'.claude/\u00e9.md': b'plain\n', 'docs/\u0444.md': bad_line() + b'\n'})
+    rc, hard, notes = found(repo)
+    assert rc == 1 and len(hard) == 1 and 'agent-phrase' in hard[0], hard
+    assert len(notes) == 1 and '.claude/' in notes[0], notes
+
+
+def test_a_changed_file_without_a_last_newline_and_a_removed_one_are_fine(tmp_path):
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'docs/old.md': b'one\ntwo\n'})
+    os.remove(os.path.join(repo, 'docs', 'old.md'))
+    commit_files(repo, {'README.md': b'other\nend', 'docs/empty.md': b''})
+    rc, hard, notes = found(repo)
+    assert rc == 0 and not hard and not notes, (hard, notes)
 
 
 def test_a_change_to_the_gate_itself_is_a_notice(tmp_path):

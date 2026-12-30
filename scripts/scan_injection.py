@@ -109,11 +109,12 @@ def scan_files(paths: list[str]):
     return hard, notices
 
 
-def _git(repo: str, *args: str) -> str:
-    r = subprocess.run(['git', '-C', repo, *args], check=False, capture_output=True, text=True,
-                       encoding='utf-8', errors='replace')
+def _git(repo: str, *args: str) -> bytes:
+    """git's own bytes: text mode would turn a lone CR inside a line into a new line of the patch."""
+    r = subprocess.run(['git', '-C', repo, *args], check=False, capture_output=True)
     if r.returncode != 0:
-        raise SystemExit('scan_injection: git {} failed: {}'.format(' '.join(args), r.stderr.strip()))
+        raise SystemExit('scan_injection: git {} failed: {}'.format(
+            ' '.join(args), r.stderr.decode('utf-8', errors='replace').strip()))
     return r.stdout
 
 
@@ -134,47 +135,71 @@ def reviewed_binaries(repo: str, rev: str) -> set[tuple[str, str]]:
     return found
 
 
+HUNK = re.compile(rb'@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@')
+
+
+def added_lines(patch: bytes, path: str):
+    """(number, text) of every added line of one file's -U0 patch. What a line is follows from the counts in '@@', never
+    from how it begins: an added line may itself look like a header."""
+    old = new = no = 0
+    for raw in patch.split(b'\n'):
+        if not old and not new:
+            m = HUNK.match(raw)                 # outside a hunk only its header counts
+            if m:
+                old, no, new = int(m[1] or 1), int(m[2]), int(m[3] or 1)
+        elif raw.startswith(b'+') and new:
+            for piece in raw[1:].decode('utf-8', errors='replace').splitlines():
+                yield no, piece                 # a form feed or U+2028 inside a line hides nothing
+            new, no = new - 1, no + 1
+        elif raw.startswith(b'-') and old:
+            old -= 1
+        elif not raw.startswith(b'\\'):         # '\ No newline at end of file'
+            raise SystemExit(f'scan_injection: the patch of {path!a} does not add up')
+    if old or new:
+        raise SystemExit(f'scan_injection: the patch of {path!a} ends too early')
+
+
+def _is_binary(data: bytes | None) -> bool:
+    return data is not None and b'\0' in data[:8192]
+
+
 def scan_diff(rng: str, repo: str = '.'):
     hard, notices = [], []
-    status = {}
     head = re.split(r'\.{2,3}', rng)[-1] or 'HEAD'
     reviewed = reviewed_binaries(repo, head)
-    raw = _git(repo, 'diff', '--name-status', '--no-renames', rng)
-    for row in raw.splitlines():
-        parts = row.split('\t')
-        if len(parts) >= 2:
-            status[parts[-1]] = parts[0][:1]
-    for row in _git(repo, 'diff', '--numstat', '--no-renames', rng).splitlines():
-        parts = row.split('\t')
-        if len(parts) == 3 and parts[0] == '-' and parts[1] == '-':
-            path = parts[2]
-            if not is_skipped(path) and status.get(path) == 'A':
-                data = _blob(repo, head, path)
-                if data is not None and (path, hashlib.sha256(data).hexdigest()) in reviewed:
-                    notices.append(path)
-                else:
-                    hard.append((path, 0, 'binary', 'new binary file'))
-    for path in sorted(status):
+    uncounted = set()                           # git writes '-' for a number: binary by content or by .gitattributes
+    for row in _git(repo, 'diff', '--numstat', '-z', '--no-renames', rng).split(b'\0'):
+        if row.startswith(b'-\t-\t'):
+            uncounted.add(row[4:])
+    raw = _git(repo, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', rng).split(b'\0')
+    for info, name in zip(raw[::2], raw[1::2]):
+        old, _, status = info.decode('ascii').split(' ')[2:5]
+        try:
+            path = name.decode('utf-8')
+        except UnicodeDecodeError:
+            hard.append((ascii(name), 0, 'path', 'the name of the file is not UTF-8'))
+            continue
         if is_skipped(path):
             continue
         if is_steering(path) or path in GATE_FILES:
             notices.append(path)
-    patch = _git(repo, 'diff', '-U0', '--no-renames', '--no-color', rng)
-    path, no = None, 0
-    for line in patch.splitlines():
-        if line.startswith('+++ '):
-            name = line[4:]
-            path = None if name == '/dev/null' else name.removeprefix('b/')
+        if status == 'D':
             continue
-        if line.startswith('@@'):
-            m = re.match(r'@@ -\S+ \+(\d+)', line)
-            no = int(m.group(1)) if m else 0
+        data = _blob(repo, head, path)
+        if status == 'A' and (_is_binary(data) or name in uncounted):
+            if data is not None and (path, hashlib.sha256(data).hexdigest()) in reviewed:
+                notices.append(path)
+            else:
+                hard.append((path, 0, 'binary', 'new binary file'))
             continue
-        if path is None or is_skipped(path):
+        if _is_binary(data):
+            if not _is_binary(_git(repo, 'cat-file', 'blob', old)):
+                hard.append((path, 0, 'binary', 'a text file became binary'))
             continue
-        if line.startswith('+'):
-            hard += scan_text(path, [(no, line[1:])])
-            no += 1
+        # one file at a time: its name never has to be read out of the patch. --text: .gitattributes cannot hide it
+        patch = _git(repo, '--literal-pathspecs', 'diff', '-U0', '--text', '--no-ext-diff', '--no-textconv',
+                     '--no-renames', '--no-color', '--submodule=short', rng, '--', path)
+        hard += scan_text(path, added_lines(patch, path))
     return hard, notices
 
 
@@ -196,8 +221,8 @@ def main(argv=None) -> int:
         hard += h
         notices += n
     for path, no, kind, detail in hard:
-        shown = detail.encode('ascii', 'backslashreplace').decode()
-        print(f'HARD   {path}:{no}: {kind}: {shown}')
+        shown, name = (x.encode('ascii', 'backslashreplace').decode() for x in (detail, path))
+        print(f'HARD   {name}:{no}: {kind}: {shown}')
     for path in notices:
         if is_steering(path):
             why = 'agent-steering file changed'
@@ -205,7 +230,8 @@ def main(argv=None) -> int:
             why = 'gate file changed'
         else:
             why = 'new binary file, on the reviewed list'
-        print(f'NOTICE {path}: {why}, needs the lead\'s sign-off')
+        name = path.encode('ascii', 'backslashreplace').decode()
+        print(f'NOTICE {name}: {why}, needs the lead\'s sign-off')
     print(f'scan_injection: {len(hard)} hard, {len(notices)} notice')
     return 1 if hard else 0
 
