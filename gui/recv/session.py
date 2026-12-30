@@ -16,7 +16,18 @@ raw kept -- the deadline bounds only that store: once the raw is stored, its con
 way upstream's remux join was (record_mod.REMUX_TIMEOUT_S), so a conversion slower than the store limit is never
 abandoned and `receiving()` stays true until it really ends. The outcome of every recording of the run — and of
 every Record the run refused — is in snapshot()['recordings'] and a failure stays the shown message until
-the next run dismisses it.
+the next run dismisses it. A source that ends fatally on its own while a Record interval is open (a framing
+error, a failed reopen, the Screen Cast DONE that ends the stream mid-recording) fails that interval with the
+first cause at whichever boundary seals it (Record off, Stop, the session's own end): the raw is kept, never
+converted, and a failure that lands after the interval was sealed changes nothing. That first cause is also
+the one reported when the way out faults too (the source's close() raising after the fatal read): the later
+error is kept beside it as a secondary cause, never instead of it (_fail). A fatal read is latched BEFORE
+the pump's teardown runs: a close() that blocks holds neither the cause nor the open interval back, so a
+Stop or a Record off that lands while the teardown is still blocking seals the interval failed with that
+first cause, never as a plain Saved (_fail_error). A failed recording's entry carries
+the reason, the time the recording ended and where the stored part is: unless the store is itself the failure
+(that one is reported at once, with its cause), the entry is published once the raw is stored and closed
+inside that same one deadline, so the file it names is the stored part.
 
 `receiving()` is True from a start until the session thread (and its remux) ended: gui/stream.py refuses a PC ->
 goggles session meanwhile, and ReceiveApi refuses a start while that Session is busy.
@@ -26,6 +37,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from datetime import datetime
 
 from gui.recv import h264
 from gui.recv import rawwriter
@@ -168,12 +180,14 @@ class ReceiveSession:
 
     def stop(self, wait=None):
         """Ask the thread to end (the recording is saved on the way out); `wait` seconds to join it. The
-        recording's store limit counts from here: ending it never waits for a teardown that blocks."""
+        recording's store limit counts from here: ending it never waits for a teardown that blocks. Stop is
+        one of the interval's boundaries: a session that already failed fatally seals a still-open recording
+        with that first cause instead of a plain Saved (_boundary_problem)."""
         self._stop.set()
         with self._lock:
             if self.phase in RUNNING_PHASES:
                 self.phase = 'stopping'
-            self._end_recording()
+            self._end_recording(problem=self._boundary_problem())
         if wait is not None and self._thread is not None:
             self._thread.join(wait)
 
@@ -187,7 +201,7 @@ class ReceiveSession:
         with self._lock:
             if not on:
                 self._want_record = False
-                self._end_recording()
+                self._end_recording(problem=self._boundary_problem())
                 return True, self._message(self.phase, self._clock())[0], ''
             if self.phase not in RUNNING_PHASES:
                 return False, self._message(self.phase, self._clock())[0], ''
@@ -245,13 +259,13 @@ class ReceiveSession:
                         self._fail(str(error), error.key)
                         return
                     self._stalled = True       # the link ended (cable out): wait for it again
+                except Exception as error:     # a fatal read that is not an OSError: latched HERE, before
+                    self._fail_error(error)    # the teardown below -- a close() that blocks must not leave a
+                    raise                      # racing Stop or Record off to seal the open interval Saved
                 finally:
                     self.source.close()
         except Exception as error:  # noqa: BLE001 - the window shows the reason, never a trace
-            if getattr(error, 'key', None):
-                self._fail(str(error), error.key)
-            else:
-                self._fail('%s: %s' % (type(error).__name__, error))
+            self._fail_error(error)
         finally:
             self._finish()
 
@@ -341,7 +355,7 @@ class ReceiveSession:
     def _finish(self):
         with self._lock:
             self._want_record = False
-            self._end_recording()
+            self._end_recording(problem=self._boundary_problem())
         if self._feed is not None:
             self._feed.close()
             self._feed = None
@@ -395,10 +409,11 @@ class ReceiveSession:
 
     def _start_finisher(self, rec, problem=''):
         """Spawn the thread that stores and reports one ended recording; remembered with its one deadline
-        (counted once from the recording's end, never renewed by progress) for the session's bounded join."""
+        (counted once from the recording's end, never renewed by progress) for the session's bounded join.
+        The wall-clock time of that end travels with it: a Failed entry says when the recording was cut."""
         fps = self._rate()
         deadline = self._clock() + self._store_s
-        th = threading.Thread(target=self._finish_recording, args=(rec, fps, problem, deadline),
+        th = threading.Thread(target=self._finish_recording, args=(rec, fps, problem, deadline, datetime.now()),
                               name='recv-finish', daemon=True)
         th.start()
         self._remuxes.append((th, deadline))
@@ -412,13 +427,29 @@ class ReceiveSession:
         rec.end_input()
         self._start_finisher(rec, problem)
 
-    def _finish_recording(self, rec, fps, problem, deadline):
+    def _finish_recording(self, rec, fps, problem, deadline, at):
         """The outcome of one ended recording: with a problem the raw is kept and never converted or deleted;
         else the store gets the recording's one deadline (set once at its end), and only a sound raw
-        is remuxed to .mp4. Reported with its own result word, cause and path."""
+        is remuxed to .mp4. Reported with its own result word, cause, path and the time it ended. A failed
+        entry names the stored part, so a recording whose raw is still sound waits for that store on the SAME
+        one deadline (never a second wait); one whose raw the store itself made unsound is reported at once,
+        with that store cause as the reason."""
         if problem:
+            # The entry names the stored part, so the raw is confirmed stored and closed first -- on this
+            # recording's ONE deadline (set once at its end, never renewed by progress), never a second wait.
+            # A store that is itself the failure is not waited on again: rec.problem says the raw is not
+            # sound (record.py), the disk that refused the data has already said what is stored, and such a
+            # recording is failed at once (the backlog limit, a write/close error).
+            unsound = bool(rec.problem)
             rec.problem = rec.problem or problem
-            self._report(rec, 'failed', str(rec.path), problem)
+            if not unsound:
+                stored = rec.wait_stored(deadline)
+                if stored == 'timeout':
+                    problem += ('; the disk had not stored and closed the file within the %g s limit'
+                                % self._store_s)
+                elif stored != 'ok' and stored not in problem:
+                    problem += '; %s' % stored      # the store's own first error, beside the first cause
+            self._report(rec, 'failed', str(rec.path), problem, at)
             return
         stored = rec.wait_stored(deadline)
         if stored != 'ok':
@@ -427,7 +458,7 @@ class ReceiveSession:
                                % self._store_s)
             else:
                 rec.problem = rec.problem or stored
-            self._report(rec, 'failed', str(rec.path), rec.problem)
+            self._report(rec, 'failed', str(rec.path), rec.problem, at)
             return
         try:
             result, path, detail = rec.finish(self.ffmpeg, fps)
@@ -436,15 +467,22 @@ class ReceiveSession:
             path, detail = str(rec.path), 'checking the result failed: %s; the raw H.264 file is kept' % error
         if result == 'saved' and getattr(rec, 'loss', ''):
             result = 'incomplete'   # the MP4 package's finish names the file ".incomplete"; reported either way
-        self._report(rec, result, path, detail)
+        self._report(rec, result, path, detail, at)
 
-    def _report(self, rec, result, path, detail):
+    def _report(self, rec, result, path, detail, at):
         """One recording's result, remembered for the run and shown: a failure or an incomplete recording stays
-        the status until the next run dismisses it, never hidden by a later message or success."""
+        the status until the next run dismisses it, never hidden by a later message or success. A failed one
+        also carries the time its recording ended (`at`, the wall-clock time of the boundary that ended it),
+        in the detail text every surface already shows: a field of its own would be a new status schema
+        (gl_receive.py's `recordings` line and ReceiveStream.swift's RecordingOutcome both read
+        result/file/detail only)."""
         with self._lock:
             if result == 'empty':
                 self.record_file = '' if self.record_file == str(rec.path) else self.record_file
                 return
+            if result == 'failed':
+                ended = 'the recording ended at %s' % at.strftime('%Y-%m-%d %H:%M:%S')
+                detail = '%s (%s)' % (detail, ended) if detail else ended
             self._recordings.append({'result': result, 'file': path, 'detail': detail})
             self.record_file = path
             if result == 'saved':
@@ -463,10 +501,37 @@ class ReceiveSession:
                 self.phase = phase
 
     def _fail(self, why, key=None):
+        """The FIRST cause is the one this session reports: an error met on the way out -- the source's
+        close() raising in the pump's `finally` after the fatal read that already ended the session --
+        reaches this too, and stays visible as a secondary cause instead of replacing the first one."""
         with self._lock:
-            self._error = why
-            self._error_key = _key(key) if key else ''
+            if not self._error:
+                self._error = why
+                self._error_key = _key(key) if key else ''
+            elif why and why not in self._error:
+                self._error += '; then: %s' % why
             self.phase = 'error'
+
+    def _fail_error(self, error):
+        """Latch one caught exception as the reason (_fail above keeps the first). Both of _run's handlers go
+        through this so an error latched early -- the fatal read, before the pump's teardown -- and the same
+        error reaching the outer handler again dedupe to the one cause."""
+        if getattr(error, 'key', None):
+            self._fail(str(error), error.key)
+        else:
+            self._fail('%s: %s' % (type(error).__name__, error))
+
+    def _boundary_problem(self):
+        """Under self._lock: the session's own fatal failure as the problem of a Record interval still open at
+        ANY of its boundaries (Record off, Stop, the source ending) -- a source that ends fatally on its own
+        while the recording runs must not seal its open interval as a plain Saved; its first cause becomes the
+        interval's, the raw is kept and never converted. The Screen Cast DONE that ends the stream while the
+        recording is active is such a fatal end ("the source ends by itself mid-recording"), not a clean
+        finish; a failure that lands after the interval was sealed finds no open recording and changes
+        nothing. '' while the session did not fail."""
+        if self.phase != 'error':
+            return ''
+        return self._error or 'the source failed'
 
     def _rate(self):
         if self.pictures < 2 or self.seconds < 0.5:
