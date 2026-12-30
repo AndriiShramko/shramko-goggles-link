@@ -34,6 +34,11 @@ struct ReceiveTab: View {
             if let line = statusText {
                 line.font(.callout).fixedSize(horizontal: false, vertical: true)
             }
+            if receiver.resultUnavailable {
+                Text(verbatim: receiver.unavailableNotice)
+                    .font(.callout).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "How to start")
                 Step(number: 1, text: """

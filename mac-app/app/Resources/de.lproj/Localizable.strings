@@ -231,6 +231,8 @@
 "Receiving and recording." = "Empfang und Aufnahme laufen.";
 "Receiving." = "Empfang läuft.";
 "Stopping. A recording is finished first." = "Wird beendet. Eine Aufnahme wird zuerst fertig geschrieben.";
+"A line beyond 1 MiB was dropped; its result is unavailable." = "Eine Zeile über 1 MiB wurde verworfen; ihr Ergebnis ist nicht verfügbar.";
+"The last line was cut off before its end; its result is unavailable." = "Die letzte Zeile wurde vor ihrem Ende abgeschnitten; ihr Ergebnis ist nicht verfügbar.";
 "How to start" = "So geht es los";
 "Unplug the goggles from the computer: DJI greys out the next setting while the cable is in." = "Trenne die Brille vom Computer: Solange das Kabel steckt, graut DJI die nächste Einstellung aus.";
 "On the goggles: “Settings” → “About” → “OTG Wired Connection to Computer”: open it and turn it on." = "In der Brille: „Settings“ → „About“ → „OTG Wired Connection to Computer“ öffnen und einschalten.";

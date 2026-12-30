@@ -169,6 +169,13 @@ public enum ReceiveLine: Equatable, Sendable {
     case exit(Int)
     /// Anything else (a Python traceback, tool noise): shown as plain text.
     case unparsed(String)
+    /// The line buffer dropped a line that grew beyond `LineBuffer.maxPendingBytes`: what that line
+    /// reported is unrecoverable ("result unavailable"). Emitted by the stream reader, never parsed.
+    case oversizedLine
+    /// The stream ended in the middle of a line under `LineBuffer.maxPendingBytes`: the line never
+    /// completed and never will, so what it reported is unrecoverable ("result unavailable").
+    /// Emitted by the stream reader with the bytes that were left; never parsed.
+    case truncatedLine(String)
 
     public static let protocolVersion = 1
 

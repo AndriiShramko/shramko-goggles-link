@@ -23,7 +23,15 @@ final class ReceiveModel {
     private(set) var isListening = false
     /// The last line that was not a status line (a Python error), shown when the run ends with a problem.
     private(set) var lastText = ""
-    /// The helper ended with a problem it could not describe in a status line.
+    /// A status line could not be recovered: dropped as oversized, or cut off by the end of the
+    /// stream (LineBuffer). Its result never arrives. Shown while the tab is open, next to whatever
+    /// the later, valid status lines report.
+    private(set) var resultUnavailable = false
+    /// The lost line was the final one, cut off by the end of the stream (not an oversized drop):
+    /// the notice says which of the two happened.
+    private(set) var truncatedFinalLine = false
+    /// The helper ended with a problem it could not describe in a status line, or a status line
+    /// could not be recovered at all.
     private(set) var endedBadly = false
     /// The "share tile may still be on" warning (T5, gl-wp3-fix1): kept apart from the status line, and kept, word
     /// for word, until the user dismisses it. A new Start's fresh status, a later success, another message or
@@ -39,12 +47,19 @@ final class ReceiveModel {
         isRunning && isListening && status.phase.isRunning && status.phase != .stopping
     }
 
+    /// The notice for `resultUnavailable`, naming the loss that happened.
+    var unavailableNotice: String {
+        truncatedFinalLine ? LineBuffer.truncatedLineNotice : LineBuffer.oversizedLineNotice
+    }
+
     func start(command: BackendCommand) {
         guard !isRunning else { return }
         status = ReceiveStatus()
         status.phase = .preparing
         isListening = false
         lastText = ""
+        resultUnavailable = false
+        truncatedFinalLine = false
         endedBadly = false
         feeder.reset()
         let run = ReceiveProcess(
@@ -97,6 +112,13 @@ final class ReceiveModel {
         case .unparsed(let text):
             lastText = text
             Self.logger.warning("\(text, privacy: .public)")
+        case .oversizedLine:
+            resultUnavailable = true
+            Self.logger.warning("\(LineBuffer.oversizedLineNotice, privacy: .public)")
+        case .truncatedLine(let text):
+            resultUnavailable = true
+            truncatedFinalLine = true
+            Self.logger.warning("\(LineBuffer.truncatedLineNotice, privacy: .public) Last bytes: \(text, privacy: .public)")
         case .exit:
             break
         }
@@ -110,12 +132,14 @@ final class ReceiveModel {
         // A non-zero exit only repeats an outcome the helper's last status line already named (a failed,
         // refused or incomplete recording, or a Record that never got its file): keep that specific message
         // and detail. Only a problem the helper could not describe becomes the generic error.
-        if exitCode != 0 && status.phase != .error && !status.hasRecordOutcome {
+        // An unavailable result permits no success: a run whose line was lost ends as a failure
+        // even when the helper itself exited 0.
+        if status.phase != .error && (resultUnavailable || (exitCode != 0 && !status.hasRecordOutcome)) {
             endedBadly = true
             status.phase = .error
             status.message = "error"
             if status.detail.isEmpty {
-                status.detail = lastText
+                status.detail = resultUnavailable ? unavailableNotice : lastText
             }
         } else if status.phase.isRunning {
             status.phase = .idle
