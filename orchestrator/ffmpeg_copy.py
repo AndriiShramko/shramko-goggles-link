@@ -115,6 +115,14 @@ def _make(ffmpeg, name):
     return target
 
 
+def _reason(why):
+    """`why` for the log, without a folder of this PC: the text of a time limit or of a refused file names the whole path, and
+    "Report a problem" does not take a short Windows name (C:\\Users\\ANNPYL~1) out of such a text."""
+    if isinstance(why, subprocess.TimeoutExpired):
+        return 'it did not answer in %g s' % why.timeout
+    return getattr(why, 'strerror', None) or str(why)
+
+
 def prepare(ffmpeg):
     """Make our copy of `ffmpeg` before the picture starts, once per run. Never raises, and waits WAIT_S at most: a slow PC starts
     with the published file, and the copy, ready a little later, serves the next start."""
@@ -130,7 +138,7 @@ def prepare(ffmpeg):
                 COPIES[ffmpeg] = _make(ffmpeg, IN_BUNDLE if _paths.frozen() else FROM_SOURCE)
                 WHY[ffmpeg] = 'it is no longer there'      # said only when it goes away
             except Exception as e:  # noqa: BLE001 - no room, no right, a scanner: the picture starts without the copy
-                WHY[ffmpeg] = getattr(e, 'strerror', None) or str(e)
+                WHY[ffmpeg] = _reason(e)
         t = threading.Thread(target=work, name='ffmpeg-bt709', daemon=True)
         t.start()
         t.join(WAIT_S)
@@ -157,7 +165,7 @@ def refuse(path, why):
     ffmpeg = made_from(path)
     if ffmpeg == path:
         return ''
-    COPIES[ffmpeg], WHY[ffmpeg] = '', str(why)
+    COPIES[ffmpeg], WHY[ffmpeg] = '', _reason(why)
     return ffmpeg
 
 

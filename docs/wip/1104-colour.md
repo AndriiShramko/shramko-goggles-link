@@ -69,6 +69,8 @@ unpack folder. From source it is `installer-out/ffmpeg-bt709/ffmpeg.exe` and sta
 | slower than 3 s | the picture starts with the published file; the copy goes on being made and serves the next start of the same run |
 | it is removed later in the run | the next start does not find it and takes the published file |
 | it is refused in the test of a later start, or only its test fails | the same test with the published file |
+| it is held in the test of a later start and never answers | after 25 s the same test with the published file, once per run |
+| it is held in the test of the even capture (`capture_pace.works`) and does not read | that test is ended after 8 s |
 | it passed, and the session cannot start it | the session starts again at once with the published file |
 | it starts and gives no picture: ends without a word, ends twice with a message, or stands still for 5 s | the next start takes the published file |
 | `SHRAMKO_FFMPEG` names another build | no copy, the colours of that build |

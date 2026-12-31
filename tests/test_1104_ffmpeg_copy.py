@@ -23,6 +23,7 @@ for part in ('eyepiece-pc', 'orchestrator', 'tests'):
     sys.path.insert(0, str(ROOT / part))
 import bridge_goggles2 as bridge  # noqa: E402
 import eyepiece_pc as e  # noqa: E402
+import feedback  # noqa: E402
 import ffmpeg_copy as fc  # noqa: E402
 import n3_encode  # noqa: E402
 import test_bridge_161_f1c as f1c  # noqa: E402
@@ -260,6 +261,47 @@ def test_when_the_published_file_does_not_start_either_the_test_ends_with_its_re
     ok, why = start_test.probe()
     assert not ok and 'the published one too' in why
     assert start_test.programs()[:2] == [start_test.ours, start_test.stock] and len(start_test.started) <= 3
+
+
+def test_a_held_copy_costs_one_wait_and_not_the_chain(start_test):
+    """A scanner lets our copy start and then holds it: the test's 25 s are over once, not at each further start."""
+    fc.prepare(start_test.stock)
+    start_test.copied = subprocess.TimeoutExpired('ffmpeg', 25)
+    ok, why = start_test.probe()
+    assert ok and why.startswith('no resize'), why
+    assert start_test.probe()[0]
+    assert start_test.programs() == [start_test.ours, start_test.stock, start_test.stock]
+    line = fc.log_line(g3(start_test.stock, **NO_COPY), goggles3=True)
+    assert 'BT.601' in line and line.endswith('is not used (no frames within 25 s)')
+
+
+def test_no_reason_in_the_log_or_in_a_report_names_a_folder_of_the_person(monkeypatch, tmp_path):
+    """An invented person. A short Windows name (ANNPYL~1) is a piece of the name that the report's own rules do not know."""
+    for var in ('LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'HOME', 'TEMP', 'TMP'):
+        monkeypatch.setenv(var, str(tmp_path))
+    assert feedback.base_dir() == tmp_path / 'ShramkoGogglesLink'            # nothing here can reach this PC's own reports
+    home, lines = 'C:\\Users\\Ann Pylvon', []
+    monkeypatch.setattr(fc, 'kind', lambda path: fc.STOCK)
+    for folder in (home, 'C:\\Users\\ANNPYL~1'):
+        stock = folder + '\\AppData\\Local\\Temp\\_MEI198282\\ffmpeg.exe'
+        ours = os.path.dirname(stock) + '\\bt709\\ffmpeg.exe'
+        for error, said in ((PermissionError(13, 'Access is denied', ours), 'Access is denied'),
+                            (subprocess.TimeoutExpired([ours, '-version'], 60), 'it did not answer in 60 s')):
+            monkeypatch.setattr(fc, 'COPIES', {})
+            monkeypatch.setattr(fc, '_make', _raise(error))
+            fc.prepare(stock)                                                # it cannot be made or started
+            lines.append(fc.log_line(g3(stock, **NO_COPY), goggles3=True))
+            fc.COPIES[stock] = ours
+            assert fc.refuse(ours, error) == stock                           # it is refused later
+            lines.append(fc.log_line(g3(stock, **NO_COPY), goggles3=True))
+            assert all(ln.endswith('is not used (%s)' % said) for ln in lines[-2:]), lines[-2:]
+    log = tmp_path / 'run.log'
+    log.write_text('\n'.join(lines), encoding='utf-8')
+    ctx = feedback.make_ctx(env={'USERNAME': 'Ann Pylvon', 'USERPROFILE': home}, full_name='', hostname='SYNTH-PC01')
+    report = feedback.collect(log, 'user', release='1.10.4', ctx=ctx).groups[1]['runLog']
+    assert len(report) == 8 and all('our copy of FFmpeg with BT.709 is not used (' in ln for ln in report)
+    for text in lines + report:
+        assert not re.search(r'pylvon|annpyl|users|appdata', text, re.I), text
 
 
 # ---- the copy passed its test and does not work in the session ------------------------------------------------------------

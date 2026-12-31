@@ -32,7 +32,7 @@ Repairs, mostly for things that owners told us about. 27 pull requests from 16 p
 ## Versions and size
 
 - Goggles 3 parts match tinkerglass 0.4.0 (run on goggles with 0.1.1). N3: OpenN3Display 0.7.1 (compared in the code only). Integra: goggles-bridge 0.3.2 (run on goggles). Goggles 2: goggles-bridge 0.3.2 (compared in the code only).
-- The right colours do not make the installer larger. With Goggles 3, an NVIDIA card and a 1920x1080 screen the program makes its own copy of FFmpeg on your PC and changes one number in it. That needs about 220 MB of free room, and the first start of the picture takes a second or two longer. The copy goes away when you close the program. If there is no room, or Windows or a virus scanner does not allow the copy, you get the picture with the colours of 1.10.3, and the log says why.
+- The right colours do not make the installer larger. With Goggles 3, an NVIDIA card and a 1920x1080 screen the program makes its own copy of FFmpeg on your PC and changes one number in it. That needs about 220 MB of free room, and the first start of the picture takes a second or two longer. On a slow PC the first picture can still have the old colours: press Stop, then Start, once. The copy goes away when you close the program. If there is no room, or Windows or a virus scanner does not allow the copy, you get the picture with the colours of 1.10.3, and the log says why.
 
 ## Who made it
 

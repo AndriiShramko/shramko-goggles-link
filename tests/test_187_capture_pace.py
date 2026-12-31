@@ -199,6 +199,21 @@ def test_a_test_run_that_fails_keeps_the_old_command(fault):
     assert said and said[0].startswith('Even capture: off')
 
 
+def test_a_program_that_never_reads_is_ended_at_the_limit(monkeypatch):
+    """A virus scanner holds ffmpeg after its start: the tokens fill the pipe, and writing them must not wait for ever."""
+    assert capture_pace.PROBE_TIMEOUT_S <= 8 and len(capture_pace.TOKEN) * capture_pace.PROBE_TOKENS > 65536
+    monkeypatch.setattr(capture_pace, 'PROBE_TIMEOUT_S', 1.0)
+    held, said, cmd = [], [], command('h264_nvenc')
+
+    def spawn(paced, **kw):
+        held.append(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'], **kw))
+        return held[-1]
+    began = time.monotonic()
+    assert capture_pace.works(cmd, capture_pace.paced_command(cmd), log=said.append, spawn=spawn) is False
+    assert time.monotonic() - began < 6 and held[0].poll() is not None
+    assert len(said) == 1 and said[0].startswith('Even capture: off'), said
+
+
 def test_the_switch_for_measuring(monkeypatch):
     monkeypatch.setenv(capture_pace.OFF_ENV, '0')
     cmd = command('h264_nvenc')

@@ -136,12 +136,16 @@ def works(cmd, paced, run=None, log=print, spawn=subprocess.Popen, **popen):
                 proc = spawn(probe_command(paced), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, **popen)
                 kill_on_exit(proc)                      # before communicate: a hard exit now takes the probe ffmpeg with it
+                limit = threading.Timer(PROBE_TIMEOUT_S, proc.kill)      # communicate() writes the tokens without a limit
+                limit.start()
                 try:
                     _out, stderr = proc.communicate(input=TOKEN * PROBE_TOKENS, timeout=PROBE_TIMEOUT_S)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.communicate()
                     raise
+                finally:
+                    limit.cancel()
                 ok, code = proc.returncode == 0, proc.returncode
             if not ok:
                 lines = (stderr or b'').decode('utf-8', 'replace').strip().splitlines()
