@@ -45,3 +45,8 @@ they are used here only to say which goggles this tool works with.
 
 The installer also carries ffmpeg (GPL, separate program) and Android Platform-Tools (adb); their
 licence texts are in the licenses/ folder of the installation.
+
+The installer carries ffmpeg 9.1 twice. The second copy, bt709/ffmpeg.exe, was modified by the Shramko Goggles Link
+project on 2026-12-31: one constant in libavcodec/nvenc.c, line 1170 (AVCOL_SPC_BT470BG to AVCOL_SPC_BT709). It stays
+under the GNU GPL version 3. Source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz with packaging/ffmpeg_bt709.patch;
+details in packaging/licenses/ffmpeg-SOURCE.txt (licenses/ffmpeg-SOURCE.txt in the installation).

@@ -63,6 +63,16 @@ A grey background (128,128,128), a white bar, and joined to it a green bar (0,17
 - A stream's own colour position counts too. H.264 puts a colour sample on the left pixel of its pair, between the two rows. A converter that takes the mean of 2 x 2 px (the D3D11 video processor, swscale from RGB) is half a pixel left of that, and the reading contains it.
 - Half and quarter pixels are made by blending edge pixels; the luma stays flat (the tests check it).
 
+## The program's own chains, without goggles: `round_trip.py`
+
+Known colours in place of the screen, the program's own encoder command, and the stream read back as BT.709. It prints how far each patch and ramp is off, per chain. The numbers of B-142 are in [docs/wip/1104-colour.md](../../docs/wip/1104-colour.md).
+
+```
+python tools/colour-tests/round_trip.py --ffmpeg PATH [--chain native] [--max-error 3]
+```
+
+The `native` chain starts our changed copy of FFmpeg when it is there (`python packaging/ffmpeg_bt709.py` makes it). `SHRAMKO_BT709=0` measures the published FFmpeg.
+
 ## Strong colours: `scale`, `check_scale.py`, `make_film.py`
 
 `scale` has twelve rows of ten touching patches, from 10 % to 100 % of a colour: RED, ORANGE, YELLOW, GREEN, CYAN, BLUE, DEEP BLUE, VIOLET, MAGENTA, PINK, SKIN, GREY. Where a display cuts a colour, the last patches of its row merge. The answer per row is the patch from which the row looks the same (10 = all ten differ). Yellow, green, cyan, skin and grey are the check: their Cb and Cr stay small or negative, so a knee leaves them alone and their answers must not move.

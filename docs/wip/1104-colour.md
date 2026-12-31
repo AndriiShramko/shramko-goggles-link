@@ -1,0 +1,176 @@
+# Lane 1104-colour (B-142, issue #199; colour part of PR #502)
+
+Goggles 3 with a 1920x1080 screen on NVIDIA: ddagrab's RGB texture goes straight into `h264_nvenc`, and greens are dark
+and strong red clips. Wanted: the right colours for no noticeable delay.
+
+- [x] Cause found: FFmpeg, not the card (below).
+- [x] Way found that costs no delay: FFmpeg with one constant changed. `packaging/ffmpeg_bt709.py` makes that copy.
+- [x] Colours and delay measured, before and after.
+- [x] PR #502: the encoder fix and the usage text taken, with the author's name.
+- [x] Lead's decision of 31.12: ship it in 1.10.4. Done on this branch, on top of train/1104 (ea6cf6ae): the build makes the
+  copy, the program starts it, licence notice, log line, tests ("How it ships" below).
+- [x] PR #502: d8d11164 taken as it is (it applied without a conflict; the file was not read or edited here).
+- [x] Microsoft Defender: no threat in the changed `ffmpeg.exe` (31.12, signatures 1.469.52.0).
+- [x] The whole suite once ("Tests" below).
+- [ ] A look at the goggles (list below). Nothing here ran against goggles.
+- [ ] An installer built with the changed spec. Only the spec's own lines ran, in a test.
+
+## Cause
+
+NVIDIA's driver takes the matrix for its own RGB to 4:2:0 conversion from the stream's colour description. A small program
+that hands NVENC a BGRA D3D11 texture (driver 616.92, RTX 4090) gave:
+
+| `colourMatrix` in the stream's description | Pictures | Largest patch error, read as BT.709 |
+|---|---|---|
+| none | BT.709 | 1.2 |
+| 1 (BT.709) | BT.709 | 1.2 |
+| 5 or 6 (BT.601) | BT.601 | 38.9 |
+
+FFmpeg writes 5 for every packed RGB input: `libavcodec/nvenc.c`, n9.1, line 1170,
+`vui->colourMatrix = to_nv_color_matrix(AVCOL_SPC_BT470BG)`. No option reaches it: `-colorspace bt709` and `setparams` left
+the 5 in the stream. The comment of 17.12 in #199 ("NVENC stays BT.601 whatever the tags say") saw this: the tag never
+reached the card.
+
+## The way chosen
+
+`python packaging/ffmpeg_bt709.py` makes a copy of the pinned FFmpeg in which that constant is 1 for H.264. One byte differs
+(file offset 0x54e56be). It takes only the pinned file and writes only the known result:
+
+    pinned  ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07
+    result  94a4a0af4d85a9c92d4c853e08ecde0b4d66b2c18dabb57d9ba6f4e60e6be497
+
+The command line, the chain and its fallbacks stay as they are, so there is no new way to fail:
+
+- A driver that ignored the description would give today's colours. Only 616.92 was tried. FFmpeg 9.1 needs 610 or newer.
+- AMD and Intel do not use this chain (`GPU_NATIVE` is `h264_nvenc` only).
+- Two graphics cards: the chain is still used only when the NVIDIA card owns the screen and the test at the start passes.
+- An FFmpeg of one's own (`SHRAMKO_FFMPEG`, another build) keeps today's colours.
+
+## How it ships: two files, not one
+
+The installer carries FFmpeg twice: `ffmpeg.exe` as published and `bt709/ffmpeg.exe`, the changed copy. One changed file in the
+place of the published one was the first idea. It would have changed the picture of other goggles too, because they also hand
+RGB to NVENC:
+
+- Goggles 2 as goggles-bridge's own users run it: gfxcapture's texture goes to NVENC as it is.
+- Integra with `--experimental-integra-native-capture`, and the spare capture of that path.
+
+Which matrix these goggles show is not known. The code points to BT.601: the ordinary chain of that path says
+`out_color_matrix=bt601`, and goggles-bridge wrote it to name what the conversion does, not after a look at the goggles ("These
+checks do not measure headset color rendering", its `WINDOWS_QUALITY.md`). So they keep the published file and their colours.
+
+- `orchestrator/ffmpeg_copy.py` decides. `eyepiece_pc.encoder_command` takes the copy for the no-copy NVENC chain and nothing
+  else; the arguments are the same. The Goggles 3 test at the start runs the same file as the session.
+- The build: `packaging/ShramkoGogglesLink-Setup.spec` checks the pinned file and makes the copy anew. It stops when the source
+  or the result has another SHA-256. Both hashes are in `packaging/licenses/ffmpeg-SOURCE.txt`.
+- From source: `python packaging/ffmpeg_bt709.py` once. It writes `installer-out/ffmpeg-bt709/ffmpeg.exe`; the program checks its
+  SHA-256. Without it the published FFmpeg runs as before, and the log says so once.
+- The log of every start says `colours: <matrix>; FFmpeg: <which file>` (Goggles 3, Goggles 2 and Integra, N3), and `--selfcheck`
+  has a line too.
+- `SHRAMKO_BT709=0` switches the copy off, to compare in the goggles. Through the program's own choice on this PC: largest patch
+  error 1.2 with the copy, 38.9 with the switch.
+- Price: about 40 MB more to download and 110.6 MB more to unpack at every start. A small one-file program packed with one and
+  with two FFmpeg files: 48.4 and 88.8 MB, start 1.0 to 1.8 s and 2.0 to 2.9 s (five starts each, other tests running; the very
+  first 8.0 and 10.2 s). Both files came out with their hashes, and the copy started from there. One file would need a proof
+  of the matrix of Goggles 2 and Integra first.
+
+### Licence
+
+`ffmpeg-SOURCE.txt`, `NOTICE` and `THIRD_PARTY.md` (each also in the package) say what was changed, where, when and by whom (GPL
+version 3, 5a). The source is named with a patch for it: `packaging/ffmpeg_bt709.patch`, also in the package. It was applied to
+the n9.1 `nvenc.c` and gives exactly that line. The licence text and the configure line were in the package already. Still open
+from before: the sources of the libraries inside the gyan.dev build (x264, x265 and others) are not mirrored by us, only linked.
+
+## Numbers
+
+RTX 4090, driver 616.92, Windows 10, pinned FFmpeg 9.1, 31.12. Colours: `tools/colour-tests/round_trip.py` (24 patches, four
+ramps; error = largest of R, G, B, in steps of 255).
+
+| Chain | Patches max / mean | Red | Green | Blue | Grey and white | Ramps max: grey, red, green, blue |
+|---|---|---|---|---|---|---|
+| today, no copy | 38.9 / 13.4 | 24.1 | 38.9 | 14.8 | 0.1 | 0.7, 24.6, 39.6, 15.2 |
+| changed copy, no copy | 1.2 / 0.5 | 0.6 | 1.1 | 0.7 | 0.1 | 0.7, 1.5, 1.5, 1.5 |
+| through CUDA | 1.2 / 0.5 | 0.6 | 1.1 | 0.7 | 0.1 | 0.7, 1.5, 1.5, 1.5 |
+| copy chain | 1.2 / 0.5 | 0.6 | 1.1 | 0.7 | 0.1 | 0.7, 1.5, 1.5, 1.6 |
+
+The real screen (one ddagrab picture split to the encoder and to memory, 8x8 blocks of one colour, two places): coloured blocks
+up to 20.2 off today, up to 1.2 with the changed copy. Few coloured blocks were on the screen (9 to 150).
+
+Delay: `tools/capture-rate/measure.py`, paced as in the program, a 1920x1080 part of the screen, 48 Mbit/s. From a change on
+the screen until the sender holds the whole picture. Five runs of 9 s per cell, the chains in turn. Median (smallest to
+largest), ms:
+
+| Chain | 60 fps, p50 | 60 fps, p95 | 100 fps, p50 | 100 fps, p95 | Pictures/s | Processor cores (60 / 100) | GPU % (60 / 100) |
+|---|---|---|---|---|---|---|---|
+| today | 30.5 (28.6 to 30.8) | 38.7 (36.4 to 39.6) | 18.7 (17.4 to 20.2) | 24.1 (22.0 to 26.9) | 60.0 / 100.0 | 0.2 / 0.2 | 14 / 14 |
+| changed copy | 30.3 (28.7 to 30.8) | 38.3 (36.7 to 39.1) | 18.6 (17.2 to 19.5) | 25.1 (21.8 to 26.5) | 60.0 / 100.0 | 0.1 / 0.1 | 13 / 14 |
+| through CUDA | 33.9 (32.5 to 34.7) | 42.7 (40.1 to 43.3) | 21.8 (21.6 to 22.0) | 26.4 (26.2 to 26.6) | 60.0 / 100.0 | 0.4 / 0.5 | 24 / 28 |
+| copy chain | 35.9 (33.7 to 36.4) | 44.2 (41.6 to 45.6) | 24.4 (23.9 to 25.1) | 30.1 (29.6 to 33.9) | 60.0 / 99.8 | 1.1 / 1.8 | 23 / 34 |
+
+An earlier series of four runs of 12 s gave the same order: CUDA 4.4 (60 fps) and 4.2 ms (100 fps) over today, the copy chain 5.4
+and 5.2. One of its 32 runs (today, 60 fps) gave no picture and is counted as a run without a number. The first attempt of the
+five-run series gave no picture in any of its 40 runs, on every chain; the cause was not found, the same script worked minutes
+later, and that attempt is not in the table. Other programs used the card during all of this.
+
+## Tried and dropped
+
+- **CUDA:** `hwdownload,format=bgra,hwupload_cuda,scale_cuda=format=nv12:out_color_matrix=bt709:out_range=limited`. The best the
+  unchanged FFmpeg can do: right colours for about 3 to 4 ms. The second choice if the changed copy is refused.
+- **swscale at 1:1 without bicubic and pad:** as slow as the copy chain.
+- **`scale_d3d11`:** "Could not create the texture (80070057)", for nv12 and for bgra. It has no matrix option.
+- **`hwmap=derive_device=cuda`** from D3D11: -40. **D3D12:** NVENC in FFmpeg takes only CUDA and D3D11 frames.
+- **libplacebo, Vulkan:** not in the bundled build.
+- **A matrix on the RGB before the encoder:** no filter of this build does it on a D3D11 frame, and pure green would need more
+  than 255.
+- **The scaled path:** right because it is a copy path (swscale is told BT.709); at 1:1 it is the copy chain of the table.
+
+## PR #502 (head 30ab3f4629cd74d743807f50b9a1a3ced34482aa)
+
+Taken:
+
+- 30ab3f46 as it is: `orchestrator/n3_encode.py` no longer returns an encoder that passed only the test with the black
+  picture. That was the open finding of the first report. A side effect: with a locked screen at the start no encoder is
+  found, and the person gets the reasons instead of a stream without a picture.
+- d8d11164 as it is: `qsv-zc` to `qsv-sys` when the person chose `qsv-zc`, bicubic scaling and BT.709 for `qsv-sys`, with its
+  three tests, and the usage text. One of its tests failed on his own commit too (`-fflags` in a command that has no input);
+  his correction of that one line is in d1223ad2, and only that line was taken from there (c47f1c9f). Its `qsv-sys/gdi` step names no matrix, so the colours there stay BT.601.
+
+Left out on purpose: d1223ad2 (20 Mbit/s, buffer 2M, GOP 60 for every N3).
+
+## What to look at in the goggles
+
+1. Goggles 3, screen 1920x1080, NVIDIA, the packaged program: green, red and skin like on the monitor, no new delay. The log
+   has `colours: BT.709 (the graphics card converts); FFmpeg: 9.1, our copy ...`. The same with `SHRAMKO_BT709=0`: today's
+   dark green, `colours: BT.601`.
+2. Integra or Goggles 2, ordinary start: colours as in 1.10.3, the log says BT.601 (Integra also with the native flag).
+3. N3 on a PC with Intel graphics: `qsv-sys`, colours and sharp text (PR #502). His PC is the only one so far.
+
+## Tests
+
+The whole suite in parts at 7c06e303 (2 processes, Chrome in place of Edge, no real adb, pinned goggles-bridge, without
+`tests/test_gui_i18n.py`): 589 files, 10919 passed, 132 skipped, 2 failed, 40 minutes.
+
+- `test_native_sender.py`, `FrameDiagnosticSession`: mine, the new log line also came with the test picture. Fixed in 5be50261
+  (the line is for screens); the files that run a sender session passed after it: 54 files, 1019 passed, 54 skipped.
+- `test_native_key_asked_again.py` (one test counts key pictures by the clock): passed four times when repeated.
+
+Negative control for `tests/test_1104_ffmpeg_copy.py` with the old program, build and licence files: 11 of its 18 tests failed.
+
+## Not verified
+
+
+- The goggles themselves, other NVIDIA cards and drivers, a PC with two graphics cards.
+- A whole 1920x1080 desktop at 60 Hz: this screen is 3840x2160 at 30 Hz, a 1920x1080 part was grabbed.
+- Delay while a game loads the card.
+- Intel and AMD: this PC has neither.
+- The installer with two FFmpeg files: not built, only the small program above.
+- The log line on the N3 when OpenN3Display's own sender makes the picture: that way uses no FFmpeg and has no such line.
+
+## Cost notes
+
+Most turns went to finding the bundled FFmpeg (its folder had been moved; it is in
+`installer-out/dist/ShramkoGogglesLink/_internal`) and to a C++ compiler for the driver test (`ziglang` from PyPI into a scratch
+folder worked at once). Reading `nvenc.c` first would have saved the first delay series.
+Second stage (shipping): most turns went to finding every chain that hands RGB to NVENC. `ffmpeg_copy.rgb_to_nvenc` now answers
+that for any command line. The suite took 40 minutes and found one thing the nearest files did not: run every file that
+starts `eyepiece_pc.session` before the suite.

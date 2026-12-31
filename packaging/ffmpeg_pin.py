@@ -9,6 +9,9 @@ The build stops unless the ffmpeg.exe about to be bundled has exactly the SHA-25
 first built in a shell where SHRAMKO_FFMPEG named another FFmpeg (6.x, shared DLLs): the installer then carried
 a build its licence file does not describe, and the Goggles 3 video plane ran at about 49 fps instead of 60.
 
+Our changed copy (bt709/ffmpeg.exe) has its hash on its own line there; packaging/ffmpeg_bt709.py makes it from
+the pinned file at every build and checks both.
+
 This decides nothing at run time: which FFmpeg the program starts stays with orchestrator/_paths.py and
 find_ffmpeg. No network.
 
@@ -26,7 +29,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SOURCE_TXT = os.path.join(HERE, 'licenses', 'ffmpeg-SOURCE.txt')
 LINE_PREFIX = 'SHA-256 of ffmpeg.exe:'
-_LINE = re.compile(r'^SHA-256 of ffmpeg\.exe:[ \t]*([0-9A-Fa-f]{64})[ \t]*$', re.M)
+BT709_PREFIX = 'SHA-256 of bt709/ffmpeg.exe:'       # our changed copy, made from the pinned file by ffmpeg_bt709.py
+
+
+def _line(prefix):
+    return re.compile(r'^%s[ \t]*([0-9A-Fa-f]{64})[ \t]*$' % re.escape(prefix), re.M)
 
 
 def ffmpeg_to_bundle(root=ROOT, environ=None):
@@ -36,7 +43,12 @@ def ffmpeg_to_bundle(root=ROOT, environ=None):
         root, 'installer-out', 'dist', 'ShramkoGogglesLink', '_internal', 'ffmpeg.exe')
 
 
-def expected_sha256(source_txt=None):
+def expected_bt709_sha256(source_txt=None):
+    """The hash our changed copy must have (lower case). SystemExit when its one line is missing."""
+    return expected_sha256(source_txt, BT709_PREFIX)
+
+
+def expected_sha256(source_txt=None, prefix=LINE_PREFIX):
     """The pinned hash (lower case). SystemExit when the file or its one hash line is missing."""
     source_txt = source_txt or SOURCE_TXT
     try:
@@ -44,10 +56,10 @@ def expected_sha256(source_txt=None):
             text = f.read()
     except OSError as e:
         raise SystemExit(f'ffmpeg pin: cannot read {source_txt} ({e}); the build bundles no FFmpeg without it')
-    found = sorted({m.lower() for m in _LINE.findall(text)})
+    found = sorted({m.lower() for m in _line(prefix).findall(text)})
     if len(found) != 1:
         why = 'has no' if not found else 'has more than one'
-        raise SystemExit(f"ffmpeg pin: {source_txt} {why} '{LINE_PREFIX} <64 hex digits>' line; "
+        raise SystemExit(f"ffmpeg pin: {source_txt} {why} '{prefix} <64 hex digits>' line; "
                          'the build refuses to bundle an FFmpeg it cannot match to its licence notice')
     return found[0]
 

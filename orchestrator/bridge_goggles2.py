@@ -61,6 +61,7 @@ import _paths
 import device_profiles
 import duml
 import bridge_intel
+import ffmpeg_copy
 import integra_native
 import screen_region
 
@@ -3365,6 +3366,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
 
     def start_encoder(cmd, *a, **kw):     # the engine starts every ffmpeg through this: the edited command runs
         cmd = bridge_command(cmd, settings, mode, bool(native and native.ok))
+        if not simulated:                 # B-142: which FFmpeg and which matrix, for the person's report
+            log_only('bridge path: %s' % ffmpeg_copy.log_line(cmd))
         import capture_pace               # lane 187: only a chain that try_even_capture tried is paced
         cmd, pace = capture_pace.session_command(cmd, probe=False)
         if pace:
