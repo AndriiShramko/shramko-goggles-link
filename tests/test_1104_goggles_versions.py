@@ -39,7 +39,7 @@ def _fetched(project):
 
 def test_one_line_per_model_and_only_two_marks():
     assert [m['goggles'] for m in goggles_versions.models()] == [
-        'DJI Goggles 3', 'DJI Goggles N3', 'DJI Goggles 2, DJI Goggles Integra']
+        'DJI Goggles 3', 'DJI Goggles N3', 'DJI Goggles Integra', 'DJI Goggles 2']
     for m in goggles_versions.models():
         assert m['checked'] in ('goggles', 'code') and bool(m['tested']) == (m['checked'] == 'goggles'), m
         assert re.fullmatch(r'[0-9a-f]{40}', m['commit']) and re.fullmatch(r'\d+\.\d+\.\d+', m['version'])
@@ -63,6 +63,10 @@ def test_what_we_build_for_the_n3_is_that_commit(rel):
 
 
 def test_what_the_bridge_path_loads_is_that_commit():
+    both = [m for m in goggles_versions.models() if m['project'] == 'goggles-bridge']
+    assert len({(m['version'], m['commit'], m['pinned'], m['pinned_version']) for m in both}) == 1      # one engine
+    # the mark of the Integra: the live checks in docs/releases (we have one); of the Goggles 2: we have none
+    assert {m['goggles']: m['checked'] for m in both} == {'DJI Goggles Integra': 'goggles', 'DJI Goggles 2': 'code'}
     assert bridge_goggles2.PINNED_COMMIT == BRIDGE['pinned'] == BRIDGE['commit']
     assert '%s (%s)' % (BRIDGE['pinned'], BRIDGE['pinned_version']) in _text('orchestrator/goggles_bridge.sha256').splitlines()[0]
     assert BRIDGE['pinned'] in _text('.github/workflows/ci.yml')
@@ -84,7 +88,8 @@ def test_the_about_screen_shows_the_file(monkeypatch, tmp_path):
     parts = home.HomeApi(None, None, version='x').about()['parts']
     assert parts == ['DJI Goggles 3: as in tinkerglass 0.4.0, checked on goggles with 0.1.1',
                      'DJI Goggles N3: as in OpenN3Display 0.7.1, compared by code',
-                     'DJI Goggles 2, DJI Goggles Integra: as in goggles-bridge 0.3.2, compared by code']
+                     'DJI Goggles Integra: as in goggles-bridge 0.3.2, checked on goggles with 0.3.2',
+                     'DJI Goggles 2: as in goggles-bridge 0.3.2, compared by code']
     other = json.loads(goggles_versions.DATA.read_text(encoding='utf-8'))
     other['models'] = [dict(N3, version='9.9.9')]
     path = tmp_path / 'v.json'
