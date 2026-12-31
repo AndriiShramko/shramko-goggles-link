@@ -127,6 +127,17 @@ def test_the_build_label_of_the_guide_is_one_the_program_knows():
     assert label == 'my' and re.search(r"^__build__ = ''$", read('shramko_goggles_link.py'), re.M)
 
 
+def test_the_guide_names_no_release_that_the_next_one_makes_old():
+    # The commands say X.Y.Z (the person's version) and NEW: a number in them is out of date with the next release.
+    text = read(GUIDE)
+    commands = re.findall(r'```powershell\n(.*?)```', text, re.S) + re.findall(r'`(git [^`]+)`', text)
+    assert len(commands) > 5 and any('vX.Y.Z' in c for c in commands) and any('vNEW' in c for c in commands)
+    assert [c for c in commands if re.search(r'(?<![=\d.])v?1\.\d+\.\d+', c)] == []       # ==1.2.1 is a package
+    assert '`X.Y.Z` stands for the version' in ' '.join(text.split())
+    # true for good: the releases without __build__ are done
+    assert '**1.10.3 and older have no `__build__` line.**' in text
+
+
 # ---- the known faults ------------------------------------------------------------------------------------------
 
 def rows():

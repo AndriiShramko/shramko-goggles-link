@@ -29,12 +29,13 @@ somebody who builds those files anew needs the NDK (r26d): [goggles-mods/README.
 
 ## Take it and start it
 
-In PowerShell. Use the version the person has: it is on the About screen and in the name of the installer file.
+In PowerShell. On this page `X.Y.Z` stands for the version the person has: write its number there. It is on the About
+screen and in the name of the installer file.
 
 ```powershell
 git clone https://github.com/AndriiShramko/shramko-goggles-link
 cd shramko-goggles-link
-git switch -c my-copy v1.10.2
+git switch -c my-copy vX.Y.Z
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install pyusb==1.2.1 pywebview==6.2.1 pytest==8.3.5 ruff==0.17.6
 .venv\Scripts\python.exe -X utf8 -c "import shramko_goggles_link as s; print(s.program_text())"
@@ -61,9 +62,9 @@ The window opens. Until somebody presses a button in it, it only reads Windows' 
 ## Make it your own
 
 - In `shramko_goggles_link.py` set `__build__ = 'my'` and leave `__version__` alone. The log and a report then say
-  `1.10.3-my`, so everybody sees that the copy is changed, and the copy still gets our goggles-safety notices. Commit
+  `X.Y.Z-my`, so everybody sees that the copy is changed, and the copy still gets our goggles-safety notices. Commit
   this line on its own, apart from the repair.
-- **1.10.2 and older have no `__build__` line.** Change nothing there, and never write `1.10.2-my` into `__version__`:
+- **1.10.3 and older have no `__build__` line.** Change nothing there, and never write `X.Y.Z-my` into `__version__`:
   such a copy gets no notices at all. Say "my own copy" yourself when you write to us.
 - Commits stay on this PC, but they may become public later. Before the first one:
   `git config user.name "<a name>"` and `git config user.email "<login>@users.noreply.github.com"` (no GitHub account:
@@ -74,7 +75,7 @@ The window opens. Until somebody presses a button in it, it only reads Windows' 
 1. **See the fault.** Ask what the person sees. Look it up in [known-faults.md](known-faults.md), read the newest log.
    Logs hold names and numbers of this PC: do not paste them anywhere.
 2. **Is it repaired already?** `git fetch https://github.com/AndriiShramko/shramko-goggles-link main`, then
-   `git log --oneline v1.10.2..FETCH_HEAD`. If one of those commits is the repair and touches only the PC side, take it
+   `git log --oneline vX.Y.Z..FETCH_HEAD`. If one of those commits is the repair and touches only the PC side, take it
    with `git cherry-pick <sha>` (a merge commit: `-m 1`). Take only a commit for which
    `git merge-base --is-ancestor <sha> FETCH_HEAD` ends with code 0. A repair on the goggles' side comes with a release.
 3. **Find the place** in [agent-map.md](agent-map.md): one row per area, with its functions and its tests.
@@ -82,7 +83,7 @@ The window opens. Until somebody presses a button in it, it only reads Windows' 
    fake goggles; the tests of that area show how. A fault that only real goggles show: test the decision the program
    makes from the log line, and say that this is what you tested.
 5. **The smallest change** that makes the test pass. Then the tests of that area, then the checks below. Commit.
-6. **The person tries it.** Before they press Start, run `git diff --stat v1.10.2 -- goggles-mods orchestrator`. For
+6. **The person tries it.** Before they press Start, run `git diff --stat vX.Y.Z -- goggles-mods orchestrator`. For
    `goggles-mods` it must print nothing. For `orchestrator` you must be able to say of every changed line that no
    command, packet or file for the goggles changed. Then the person presses Start, not you, and the person says whether
    it works. "The tests pass" is not "it works".
@@ -141,11 +142,11 @@ is worth sending.
 ## A new version came
 
 The copy never updates itself; it only shows a notice. When the notice is about goggles safety, change over before the
-next Start.
+next Start. `NEW` stands for the number of the new version.
 
 ```powershell
 git fetch --tags https://github.com/AndriiShramko/shramko-goggles-link
-git switch -c my-copy-new v1.10.3
+git switch -c my-copy-new vNEW
 git checkout my-copy -- tests/test_my_<name>.py
 .venv\Scripts\python.exe -X utf8 -m pytest -q tests/test_my_<name>.py
 ```

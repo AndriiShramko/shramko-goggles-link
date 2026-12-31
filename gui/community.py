@@ -84,7 +84,7 @@ LINKS = {                             # fixed links of the Join block and the au
 BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
 RECV_DOORS = ('recv_plan', 'recv_prompt', 'recv_issue')
 BUILDING_DOORS = ('vista_repo', 'recv_issue', 'phone_page', 'n3_firmware')   # the Being built now list (data-built)
-# Two ways since 1.10.3: a repair on the person's own PC needs no pull request (docs/your-own-copy.md, on main: the
+# Two ways since 1.10.4: a repair on the person's own PC needs no pull request (docs/your-own-copy.md, on main: the
 # tag of an older version does not have the page yet). English in every language of the window: an agent reads it.
 PROMPT = ("Help me with the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. My program "
           "version: {version}. What I want to fix or add: {problem}. First read AGENTS.md on the main branch. Then ask me "
