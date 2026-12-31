@@ -56,6 +56,7 @@ N3_FW_BLOCKED_TEXT = ('The experimental picture does not run on N3 firmware {fw}
                       'user on firmware 01.00.1100, and nobody has confirmed it is safe on yours. It runs only '
                       'on 01.00.0900 or 01.00.0400. How to check or roll back your firmware is on the N3 '
                       'firmware help page. Nothing was started.')
+N3_FW_0500_TEXT = 'On 01.00.0500 one owner has switched developer access on; nobody has tried the picture there yet.'
 N3_NO_PACKAGE_TEXT = ('The analog package for the N3 on 01.00.0900 is not available right now (no network, or the analog '
                       'channel offers no Try for it yet). Nothing was started.')
 N3_ANALOG_DOWNGRADE_TEXT = ("The one-button N3 analog runs only on 01.00.0900; these goggles are on {fw}. DJI closed the way "
@@ -791,8 +792,10 @@ class GogglesApi(js.GogglesApi):
         if key is None:                    # 'another number' or anything not in the N3 table
             return dict(js.fail('n3_firmware_blocked', tr('py.goggles.n3_firmware_other', N3_FW_OTHER_TEXT)), help=True)
         if not n3_firmware.is_allowed(key):
-            return dict(js.fail('n3_firmware_blocked', tr('py.goggles.n3_firmware_blocked', N3_FW_BLOCKED_TEXT, fw=key)),
-                        help=True)
+            text = tr('py.goggles.n3_firmware_blocked', N3_FW_BLOCKED_TEXT, fw=key)
+            if key == n3_firmware.ACCESS_ONLY_FIRMWARE:
+                text += ' ' + tr('py.goggles.n3_fw_0500', N3_FW_0500_TEXT)
+            return dict(js.fail('n3_firmware_blocked', text), help=True)
         options = [launcher.N3_STREAM_FLAG, '%s=%s' % (launcher.N3_FW_FLAG, key)]
         if isinstance(monitor, str) and MONITOR_ID.fullmatch(monitor):
             options.append('--monitor=%s' % monitor)

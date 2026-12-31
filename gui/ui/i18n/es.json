@@ -384,6 +384,7 @@
   "py.goggles.risk_first": "Estas gafas se inician primero en la pantalla Gafas (marca allí la casilla); luego vuelve a pulsar este botón. No se inició nada.",
   "py.goggles.n3_firmware_ask": "Primero dile al programa qué firmware lleva tu N3 (Ajustes de las gafas > Acerca de, o DJI Assistant 2). El vídeo experimental solo funciona en 01.00.0900 o 01.00.0400, porque bloqueó Windows para un usuario con otro firmware. No se inició nada.",
   "py.goggles.n3_firmware_blocked": "El vídeo experimental no funciona en el firmware N3 {fw}: bloqueó Windows para un usuario con el firmware 01.00.1100, y nadie ha confirmado que sea seguro en el tuyo. Solo funciona en 01.00.0900 o 01.00.0400. Cómo comprobar o revertir tu firmware está en la página de ayuda del firmware de la N3. No se inició nada.",
+  "py.goggles.n3_fw_0500": "En 01.00.0500 un usuario ha activado el acceso de desarrollador; nadie ha probado todavía la imagen.",
   "py.goggles.select_busy": "No se pueden cambiar las gafas mientras hay una sesión en marcha. Pulsa Detener primero.",
   "py.goggles.stopped": "Detenido.",
   "py.goggles.switch_late": "La imagen en curso no se detuvo a tiempo, así que no se inició la sesión 360.",

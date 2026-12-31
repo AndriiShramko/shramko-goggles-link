@@ -157,7 +157,7 @@ def test_the_n3_button_has_its_page_and_the_page_promises_nothing():
                  'we have no N3 and have not checked it ourselves'):
         assert must in top, must
     assert 'not supported' not in text
-    for must in ('`01.00.0900` | Tested by the community', '`01.00.0500` and older | Does not start', '`01.00.1600`',
+    for must in ('`01.00.0900` | Tested by the community', '`01.00.0500` | Partly tested', '`01.00.1600`',
                  'DJI Fly', 'DJI Assistant 2', 'https://www.dji.com/goggles-n3/downloads',
                  'This program never changes your firmware.', 'This program cannot roll back firmware',
                  'https://github.com/AndriiShramko/shramko-goggles-link/issues/112'):

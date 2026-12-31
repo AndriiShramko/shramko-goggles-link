@@ -414,6 +414,7 @@
  "py.goggles.risk_first": "Te gogle uruchamiają się najpierw na ekranie „Gogle” (zaznacz tam pole), potem naciśnij ten przycisk jeszcze raz. Nic nie uruchomiono.",
  "py.goggles.n3_firmware_ask": "Najpierw podaj programowi wersję firmware swojego N3 (w goglach: „Ustawienia” > „Informacje”, albo DJI Assistant 2). Eksperymentalny obraz działa tylko na 01.00.0900 lub 01.00.0400, bo na innym firmware u użytkownika Windows uległ awarii. Nic nie uruchomiono.",
  "py.goggles.n3_firmware_blocked": "Eksperymentalny obraz nie działa na firmware N3 {fw}: na firmware 01.00.1100 u użytkownika Windows uległ awarii, a na Twojej wersji nikt nie potwierdził, że jest bezpieczny. Działa tylko na 01.00.0900 lub 01.00.0400. Jak sprawdzić lub cofnąć firmware, opisano na stronie pomocy firmware N3. Nic nie uruchomiono.",
+ "py.goggles.n3_fw_0500": "Na 01.00.0500 jeden z właścicieli włączył dostęp programisty; obrazu nikt tam jeszcze nie próbował.",
  "py.goggles.select_busy": "Nie można zmienić gogli, gdy trwa sesja. Najpierw naciśnij Stop.",
  "py.goggles.stopped": "Zatrzymano.",
  "py.goggles.switch_late": "Działający obraz nie zatrzymał się na czas, więc sesja 360 nie została uruchomiona.",

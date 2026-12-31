@@ -87,7 +87,7 @@ support, and any DJI update can change them.
 | `01.00.0600` | Partly tested. The goggles answered, but the test did not finish because a driver was missing on the tester's PC. No confirmed picture, so the firmware gate refuses it: only `01.00.0900` and `01.00.0400` are allowed. |
 | `01.00.1100`, `01.00.1300` | The goggles refuse the first step, so the test does not get further. On `01.00.1100` the experimental connection crashed Windows for a user (Code 28 on the network adapter, blue screens in `usb80236.sys` / `RNDISMP6.sys`). **Refused by the firmware gate above** -- the program will not touch the goggles on these. |
 | `01.00.0400` | One community report (#293): activation and streaming worked with the test build v1.6.7-n3-test-9, on one device. |
-| `01.00.0500` and older | Does not start. These early firmware builds do not answer the first step the test needs (`01.00.0400` above is the one exception). Refused by the firmware gate. |
+| `01.00.0500` | Partly tested. One owner switched developer access on with an earlier test build, through the `libusb0` driver ([#7](https://github.com/AndriiShramko/shramko-goggles-link/issues/7)). Nobody has tried the picture on it yet, so the firmware gate refuses it. Up to version 1.10.3 this page said that nothing starts here; that was wrong. |
 | any other number, for example `01.00.1000` | Not tested yet. Refused by the firmware gate: the program will not touch the goggles on a firmware nobody has confirmed. |
 
 ## How to see your N3 firmware version

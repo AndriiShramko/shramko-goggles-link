@@ -382,6 +382,7 @@
  "py.goggles.risk_first": "These goggles start on the Goggles screen first (tick the box there); then press this button again. Nothing was started.",
  "py.goggles.n3_firmware_ask": "First tell the program which firmware your N3 runs (goggles Settings > About, or DJI Assistant 2). The experimental picture runs only on 01.00.0900 or 01.00.0400, because it crashed Windows for a user on other firmware. Nothing was started.",
  "py.goggles.n3_firmware_blocked": "The experimental picture does not run on N3 firmware {fw}: it crashed Windows for a user on firmware 01.00.1100, and nobody has confirmed it is safe on yours. It runs only on 01.00.0900 or 01.00.0400. How to check or roll back your firmware is on the N3 firmware help page. Nothing was started.",
+ "py.goggles.n3_fw_0500": "On 01.00.0500 one owner has switched developer access on; nobody has tried the picture there yet.",
  "py.goggles.select_busy": "The goggles cannot be changed while a session runs. Press Stop first.",
  "py.goggles.stopped": "Stopped.",
  "py.goggles.switch_late": "The running picture did not stop in time, so the 360 session was not started.",

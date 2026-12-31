@@ -4,6 +4,7 @@ Neg control: this module does not exist on origin/main, so the import alone fail
 """
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'orchestrator'))
 
@@ -46,8 +47,17 @@ def test_unknown_firmware_is_unknown_not_a_guess():
     assert fw.canonical('nonsense') is None
 
 
-def test_older_than_0600_does_not_start():
-    assert fw.verdict('01.00.0500') == 'wall'
+def test_0500_has_developer_access_but_no_picture_and_stays_shut():
+    """#7, 10.12.2026: an owner switched developer access on at 01.00.0500; the record said that nothing starts there."""
+    assert fw.verdict('01.00.0500') == 'partial' and 'Nobody has tried the picture' in fw.note('01.00.0500')
+    assert not fw.is_allowed('01.00.0500')
+    said = fw.gate_refusal('01.00.05.00')
+    assert 'crashed' in said or 'blue-screened' in said                 # the warning stays in full
+    assert said.endswith(fw.ACCESS_ONLY_TEXT) and fw.ACCESS_ONLY_TEXT not in fw.gate_refusal('01.00.0600')
+    from gui import goggles
+    assert goggles.N3_FW_0500_TEXT == fw.ACCESS_ONLY_TEXT               # one sentence, two places
+    page = (Path(__file__).resolve().parent.parent / 'docs' / 'n3-firmware.md').read_text(encoding='utf-8')
+    assert '`01.00.0500` and older' not in page and '`01.00.0500` | Partly tested' in page
 
 
 def test_gate_allows_only_the_two_picture_firmwares():
