@@ -1,16 +1,18 @@
-# Fetch upstream sources at pinned commits into _upstream/ (gitignored).
+# Fetch upstream sources at the pinned commits of scripts/upstreams.txt into _upstream/ (gitignored).
+# Linux and macOS use fetch_upstreams.sh, which reads the same list.
 # ASCII only. Run from repo root:  powershell -ExecutionPolicy Bypass -File scripts\fetch_upstreams.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $dest = Join-Path $root '_upstream'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
-$repos = @(
-    @{ name = 'goggles-bridge'; url = 'https://github.com/Ammaar-Alam/goggles-bridge.git'; commit = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'; pr = $null },
-    @{ name = 'toolya';         url = 'https://github.com/grom-labs/toolya.git';          commit = '62ad6ab50431ee711fc8c3356bfe6cfcd58458cf'; pr = $null },
-    @{ name = 'natartos';       url = 'https://github.com/grom-labs/natartos.git';        commit = 'f51ba1de3c288e4bd931928750f281b464577c9e'; pr = '5' },
-    @{ name = 'OpenN3Display';  url = 'https://github.com/nitinbngowda/OpenN3Display.git'; commit = '38f6c0dcd09d975707f760bfec55e35827adbafa'; pr = $null }
-)
+$repos = @(foreach ($line in Get-Content (Join-Path $PSScriptRoot 'upstreams.txt')) {
+    $line = $line.Trim()
+    if (-not $line -or $line.StartsWith('#')) { continue }
+    $f = $line -split '\s+'
+    if ($f.Count -ne 4) { throw ("scripts/upstreams.txt: expected 4 fields in the line of {0}" -f $f[0]) }
+    @{ name = $f[0]; url = $f[1]; commit = $f[2]; pr = $(if ($f[3] -eq '-') { $null } else { $f[3] }) }
+})
 
 foreach ($r in $repos) {
     $path = Join-Path $dest $r.name
