@@ -733,6 +733,7 @@
   "py.texts.uninstall_left": "Sin terminar: los archivos del receptor pueden seguir en las gafas. Apaga y enciende las gafas, conéctalas y pulsa «Quitar de las gafas» otra vez.",
   "py.texts.restore_done": "Listo. DJI Assistant 2 puede usar las gafas de nuevo.",
   "py.texts.restore_no_goggles": "Nada que restaurar: no se encontraron gafas DJI en USB. Apaga y enciende las gafas, conéctalas e inténtalo de nuevo.",
+  "py.texts.removal_gone": "No se cambió nada: las gafas {name} no están ahora en USB. Conéctalas e inténtalo de nuevo.",
   "py.texts.restore_other_mode": "Nada que restaurar: las gafas no están en su modo normal. Apaga y enciende las gafas, conéctalas e inténtalo de nuevo.",
   "py.texts.restore_nothing": "Nada que restaurar: en estas gafas no hay ningún cambio de controlador de este programa.",
   "py.texts.restore_still": "Sin terminar: Windows sigue usando el controlador que configuró este programa. Desconecta las gafas, vuelve a conectarlas e inténtalo de nuevo.",

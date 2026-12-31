@@ -728,6 +728,7 @@
  "py.texts.uninstall_left": "Niet voltooid: de ontvangerbestanden staan misschien nog op de Goggles. Zet de Goggles uit en weer aan, sluit ze aan en druk opnieuw op \"Van de Goggles verwijderen\".",
  "py.texts.restore_done": "Klaar. DJI Assistant 2 kan de Goggles weer gebruiken.",
  "py.texts.restore_no_goggles": "Niets te herstellen: er is geen DJI-bril op USB gevonden. Zet de Goggles uit en weer aan, sluit ze aan en probeer het opnieuw.",
+ "py.texts.removal_gone": "Er is niets gewijzigd: de Goggles {name} zitten nu niet op USB. Sluit ze aan en probeer het opnieuw.",
  "py.texts.restore_other_mode": "Niets te herstellen: de Goggles staan niet in hun normale modus. Zet de Goggles uit en weer aan, sluit ze aan en probeer het opnieuw.",
  "py.texts.restore_nothing": "Niets te herstellen: er is op deze Goggles geen stuurprogrammawijziging van dit programma.",
  "py.texts.restore_still": "Niet voltooid: Windows gebruikt nog het stuurprogramma dat dit programma heeft ingesteld. Koppel de Goggles los, sluit ze weer aan en probeer het opnieuw.",

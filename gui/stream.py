@@ -1076,6 +1076,7 @@ RESULT_LINES = {
         (re.compile(r'Uninstall finished: the receiver files were removed from the goggles\.'), texts.UNINSTALL_DONE_TEXT,
          True),),                                                                  # notices.UNINSTALL_DONE
     'restore_usb': (                                                               # shramko_goggles_link.restore_usb
+        (re.compile(r'Nothing was changed: the goggles (?P<name>.+) are not on USB now\.'), texts.REMOVAL_GONE_TEXT, False),
         (re.compile(r'The Windows confirmation was declined'), texts.RESTORE_DECLINED_TEXT, False),
         (re.compile(r'The Windows confirmation got no answer'), texts.RESTORE_NO_ANSWER_TEXT, False),
         (re.compile(r'The step with administrator rights did not finish'), texts.RESTORE_UNFINISHED_TEXT, False),

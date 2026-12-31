@@ -325,6 +325,7 @@
  "py.texts.uninstall_left": "Nie zakończono: pliki odbiornika mogły zostać na goglach. Wyłącz i włącz gogle, podłącz je i naciśnij „Usuń z gogli” jeszcze raz.",
  "py.texts.restore_done": "Gotowe. DJI Assistant 2 znów może korzystać z gogli.",
  "py.texts.restore_no_goggles": "Nie ma czego przywracać: nie znaleziono gogli DJI na USB. Wyłącz i włącz gogle, podłącz je i spróbuj ponownie.",
+ "py.texts.removal_gone": "Nic nie zmieniono: gogli {name} nie ma teraz na USB. Podłącz je i spróbuj ponownie.",
  "py.texts.restore_other_mode": "Nie ma czego przywracać: gogle nie są w zwykłym trybie. Wyłącz i włącz gogle, podłącz je i spróbuj ponownie.",
  "py.texts.restore_nothing": "Nie ma czego przywracać: na tych goglach nie ma zmiany sterownika zrobionej przez ten program.",
  "py.texts.restore_still": "Nie zakończono: Windows nadal używa sterownika ustawionego przez ten program. Odłącz gogle, podłącz je ponownie i spróbuj jeszcze raz.",

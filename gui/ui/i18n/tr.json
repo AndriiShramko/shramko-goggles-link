@@ -325,6 +325,7 @@
  "py.texts.uninstall_left": "Tamamlanmadı: alıcı dosyaları hâlâ gözlükte olabilir. Gözlüğü kapatıp açın, bağlayın ve \"Gözlükten kaldır\" düğmesine yeniden basın.",
  "py.texts.restore_done": "Tamam. DJI Assistant 2 gözlüğü yeniden kullanabilir.",
  "py.texts.restore_no_goggles": "Geri alınacak bir şey yok: USB'de DJI gözlüğü bulunamadı. Gözlüğü kapatıp açın, bağlayın ve yeniden deneyin.",
+ "py.texts.removal_gone": "Hiçbir şey değişmedi: {name} gözlüğü şu anda USB'de değil. Bağlayın ve yeniden deneyin.",
  "py.texts.restore_other_mode": "Geri alınacak bir şey yok: gözlük normal modunda değil. Gözlüğü kapatıp açın, bağlayın ve yeniden deneyin.",
  "py.texts.restore_nothing": "Geri alınacak bir şey yok: bu gözlükte bu programın yaptığı bir sürücü değişikliği yok.",
  "py.texts.restore_still": "Tamamlanmadı: Windows hâlâ bu programın kurduğu sürücüyü kullanıyor. Gözlüğü çıkarın, yeniden takın ve bir daha deneyin.",

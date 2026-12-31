@@ -1140,7 +1140,7 @@ def restore_usb_elevated():
         return 1
     try:
         assistant_gate(None)
-        return restore_usb()
+        return restore_usb(gone=RESTORE_GONE_RC)
     except AssistantOpen as e:           # opened while Windows asked: the copy that waits says so (it may be updating)
         say(str(e))
         return ASSISTANT_OPEN_RC
@@ -1149,22 +1149,40 @@ def restore_usb_elevated():
         return 1
 
 
-def elevated_restore_args():
-    """The command line of the elevated copy. Windows gives it a fresh environment, so the goggles this copy works with
-    (`--goggles`, the window's table) go along by name; without it, it would choose again and could take the other pair."""
+RESTORE_GONE_RC = 5         # the elevated copy of --restore-usb: the pair it was started for is not on USB any more
+# the window shows the same words (gui/texts.py REMOVAL_GONE_TEXT; tests/test_1104_removal_pair.py compares them)
+PAIR_GONE_TEXT = 'Nothing was changed: the goggles {name} are not on USB now. Connect them and try again.'
+
+
+def restore_pair(goggles):
+    """The USB name of the pair this step works with: of the one it found (`goggles`, winpnp.list_goggles), else the chosen one
+    (`--goggles`, the window's table); None when the goggles have no name."""
     import winpnp
-    chosen = winpnp.SELECT['bus_name'] or os.environ.get('SHRAMKO_GOGGLES')
+    found = next((n['bus_name'] for n in goggles if n['mi'] is None and n.get('bus_name')), None)
+    return found or winpnp.SELECT['bus_name'] or os.environ.get('SHRAMKO_GOGGLES') or None
+
+
+def elevated_restore_args(goggles=()):
+    """The command line of the elevated copy. Windows gives it a fresh environment, so the pair this copy found goes along by
+    name (1.10.4: also when nobody chose one); without it, it would choose again and could take the other pair."""
+    chosen = restore_pair(goggles)
     return [RESTORE_ELEVATED_FLAG] + (['--goggles', chosen] if chosen else [])
 
 
-def restore_usb():
+def restore_usb(gone=0):
     """Undo setup_winusb: give the goggles' control interface back to Windows' normal driver choice.
 
     Needed only when DJI Assistant 2 is installed AFTER this program set up WinUSB and then does not
     see the goggles: with the node removed, Windows picks DJI's own driver on the next scan.
+    Every read is of the same pair, by its name. `gone`: the exit code when that pair is not on USB (the elevated copy).
     """
     import winpnp
     goggles = winpnp.list_goggles()
+    name = restore_pair(goggles)
+    pair = {'bus_name': name} if name else {}
+    if name and not goggles:
+        say(PAIR_GONE_TEXT.format(name=name))
+        return gone
     nodes = [n for n in goggles if n['mi'] in (3, 4, 5, 6, 7) and (n['service'] or '').upper() == 'WINUSB']
     if not nodes:
         say(restore_nothing_text(goggles))
@@ -1174,12 +1192,15 @@ def restore_usb():
     if not winpnp.is_admin():
         say(ELEVATION_WAIT_LINE)
         after_lines = []
-        code = winpnp.run_elevated(elevated_restore_args())
+        code = winpnp.run_elevated(elevated_restore_args(goggles))
+        if code == RESTORE_GONE_RC:         # it left while Windows asked; the other copy touched nothing
+            say(PAIR_GONE_TEXT.format(name=name))
+            return 1
         if not isinstance(code, str):
             # The elevated copy runs hidden and logs to its own file: read the drivers again (read only) so
             # this window says what each found instance has now. The exit code below stays the elevated one.
             try:
-                after = winpnp.list_goggles()
+                after = winpnp.list_goggles(**pair)
             except Exception as e:  # noqa: BLE001
                 log_only('restore-usb: reading the drivers after the elevated step failed: %s' % e)
             else:
@@ -1202,7 +1223,7 @@ def restore_usb():
     time.sleep(1.5)
     subprocess.run([winpnp.system_tool('pnputil.exe'), '/scan-devices'], capture_output=True)
     time.sleep(4)
-    after = winpnp.list_goggles()
+    after = winpnp.list_goggles(**pair)
     left = [n for n in after if n['mi'] == 4 and (n['service'] or '').upper() == 'WINUSB']
     for line in restore_after_lines(nodes, after):
         say(line)

@@ -67,7 +67,9 @@ FORM_KEYS = {'py.texts.adb_not_listed': (), 'py.texts.setup_failed': (), 'py.tex
              'py.texts.silent_block': (), 'py.texts.adb_lost_setup': ('where', 'words'),
              'py.texts.loader_failed': (), 'py.texts.nvenc_old_card': ('card', 'installed', 'need'),
              'py.texts.no_nvidia_amd_model': ('cards', 'code', 'model'), 'py.texts.only_identity': (),
-             'py.texts.uninstall_left': (), 'py.texts.restore_failed': ('n',)}          # 1.10.3 (1103-remove-button)
+             'py.texts.uninstall_left': (), 'py.texts.restore_failed': ('n',),          # 1.10.3 (1103-remove-button)
+             'py.texts.n3_lost': (), 'py.texts.n3_step': ('n',),                       # B-130
+             'py.texts.removal_gone': ('name',)}                                       # 1.10.4: the named pair left USB
 
 
 def test_the_end_after_a_refused_session_is_in_every_language():

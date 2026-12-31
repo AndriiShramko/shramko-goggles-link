@@ -218,7 +218,8 @@ class HomeApi:
 
     def uninstall(self, goggles=None):
         """Remove from the goggles (the Goggles screen's button). -> Session.run_session('uninstall', ['--uninstall']),
-        with ['--goggles', name] when a device is chosen in the table. The page asks before it calls this."""
+        with ['--goggles', name]: the pair the card names (1.10.4). Not on USB any more: fail('gone'), nothing starts. The
+        page asks before it calls this."""
         raise NotImplementedError
 
     def restore_usb(self, goggles=None):
