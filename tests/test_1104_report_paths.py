@@ -145,3 +145,9 @@ def test_a_long_line_of_separators_is_quick():
     for text in (B * 1000, '/' * 1000, 'C:' + B * 998, ('/home' * 200), ('C:' + B + 'Users' + B + 'a b ' * 240)):
         fb.sanitise(text, stranger())
     assert time.monotonic() - began < 5, os.name
+    began = time.monotonic()                                    # a pasted row of slashes: 8 s when every one of them was a start
+    for text in (B * 16000, '/' * 16000, (B + '/') * 8000):
+        assert fb.hide_homes(text) == text
+        fb._home(text, stranger())
+        fb._home(text, fb.Ctx(homes=('/srv/people/ann.pylvon',), salt=b's' * 16))
+    assert time.monotonic() - began < 4, os.name

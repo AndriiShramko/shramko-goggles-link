@@ -134,10 +134,12 @@ _PATH_TAIL = r'(?:[\\/]%s)*' % _COMP
 # The folder after Users (Mac, Linux: /Users, /home) in every spelling a log carries: single, doubled (an exception's text,
 # JSON) or mixed separators, with or without a drive (\\PC\Users\..., \Device\HarddiskVolume3\Users\...). Before a further
 # separator the name may hold an apostrophe too (O'Brien); right before a closing quote its further words begin with a capital
-# letter ('C:\\Users\\Ann Lee', not 'C:\\Users\\Ann is missing').
-_HOME_RE = re.compile(r'''(?:[\\/]{2,}\?[\\/]+)?(?:(?:[A-Za-z]:)?[\\/]+Users[\\/]+|(?:\\*/)+home(?:\\*/)+)'''
+# letter ('C:\\Users\\Ann Lee', not 'C:\\Users\\Ann is missing'). `_RUN`: a row of separators is tried from its first one only;
+# from every one of them a pasted line of 16,000 slashes took 8 s.
+_RUN = r'(?<![\\/])'
+_HOME_RE = re.compile(r'''(?:%(r)s[\\/]{2,}\?[\\/]+)?(?:[A-Za-z]:[\\/]+Users[\\/]+|%(r)s[\\/]+Users[\\/]+|%(r)s(?:\\*/)+home(?:\\*/)+)'''
                       r'''(?:%(q)s+(?:[ \t]+(?!~)%(q)s+)*(?=[\\/])|%(s)s+(?:[ \t]+(?-i:[^\Wa-z\d_])%(s)s*)+(?=["'](?!\w))|%(c)s)'''
-                      % {'q': r"(?:%s|(?<=\w)'(?=\w))" % _SEG, 's': _SEG, 'c': _COMP}, re.I)
+                      % {'r': _RUN, 'q': r"(?:%s|(?<=\w)'(?=\w))" % _SEG, 's': _SEG, 'c': _COMP}, re.I)
 _TILDE_PATH = re.compile(r'~(?P<tail>(?:[\\/]%s)+)' % _COMP)
 _DRIVE_PATH = re.compile(r'(?<![\w~])(?:\\\\\?\\)?(?P<drive>[A-Za-z]):(?P<tail>(?:[\\/]%s)+)' % _COMP)
 _KEEP_UNDER_HOME = re.compile(r'^[\\/]AppData[\\/]Local[\\/](?:Temp[\\/]_MEI\d+|ShramkoGogglesLink)(?:[\\/]|$)', re.I)
@@ -264,7 +266,8 @@ def _home(text: str, ctx: Ctx) -> str:
     own program folders (`AppData\\Local\\Temp\\_MEI*`, `AppData\\Local\\ShramkoGogglesLink`)."""
     for h in ctx.homes:
         form = r'[\\/]+'.join(re.escape(part) for part in re.split(r'[\\/]+', h))       # single, doubled, mixed
-        text = re.sub(r'(?:[\\/]{2,}\?[\\/]+)?' + form + r'(?![^\\/\s"\'<>|*?:])', '~', text, flags=re.I)
+        form = (_RUN if h[:1] in ('\\', '/') else '') + form
+        text = re.sub(r'(?:' + _RUN + r'[\\/]{2,}\?[\\/]+)?' + form + r'(?![^\\/\s"\'<>|*?:])', '~', text, flags=re.I)
     text = hide_homes(text)
 
     def below(m):
