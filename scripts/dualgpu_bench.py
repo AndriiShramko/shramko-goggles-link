@@ -162,6 +162,10 @@ def main(argv=None):
     ap.add_argument('--stop-c', type=int, default=90)
     ap.add_argument('--foreign-cpu', type=float, default=25.0)
     a = ap.parse_args(argv)
+    if a.seconds <= 0:
+        print("--seconds must be greater than 0", file=sys.stderr)
+        return 2
+
     todo = []
     for load in (False, True):
         for name in PIPES:
