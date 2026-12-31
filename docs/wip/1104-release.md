@@ -43,6 +43,15 @@ so the contributors' commits keep their SHAs and authors. No version bump yet. N
   Hindi window), #460 kutsaltotem, #461 Mative21, #474 #476 #478 Canaill51, #496 #501 #505 #532 #533 #534 jonkers71. The same
   for Mative21's `qsv-sys` from `lane/1104-colour`.
 
+## For the release notes
+
+- N3, Start with a locked screen: the program now says why no encoder could take the screen, instead of starting blind. Up to 1.10.3
+  it started with the first encoder that could encode a made-up picture, and no picture came (`orchestrator/n3_encode.py`
+  `detect()`, from Mative21's commits). The reason of each encoder is in the run log; nothing is started on the goggles.
+- Goggles 3 on NVIDIA with a 1920x1080 screen: right colours, from a second FFmpeg file. When Windows or a virus scanner does not let
+  that file start, the published FFmpeg runs the same chain with the colours of 1.10.3, and the log says so. Not covered: a file
+  that starts in the test and is refused later in the same session.
+
 ## Tests
 
 Not run yet.
