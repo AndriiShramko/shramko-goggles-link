@@ -3033,7 +3033,9 @@ LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped
 WTFOS_DROP_MAX = 2
 WTFOS_LINK_LOST_TEXT = ('wtfosG3 / ThirdParty is running on these goggles, and it can cut the connection, so this program '
                         'stopped.\n  Close other programs for the goggles on this PC, also those next to the clock.\n'
-                        '  Then switch the goggles off and on and press Start.')
+                        '  Then switch the goggles off and on and press Start.\n'
+                        '  If it comes back, remove wtfosG3 / ThirdParty from the goggles with its own uninstaller. '
+                        'Switching off only its Visor plugin is not enough.')
 # the receiver's own error lines ("dispout: push_frame vop#0: -1001"): only the code goes to the report
 DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)
 # what the report file says about this run's reconnects (feedback group 2, technical; no names, no paths)

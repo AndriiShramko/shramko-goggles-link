@@ -267,7 +267,10 @@ def test_every_language_has_the_words_with_its_own_start_button():
     said = set()
     for path in sorted((ROOT / 'gui' / 'ui' / 'i18n').glob('*.json')):
         table = json.loads(path.read_text(encoding='utf-8'))
-        first, close, start = table['py.texts.wtfos_link_lost'].split('\n  ')
+        first, close, start, again = table['py.texts.wtfos_link_lost'].split('\n  ')
         assert 'wtfosG3 / ThirdParty' in first and close and table['home.start'] in start, path.name
+        # a user, 31.12.2026: with only the Visor plugin off it went on; its own uninstaller helped
+        assert 'wtfosG3 / ThirdParty' in again and 'Visor' in again, path.name
         said.add(first + close)
-    assert len(said) == 15
+        said.add(again)
+    assert len(said) == 30

@@ -104,7 +104,9 @@ LINK_DROP_LAST = ('Leave this window open: when the goggles are back, this progr
 # speaker checks them
 WTFOS_LINK_LOST_TEXT = ('wtfosG3 / ThirdParty is running on these goggles, and it can cut the connection, so this program '
                         'stopped.\n  Close other programs for the goggles on this PC, also those next to the clock.\n'
-                        '  Then switch the goggles off and on and press Start.')
+                        '  Then switch the goggles off and on and press Start.\n'
+                        '  If it comes back, remove wtfosG3 / ThirdParty from the goggles with its own uninstaller. '
+                        'Switching off only its Visor plugin is not enough.')
 # review-39 F1: shramko_goggles_link.SERVICE_MODE_STOP_TEXT ({n} = deploy_goggles3.REACH_AGAIN_S)
 SERVICE_MODE_STOP_TEXT = ('The goggles are on USB but did not go into service mode within {n} s, so this program '
                           'stopped.\n  Switch the goggles off and on, then run this program again.')
