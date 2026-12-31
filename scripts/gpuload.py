@@ -142,6 +142,13 @@ def main(argv=None):
                 file=sys.stderr,
             )
             return 1
+        except OSError as e:       # the file is there, but it is not a program that can start here
+            print(
+                'Could not start FFmpeg at %s: %s. Install it or use --ffmpeg PATH.'
+                % (a.ffmpeg, e),
+                file=sys.stderr,
+            )
+            return 1
         _assign_to_job(jobh, proc)
         # hard limit even if the loop is stuck: budget + GRACE_S
         watchdog = threading.Timer(a.seconds + GRACE_S, stop_child, (proc,))
