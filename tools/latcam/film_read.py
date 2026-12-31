@@ -337,8 +337,12 @@ def main(argv=None):
     ap.add_argument('--log', required=True, help='film-log.json of film_show.py')
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)
-    with open(a.log, encoding='utf-8') as f:
-        doc = json.load(f)
+    try:
+        with open(a.log, encoding='utf-8') as f:
+            doc = json.load(f)
+    except (OSError, ValueError) as e:
+        print('film_read: %s: %s' % (a.log, e))
+        return 2
     if doc.get('format') != 'latcam-film/1':
         ap.error('not a log of film_show.py: %s' % a.log)
     os.makedirs(a.out, exist_ok=True)

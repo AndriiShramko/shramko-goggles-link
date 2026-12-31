@@ -5,7 +5,7 @@
   "name": "Andrii Shramko",
   "url": "https://github.com/AndriiShramko"
  },
- "generated": "2026-12-23",
+ "generated": "2026-12-31",
  "join": [
   {
    "action": "Test on your goggles",
@@ -329,6 +329,31 @@
   {
    "area": "",
    "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/521",
+     "what": "The simulated video for tests keeps its exact format"
+    }
+   ],
+   "login": "binaryguru101",
+   "name": "binaryguru101",
+   "tier": "first-pr",
+   "url": "https://github.com/binaryguru101",
+   "what": "The simulated video for tests keeps its exact format"
+  },
+  {
+   "area": "",
+   "kinds": {
     "bug_report": 1,
     "code": 0,
     "goggles_test": 2,
@@ -527,6 +552,31 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/499",
+     "what": "A film log that is missing or broken gives one clear line"
+    }
+   ],
+   "login": "CogitoErgoSum01",
+   "name": "CogitoErgoSum01",
+   "tier": "first-pr",
+   "url": "https://github.com/CogitoErgoSum01",
+   "what": "A film log that is missing or broken gives one clear line"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
     "code": 2,
     "goggles_test": 0,
     "help": 0,
@@ -615,6 +665,31 @@
    "tier": "first-pr",
    "url": "https://github.com/deanpayne-rgb",
    "what": "Turned a Windows-only program into one that runs on a Mac too"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/482",
+     "what": "Copy in Diagnostics no longer wipes what you had copied before"
+    }
+   ],
+   "login": "DevByPurva",
+   "name": "DevByPurva",
+   "tier": "first-pr",
+   "url": "https://github.com/DevByPurva",
+   "what": "Copy in Diagnostics no longer wipes what you had copied before"
   },
   {
    "area": "",
@@ -1168,6 +1243,31 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/491",
+     "what": "A phone opened too early now finds the picture by itself"
+    }
+   ],
+   "login": "jay23606",
+   "name": "jay23606",
+   "tier": "first-pr",
+   "url": "https://github.com/jay23606",
+   "what": "A phone opened too early now finds the picture by itself"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
     "code": 0,
     "goggles_test": 0,
     "help": 1,
@@ -1481,6 +1581,31 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/489",
+     "what": "Caught the case of an FFmpeg file that is there but cannot start"
+    }
+   ],
+   "login": "Kanzlemar",
+   "name": "Kanzlemar",
+   "tier": "first-pr",
+   "url": "https://github.com/Kanzlemar",
+   "what": "Caught the case of an FFmpeg file that is there but cannot start"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
     "code": 2,
     "goggles_test": 3,
     "help": 1,
@@ -1778,6 +1903,37 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
+    "code": 2,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/477",
+     "what": "A delay recording that was cut off still gives its numbers"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/475",
+     "what": "The colour tests say plainly that FFmpeg is missing"
+    }
+   ],
+   "login": "mcasanovafan",
+   "name": "mcasanovafan",
+   "tier": "first-pr",
+   "url": "https://github.com/mcasanovafan",
+   "what": "A delay recording that was cut off still gives its numbers"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
     "code": 0,
     "goggles_test": 1,
     "help": 0,
@@ -1909,6 +2065,37 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
+    "code": 2,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/487",
+     "what": "A wrong --horizons gets a clear answer in the head tracking judge"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/488",
+     "what": "The graphics card load tool says in one line that FFmpeg is missing"
+    }
+   ],
+   "login": "musaaak",
+   "name": "musaaak",
+   "tier": "first-pr",
+   "url": "https://github.com/musaaak",
+   "what": "A wrong --horizons gets a clear answer in the head tracking judge"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
     "code": 0,
     "goggles_test": 0,
     "help": 0,
@@ -1936,6 +2123,31 @@
     "bug_report": 0,
     "code": 0,
     "goggles_test": 0,
+    "help": 1,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/510",
+     "what": "A step-by-step guide to turning the view in a simulator with your head"
+    }
+   ],
+   "login": "Niyati659",
+   "name": "Niyati659",
+   "tier": "supporter",
+   "url": "https://github.com/Niyati659",
+   "what": "A step-by-step guide to turning the view in a simulator with your head"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
     "help": 0,
     "idea": 0,
     "review": 0,
@@ -1954,6 +2166,37 @@
    "tier": "supporter",
    "url": "https://github.com/olaf6630",
    "what": "Brought the Polish guide up to date with the program as it is now, its new sections and safety notes"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 2,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/518",
+     "what": "The delay meter cannot lose the place of its marks in silence"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/517",
+     "what": "The receiver race report tells you how to run it when you give it no folder"
+    }
+   ],
+   "login": "omerdeb",
+   "name": "omerdeb",
+   "tier": "first-pr",
+   "url": "https://github.com/omerdeb",
+   "what": "The delay meter cannot lose the place of its marks in silence"
   },
   {
    "area": "",
@@ -2110,6 +2353,56 @@
    "tier": "supporter",
    "url": "https://github.com/Rockthecasbahh",
    "what": "Built a desktop link of their own in Rust and published it for everyone"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/546",
+     "what": "The simulator window check no longer hangs on a refresh time of zero"
+    }
+   ],
+   "login": "SaltGardenia",
+   "name": "SaltGardenia",
+   "tier": "first-pr",
+   "url": "https://github.com/SaltGardenia",
+   "what": "The simulator window check no longer hangs on a refresh time of zero"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/469",
+     "what": "The viewer for a phone says at once that its port is taken, instead of an error nobody can read"
+    }
+   ],
+   "login": "SanishDalvi",
+   "name": "SanishDalvi",
+   "tier": "first-pr",
+   "url": "https://github.com/SanishDalvi",
+   "what": "The viewer for a phone says at once that its port is taken, instead of an error nobody can read"
   },
   {
    "area": "",
@@ -2531,6 +2824,31 @@
    "tier": "first-pr",
    "url": "https://github.com/wolfik958",
    "what": "Noticed the processor encoder was slicing every picture into twelve pieces"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/490",
+     "what": "A video check whose command cannot start says so in one line"
+    }
+   ],
+   "login": "ysfce",
+   "name": "ysfce",
+   "tier": "first-pr",
+   "url": "https://github.com/ysfce",
+   "what": "A video check whose command cannot start says so in one line"
   },
   {
    "area": "",

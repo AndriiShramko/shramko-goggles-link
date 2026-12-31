@@ -1,6 +1,6 @@
 # Third-party projects and licenses
 
-This project stands on open work of the community. We use and modify it; authorship and licenses are kept. Commits are pinned (see `scripts/fetch_upstreams.ps1`). Which release of each project our goggles parts match, per goggles model: [docs/goggles-versions.md](docs/goggles-versions.md).
+This project stands on open work of the community. We use and modify it; authorship and licenses are kept. Commits are pinned (see `scripts/upstreams.txt`). Which release of each project our goggles parts match, per goggles model: [docs/goggles-versions.md](docs/goggles-versions.md).
 
 | Project | Author | License | Role | Commit |
 |---|---|---|---|---|

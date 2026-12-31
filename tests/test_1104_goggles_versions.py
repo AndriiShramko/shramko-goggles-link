@@ -1,6 +1,6 @@
 """1.10.4: the one file with the versions our goggles parts match (gui/ui/goggles_versions.json) cannot go stale silently.
 
-It is compared with every pin in the repository: scripts/fetch_upstreams.ps1, THIRD_PARTY.md, the build files and the
+It is compared with every pin in the repository: scripts/upstreams.txt, THIRD_PARTY.md, the build files and the
 places that name a version to people. Up to 1.10.3 the script still fetched OpenN3Display v0.4.2 while the program shipped
 v0.6.3. No network, no USB.
 """
@@ -33,8 +33,7 @@ def _third_party(project):
 
 
 def _fetched(project):
-    return re.search(r"name = '%s';.*?commit = '([0-9a-f]{40})'" % re.escape(project),
-                     _text('scripts/fetch_upstreams.ps1')).group(1)
+    return re.search(r'^%s +\S+ +([0-9a-f]{40}) ' % re.escape(project), _text('scripts/upstreams.txt'), re.M).group(1)
 
 
 def test_one_line_per_model_and_only_two_marks():

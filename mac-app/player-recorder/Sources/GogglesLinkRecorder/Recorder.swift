@@ -1,7 +1,7 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
 // Single-clip passthrough recording over the standalone H.264 receive API.
-// Adapted from the R7 recorder (PR #327).
+// Adapted from an earlier candidate's recorder (PR #327).
 //
 import AVFoundation
 import CoreMedia
@@ -117,8 +117,8 @@ public final class StreamRecorder: @unchecked Sendable {
     public let rate: VideoRate
     public let limit: ExactDuration?
     public let options: Options
-    /// The owned hidden sibling every recording is written into first (the R7
-    /// name, so the acceptance controls' decoy set matches it exactly).
+    /// The owned hidden sibling every recording is written into first (the earlier
+    /// candidate's name, so the recorder tests' decoy set matches it exactly).
     public let stagingURL: URL
     private var stateStats = Stats()
     public var stats: Stats {
@@ -187,9 +187,9 @@ public final class StreamRecorder: @unchecked Sendable {
         self.rate = rate
         self.limit = limit
         self.options = options
-        // The R7 staging family name, with the container's extension kept at the
-        // end: AVFoundation's asset loading keys off the path extension, and a
-        // staging name ending in the UUID reads back as an unreadable asset
+        // The earlier candidate's staging family name, with the container's extension
+        // kept at the end: AVFoundation's asset loading keys off the path extension,
+        // and a staging name ending in the UUID reads back as an unreadable asset
         // (characterised offline: `.out.mp4.gl-player-partial-<UUID>` reports
         // zero tracks while the same bytes under `.mp4` verify). The hidden
         // name is recognisable to the publication tests.
@@ -216,7 +216,7 @@ public final class StreamRecorder: @unchecked Sendable {
     private var peakPendingBytes = 0
     /// Cumulative offered pictures — the CLI paces its reads on this.
     public var picturesOffered: Int { lock.lock(); defer { lock.unlock() }; return stateStats.samplesOffered }
-    /// A locked snapshot of A's receive outcomes (diagnostic counters: the
+    /// A locked snapshot of the receive outcomes (diagnostic counters: the
     /// session's own picturesSeen, samplesEmitted, byte losses and end status).
     /// Never a delivery count for the writer — `stateStats.picturesWritten` is.
     public var receiveOutcomes: ReceiveOutcomes {
@@ -257,7 +257,7 @@ public final class StreamRecorder: @unchecked Sendable {
 
     /// Feeds one chunk through the owned receive session and offers every sample
     /// it returns. Throws only when the session's construction failure surfaces
-    /// (A's semantics: terminal, never swallowed) — and even then the prefix
+    /// (the receive API's semantics: terminal, never swallowed) — and even then the prefix
     /// already recorded is preserved: call `finish()` afterwards to finalise it.
     /// The session's `samplesEmitted` is never treated as a delivery count when
     /// this throws: only `stateStats.picturesWritten` is writer acceptance.
@@ -393,7 +393,7 @@ public final class StreamRecorder: @unchecked Sendable {
     }
 
     /// Reports a read error or an intentional cutoff: nothing is flushed, the
-    /// bytes the session still holds are discarded and counted by A, the
+    /// bytes the session still holds are discarded and counted in its outcomes, the
     /// selection ends `.aborted` and the first loss is latched — a read error
     /// never reaches the normal publication.
     public func abortInput(reason: String) {
@@ -410,6 +410,14 @@ public final class StreamRecorder: @unchecked Sendable {
     /// returns with a warning and the abandoned cleanup removes the staging once
     /// the append returns — an abort leaves nothing behind once the writer queue
     /// is free, and only a process that dies first can leave the partial.
+    ///
+    /// These guarantees hold only while `abort` is effective. Once `finish()` has
+    /// been requested, `abort` returns at once and changes nothing, so it cannot
+    /// cancel that finish: a cancel arriving during the bounded wait for writer
+    /// room inside `finish` (up to `maxBackpressureWait`) is ignored and the
+    /// recording may still be published. To cancel a finish already in progress,
+    /// pass `finish(isInterrupted:)` a closure reporting the cancellation —
+    /// `finish` checks it before publication and cancels the run instead.
     public func abort() {
         lock.lock()
         guard started, !finishRequested else { lock.unlock(); return }
@@ -579,7 +587,7 @@ public final class StreamRecorder: @unchecked Sendable {
         guard latchedReason == nil else { stateStats.samplesSuppressedAfterLoss += 1; return }
         guard writerFailed == nil else { stateStats.samplesSuppressedAfterFailure += 1; return }
 
-        // A hole in the picture-identifier sequence means A excluded or withheld
+        // A hole in the picture-identifier sequence means the session excluded or withheld
         // pictures (a known loss, a rejection): everything from here on would
         // leave a gap in the single clip, so the first sample after the hole is
         // the first prohibited dependent write.
@@ -613,7 +621,7 @@ public final class StreamRecorder: @unchecked Sendable {
         }
         // Reserve the first AU before the writer session: the format
         // description, the input and startSession all come from this first
-        // accepted picture, on its exact A-clock timestamp.
+        // accepted picture, on its exact timestamp on the explicit clock.
         if engine == nil {
             guard let format = CMSampleBufferGetFormatDescription(sample.sample) else {
                 stateStats.samplesSuppressedAfterFailure += 1
@@ -667,7 +675,7 @@ public final class StreamRecorder: @unchecked Sendable {
         backpressureSince = nil
     }
 
-    /// Reads A's outcomes after every feed/finish/abort and latches the first
+    /// Reads the session's outcomes after every feed/finish/abort and latches the first
     /// observable loss: a terminal session state, unresolved synchronisation,
     /// dropped parser bytes, abandoned access units or a frame_num
     /// discontinuity. A clean end (`.endOfStream`, `.durationLimitReached`) and
@@ -862,7 +870,8 @@ public final class StreamRecorder: @unchecked Sendable {
             // empty queue); the engine reference stays with the block so it is cancelled once.
             recordWarnings(["the writer did not answer within \(Int(Self.discardTimeout)) s; "
                 + "the writer is abandoned and the hidden staging file (if any) is removed "
-                + "as soon as the wedged append returns"])
+                + "as soon as the wedged append returns, provided the process is still "
+                + "running then — a process that exits first leaves the partial behind"])
             lock.lock()
             sweepCancelledLocked()
             lock.unlock()
@@ -873,7 +882,7 @@ public final class StreamRecorder: @unchecked Sendable {
     /// wedged writer cannot hold the owner past any reasonable shutdown budget.
     private static let discardTimeout: TimeInterval = 2
 
-    // MARK: owned-file helpers (R7 names, R7 semantics)
+    // MARK: owned-file helpers (the earlier candidate's names and semantics)
 
     /// Removes the staged file this recorder owns — the only file the recorder
     /// ever deletes besides retention renames; the destination is touched
@@ -911,7 +920,7 @@ public final class StreamRecorder: @unchecked Sendable {
             "\(stem).unpublished-\(UUID().uuidString.prefix(8))\(extensionName)")
     }
 
-    /// The exclusive incomplete sibling of the confirmed D4 policy:
+    /// The exclusive incomplete sibling of the recorder's incomplete-file policy:
     /// `stem.incomplete-ID.ext`, next to the requested destination.
     private func incompleteURL() -> URL {
         let extensionName = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)"
@@ -951,7 +960,7 @@ protocol WriterEngine: AnyObject, Sendable {
 }
 
 /// AVAssetWriter with no output settings: the compressed samples are written
-/// exactly as A built them — no decode, no re-encode. Appends are push-style
+/// exactly as the receive API built them — no decode, no re-encode. Appends are push-style
 /// (no requestMediaDataWhenReady: a request loop against a push source spins a
 /// whole core), with the readiness gate checked before every append — appending
 /// while `isReadyForMoreMediaData` is NO raises an Objective-C exception
@@ -984,7 +993,7 @@ final class AVAssetWriterEngine: WriterEngine, @unchecked Sendable {
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil,
                                        sourceFormatHint: format)
         input.expectsMediaDataInRealTime = false
-        // The explicit A rate is also the media timescale: without it the writer
+        // The explicit rate is also the media timescale: without it the writer
         // picks its default (600) and quantises fractional presentation times
         // (100/2997 s becomes 20/600 s — observed), which the structural
         // verification must then reject. The rate's own numerator represents
@@ -994,7 +1003,7 @@ final class AVAssetWriterEngine: WriterEngine, @unchecked Sendable {
             throw StreamRecorder.RecorderError.writerFailed("AVAssetWriter refused the passthrough input")
         }
         writer.add(input)
-        // Both timescales come from the explicit A rate: the media timescale
+        // Both timescales come from the explicit rate: the media timescale
         // keeps every fractional slot time exact (the writer's default 600
         // quantises 100/2997 s to 20/600 s — observed offline), and the movie
         // timescale keeps the final duration an exact multiple of the frame.
@@ -1004,7 +1013,7 @@ final class AVAssetWriterEngine: WriterEngine, @unchecked Sendable {
                 "startWriting failed: \(writer.error.map(String.init(describing:)) ?? "no error")")
         }
         // The writer session starts on the first accepted picture's exact
-        // A-clock timestamp — the explicit rate's slot zero.
+        // timestamp on the explicit clock — the rate's slot zero.
         writer.startSession(atSourceTime: sourceTime)
         self.writer = writer
         self.input = input

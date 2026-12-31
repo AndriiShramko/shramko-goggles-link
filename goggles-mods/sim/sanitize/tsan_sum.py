@@ -9,6 +9,9 @@ import glob
 import re
 import sys
 
+if len(sys.argv) < 2:
+    sys.exit('usage: tsan_sum.py <folder with tsan.* logs>')
+
 races, others, errors = {}, {}, []
 for path in sorted(glob.glob(sys.argv[1] + '/tsan.*')):
     text = open(path, encoding='utf-8', errors='replace').read()

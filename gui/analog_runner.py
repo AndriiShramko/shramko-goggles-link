@@ -166,10 +166,20 @@ def _sha256(path):
     return h.hexdigest()
 
 
+def _keep_exec(s, d):
+    """POSIX: `d`, a copy of the bundled `s`, runs when `s` runs. shutil.copyfile gives a new file the umask's mode, so
+    without this the copy had no execute bit and on macOS every verb ended "adb does not run". A copy that is already
+    there with the right bytes but without the bit (left by the old code) gets it now too. Windows: nothing, a file
+    there has no execute permission."""
+    if os.name != 'nt' and not os.access(d, os.X_OK):
+        shutil.copymode(s, d)
+
+
 def adb_copy(bundled_adb, version, data_dir=None):
     """The adb every verb gets as `--adb`: a copy of the bundled adb (and its Adb*.dll) in `<data>/tools/adb-<version>`,
     because the bundled one lives in this exe's temp folder, which goes when the program exits. Copied again when a
-    file differs (sha256); each file lands by temp name and rename."""
+    file differs (sha256); each file lands by temp name and rename, with the execute permission (`_keep_exec`), which
+    a copy the old code left without it gets too."""
     if not isinstance(version, str) or not _ADB_VERSION.match(version):
         raise RunError('adb version %r is not a plain version' % (version,))
     src = Path(bundled_adb)
@@ -183,9 +193,11 @@ def adb_copy(bundled_adb, version, data_dir=None):
     for name in names:
         s, d = src.parent / name, dst / name
         if d.is_file() and _sha256(d) == _sha256(s):
+            _keep_exec(s, d)               # the copy of the old code: the right bytes, no execute bit
             continue
         tmp = d.with_name(name + '.tmp')
         shutil.copyfile(s, tmp)
+        _keep_exec(s, tmp)
         os.replace(tmp, d)
     return dst / src.name
 

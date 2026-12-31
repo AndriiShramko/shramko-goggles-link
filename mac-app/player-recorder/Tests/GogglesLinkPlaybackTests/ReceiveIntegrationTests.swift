@@ -1,8 +1,8 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Public-API integration checks for MAC264-A: split Annex-B bytes in, supported
+// Public-API integration checks for the receive library: split Annex-B bytes in, supported
 // compressed CoreMedia samples out, with exact picture accounting. This is the
-// single deliverable proved end to end without a player, writer or decoder:
+// whole library proved end to end without a player, writer or decoder:
 // chunked feeding, the absent-rate and missing-sync negatives, the exact
 // whole-slot cutoff (42 pictures at 30 with a 0.2 s limit), the 180-at-60
 // three-second timeline, abort before the pending tail, and an explicit

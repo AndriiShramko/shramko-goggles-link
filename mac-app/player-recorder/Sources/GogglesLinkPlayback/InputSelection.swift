@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// The selection state machine of the receive direction (issue #264, MAC264-A): where
+// The selection state machine of the receive direction (issue #264): where
 // the selection starts (the first eligible IDR), whether output may continue (no
 // dependent picture before sync or across a known loss), how the exact whole-slot rule
 // ends a selection, and how the selection ended. Pure value logic — no parsing, no
@@ -65,10 +65,10 @@ public struct InputSelection: Equatable, Sendable {
     /// output is allowed in this state (need for sync, not a recovery policy).
     public private(set) var syncRequired = false
     /// Zero-based index of the next sample to emit: how many samples this
-    /// selection has emitted. The *timeline* slot is `nextSlotIndex` (R2-F1);
+    /// selection has emitted. The *timeline* slot is `nextSlotIndex`;
     /// neither is ever renumbered by exclusions or losses.
     public private(set) var emittedCount = 0
-    /// R2-F1: the slot the next *observed* picture occupies, counted from the
+    /// The slot the next *observed* picture occupies, counted from the
     /// selection origin. Every observed picture — emitted or excluded — takes
     /// exactly one slot, so the compressed timeline preserves elapsed source
     /// time; pictures the parser never delivered are never counted here.
@@ -88,7 +88,7 @@ public struct InputSelection: Equatable, Sendable {
     mutating func establishOrigin() {
         if !originEstablished {
             // The origin IDR itself occupies slot 0; a later re-sync never
-            // rewinds or renumbers the timeline (R2-F1).
+            // rewinds or renumbers the timeline.
             nextSlotIndex = 1
         }
         originEstablished = true
@@ -96,7 +96,7 @@ public struct InputSelection: Equatable, Sendable {
         prevRefFrameNum = 0
     }
 
-    /// R2-F1: the slot of the picture currently reaching selection, advancing the
+    /// The slot of the picture currently reaching selection, advancing the
     /// timeline by exactly one whole slot. Called only after the origin, so the
     /// excluded lead-in before it consumes nothing.
     mutating func consumeSlot() -> Int64 {

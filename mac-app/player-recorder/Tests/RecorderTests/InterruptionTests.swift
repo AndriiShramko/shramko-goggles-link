@@ -1,12 +1,12 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Interruption controls for MAC264-D: a deliberate cancellation behaves like the
-// R7-21 control (no destination, no staging, no retained file — the destination is
+// Interruption controls for the recorder: a deliberate cancellation behaves like an
+// abort (no destination, no staging, no retained file — the destination is
 // never touched by an abort), aborting before or after the run is inert, and a
 // cancelled recording refuses later work loudly instead of writing anything.
 // Controlled interruptions before and after finishing are exercised here in
-// disposable directories; the ten-minute qualification measurement is a separate,
-// not-run gate.
+// disposable directories; the ten-minute qualification measurement is separate
+// and has not been run.
 import AVFoundation
 import Foundation
 import XCTest

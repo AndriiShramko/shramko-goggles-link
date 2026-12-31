@@ -28,16 +28,17 @@ PROTOTYPE = {'en': 'prototype', 'ru': 'прототип', 'uk': 'прототи�
              'tr': 'prototip', 'zh-Hans': '原型',
              # 1.7.1: languages registered before their files land (PRs #316, #331, #340, #341, #345, #347, #348)
              'es': 'prototipo', 'id': 'prototipe', 'de': 'prototyp', 'it': 'prototipo', 'pt-BR': 'protótipo',
-             'nl': 'prototype', 'cs': 'prototyp'}
+             'nl': 'prototype', 'cs': 'prototyp', 'hi': 'प्रोटोटाइप'}
 NO_STREAM = {'en': 'does not stream', 'ru': 'не передаёт видео', 'uk': 'не передає відео', 'pl': 'nie przesyła obrazu',
              'hu': 'nem küld képet', 'fr': "ne diffuse pas d'image", 'tr': 'görüntü aktarmıyor', 'zh-Hans': '还不能推流',
              'es': 'no transmite', 'id': 'belum bisa streaming', 'de': 'streamt nicht', 'it': 'non trasmette',
-             'pt-BR': 'não transmite', 'nl': 'streamt niet', 'cs': 'nestreamuje'}
+             'pt-BR': 'não transmite', 'nl': 'streamt niet', 'cs': 'nestreamuje',
+             'hi': 'स्ट्रीम नहीं करता'}
 NO_N3 = {'en': 'not supported yet', 'ru': 'пока не поддерживаются', 'uk': 'поки не підтримуються',
          'pl': 'jeszcze nieobsługiwane', 'hu': 'még nem támogatott', 'fr': 'pas encore pris en charge', 'tr': 'henüz desteklenmiyor', 'zh-Hans': '暂不支持',
          'es': 'aún no es compatible', 'id': 'belum didukung', 'de': 'noch nicht unterstützt',
          'it': 'non è ancora supportato', 'pt-BR': 'ainda não é suportado', 'nl': 'nog niet ondersteund',
-         'cs': 'zatím není podporován'}
+         'cs': 'zatím není podporován', 'hi': 'अभी समर्थित नहीं'}
 
 
 def test_the_phone_item_is_in_the_list_after_the_goggles_to_pc_item_with_one_button():

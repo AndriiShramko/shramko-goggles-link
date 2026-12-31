@@ -77,7 +77,7 @@ final class AnalogPanelModel {
     private func receive(_ line: String) {
         let message = AnalogMessage.parse(line: line)
         state.apply(message)
-        if case let .reply(_, _, _, snapshot) = message, snapshot == nil {
+        if case let .reply(_, _, _, _, snapshot) = message, snapshot == nil {
             send(AnalogRequest.snapshot(id: takeID()), waits: false)     // the row after a verb's answer
         }
     }
@@ -123,8 +123,9 @@ struct AnalogPanelView: View {
                 }
                 .toggleStyle(.checkbox)
             }
-            if let code = panel.state.lastCode {
-                Text(verbatim: texts.text("analog.code.\(code)")).font(.callout).foregroundStyle(.orange)
+            let codeText = panel.state.codeText(texts)
+            if !codeText.isEmpty {
+                Text(verbatim: codeText).font(.callout).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ViewThatFits(in: .horizontal) {

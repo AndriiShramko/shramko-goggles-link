@@ -1,9 +1,9 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Report-only measurement for MAC264-A (acceptance item 6): chunk throughput and
+// Report-only measurement for the receive library: chunk throughput and
 // the retained-memory high water for a stated fixture size. There is no
-// performance assertion and no benchmark claim here — the numbers are recorded
-// for the reviewer with the fixture size and host load, and the test asserts only
+// performance assertion and no benchmark claim here — the numbers are printed
+// for a reader with the fixture size and host load, and the test asserts only
 // correctness and the retention bounds.
 import Foundation
 import XCTest

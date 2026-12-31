@@ -114,7 +114,8 @@ def test_a_new_session_starts_without_the_notices_of_the_last_one():
 MAYBE = {'en': 'may be using', 'es': 'puede estar', 'fr': 'peut-être', 'hu': 'Lehet, hogy', 'pl': 'Możliwe, że', 'ru': 'Возможно,',
          'tr': 'kullanıyor olabilir', 'uk': 'Можливо,', 'zh-Hans': '可能有',
          # 1.7.1: registered before their files land (PRs #331, #340, #341, #345, #347, #348)
-         'id': 'mungkin', 'de': 'möglicherweise', 'it': 'potrebbe', 'pt-BR': 'pode estar', 'nl': 'mogelijk', 'cs': 'možná'}
+         'id': 'mungkin', 'de': 'möglicherweise', 'it': 'potrebbe', 'pt-BR': 'pode estar', 'nl': 'mogelijk', 'cs': 'možná',
+         'hi': 'हो सकता है'}
 
 
 def test_the_game_load_sentence_does_not_say_for_certain_what_uses_the_card():

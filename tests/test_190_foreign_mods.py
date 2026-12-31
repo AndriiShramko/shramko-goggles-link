@@ -685,7 +685,7 @@ def test_home_shows_it_in_every_language():
             'home.foreign_how_own': (), 'home.foreign_how_page': ('{program}',), 'py.stream.raven_running': ('More > Uninstall Raven', 'Remove RAVEN'),
             'py.stream.wtfos_running': ('wtfosG3 / ThirdParty',)}
     tables = sorted((ROOT / 'gui' / 'ui' / 'i18n').glob('*.json'))
-    assert len(tables) == 15
+    assert len(tables) == 16
     for p in tables:
         data = json.loads(p.read_text(encoding='utf-8'))
         for key, parts in need.items():

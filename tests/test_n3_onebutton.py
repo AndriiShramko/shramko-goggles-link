@@ -98,7 +98,7 @@ def test_the_window_says_the_same_limit_in_every_language():
     tables = {p.stem: json.loads(p.read_text(encoding='utf-8')) for p in (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n').glob('*.json')}
     key = 'py.goggles.n3_analog_downgrade'
     assert tables['en'][key] == window.N3_ANALOG_DOWNGRADE_TEXT and LIMIT in tables['en'][key] and NOBODY in tables['en'][key]
-    assert len(tables) == 15
+    assert len(tables) == 16
     for lang, table in tables.items():
         assert table[key].count('01.00.0900') == 3 and table[key].count('DJI Assistant 2') == 2, lang
 

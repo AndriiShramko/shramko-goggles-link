@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import stat
 import sys
 import threading
 import time
@@ -300,6 +301,26 @@ def test_adb_copy_outlives_the_exe_temp_folder(tmp_path, monkeypatch):
     assert copies == ['AdbWinApi.dll']
     with pytest.raises(ar.RunError):
         ar.adb_copy(mei / 'adb.exe', '../37', tmp_path / 'data')
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows: a file has no execute permission')
+def test_adb_copy_keeps_the_execute_permission(tmp_path):
+    mei = tmp_path / '_MEI1'
+    mei.mkdir()
+    adb = mei / 'adb'
+    adb.write_bytes(b'adb')
+    adb.chmod(0o755)
+    data = tmp_path / 'data'
+    got = ar.adb_copy(adb, '37.0.3-16887417', data)
+    assert got == data / 'tools' / 'adb-37.0.3-16887417' / 'adb'
+    # copyfile gave 0o644: on macOS "adb does not run"
+    assert stat.S_IMODE(got.stat().st_mode) == 0o755 and os.access(got, os.X_OK)
+    got.chmod(0o644)                 # a copy the old code left: the right bytes, no execute bit
+    assert ar.adb_copy(adb, '37.0.3-16887417', data) == got and got.read_bytes() == b'adb'
+    assert stat.S_IMODE(got.stat().st_mode) == 0o755 and os.access(got, os.X_OK)
+    got.chmod(0o700)
+    ar.adb_copy(adb, '37.0.3-16887417', data)     # a copy that runs is left as it is
+    assert stat.S_IMODE(got.stat().st_mode) == 0o700
 
 
 # -- the hidden mode, end to end ---------------------------------------------------------------------------------------

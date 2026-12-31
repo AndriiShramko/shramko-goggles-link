@@ -1,7 +1,7 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// The R7-22…R7-28 concurrency and lifecycle controls for MAC264-D, re-applied
-// unchanged in intent: exactly one create-only winner per name, an authorised
+// Concurrency and lifecycle controls for the recorder, carried over from the earlier
+// candidate unchanged in intent: exactly one create-only winner per name, an authorised
 // overwrite that never leaves the destination absent, publication that never
 // writes through a symlink and never destroys a directory, and watcher threads
 // whose termination is confirmed before their results are read. All races run in

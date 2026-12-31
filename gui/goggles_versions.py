@@ -2,7 +2,7 @@
 
 The data is gui/ui/goggles_versions.json and nothing else: the window's About screen shows lines(), docs/goggles-versions.md
 holds page(). After a change of the data: python -m gui.goggles_versions   (writes the page again).
-tests/test_1104_goggles_versions.py compares the data with the pins in scripts/fetch_upstreams.ps1, THIRD_PARTY.md and the
+tests/test_1104_goggles_versions.py compares the data with the pins in scripts/upstreams.txt, THIRD_PARTY.md and the
 build files, so a new pin without a new line here fails.
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
