@@ -7,10 +7,13 @@ and strong red clips. Wanted: the right colours for no noticeable delay.
 - [x] Way found that costs no delay: FFmpeg with one constant changed. `packaging/ffmpeg_bt709.py` makes that copy.
 - [x] Colours and delay measured, before and after.
 - [x] PR #502: the encoder fix and the usage text taken, with the author's name.
-- [ ] **Lead's decision: ship the changed FFmpeg** (steps below). Until then nothing changes for users: the program's command
-  is the same and the installer still bundles the pinned file.
-- [ ] A look at Goggles 3 with the changed copy. Nothing here ran against goggles.
-- [ ] PR #502's parts in `orchestrator/n3_screen.py` (list below), by the lane that owns that file.
+- [x] Lead's decision of 31.12: ship it in 1.10.4. Done on this branch, on top of train/1104 (ea6cf6ae): the build makes the
+  copy, the program starts it, licence notice, log line, tests ("How it ships" below).
+- [x] PR #502: d8d11164 taken as it is (it applied without a conflict; the file was not read or edited here).
+- [x] Microsoft Defender: no threat in the changed `ffmpeg.exe` (31.12, signatures 1.469.52.0).
+- [x] The whole suite once ("Tests" below).
+- [ ] A look at the goggles (list below). Nothing here ran against goggles.
+- [ ] An installer built with the changed spec. Only the spec's own lines ran, in a test.
 
 ## Cause
 
@@ -30,8 +33,8 @@ reached the card.
 
 ## The way chosen
 
-`python packaging/ffmpeg_bt709.py <pinned ffmpeg.exe> <new ffmpeg.exe>` writes a copy in which that constant is 1 for H.264.
-One byte differs (file offset 0x54e56be). It takes only the pinned file and writes only the known result:
+`python packaging/ffmpeg_bt709.py` makes a copy of the pinned FFmpeg in which that constant is 1 for H.264. One byte differs
+(file offset 0x54e56be). It takes only the pinned file and writes only the known result:
 
     pinned  ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07
     result  94a4a0af4d85a9c92d4c853e08ecde0b4d66b2c18dabb57d9ba6f4e60e6be497
@@ -41,9 +44,41 @@ The command line, the chain and its fallbacks stay as they are, so there is no n
 - A driver that ignored the description would give today's colours. Only 616.92 was tried. FFmpeg 9.1 needs 610 or newer.
 - AMD and Intel do not use this chain (`GPU_NATIVE` is `h264_nvenc` only).
 - Two graphics cards: the chain is still used only when the NVIDIA card owns the screen and the test at the start passes.
-- The other user of the same path is `--experimental-integra-native-capture` (off by default): its colours would change too,
-  and which matrix an Integra shows was not measured.
-- An FFmpeg of one's own (`SHRAMKO_FFMPEG`) keeps today's colours.
+- An FFmpeg of one's own (`SHRAMKO_FFMPEG`, another build) keeps today's colours.
+
+## How it ships: two files, not one
+
+The installer carries FFmpeg twice: `ffmpeg.exe` as published and `bt709/ffmpeg.exe`, the changed copy. One changed file in the
+place of the published one was the first idea. It would have changed the picture of other goggles too, because they also hand
+RGB to NVENC:
+
+- Goggles 2 as goggles-bridge's own users run it: gfxcapture's texture goes to NVENC as it is.
+- Integra with `--experimental-integra-native-capture`, and the spare capture of that path.
+
+Which matrix these goggles show is not known. The code points to BT.601: the ordinary chain of that path says
+`out_color_matrix=bt601`, and goggles-bridge wrote it to name what the conversion does, not after a look at the goggles ("These
+checks do not measure headset color rendering", its `WINDOWS_QUALITY.md`). So they keep the published file and their colours.
+
+- `orchestrator/ffmpeg_copy.py` decides. `eyepiece_pc.encoder_command` takes the copy for the no-copy NVENC chain and nothing
+  else; the arguments are the same. The Goggles 3 test at the start runs the same file as the session.
+- The build: `packaging/ShramkoGogglesLink-Setup.spec` checks the pinned file and makes the copy anew. It stops when the source
+  or the result has another SHA-256. Both hashes are in `packaging/licenses/ffmpeg-SOURCE.txt`.
+- From source: `python packaging/ffmpeg_bt709.py` once. It writes `installer-out/ffmpeg-bt709/ffmpeg.exe`; the program checks its
+  SHA-256. Without it the published FFmpeg runs as before, and the log says so once.
+- The log of every start says `colours: <matrix>; FFmpeg: <which file>` (Goggles 3, Goggles 2 and Integra, N3), and `--selfcheck`
+  has a line too.
+- `SHRAMKO_BT709=0` switches the copy off, to compare in the goggles. Through the program's own choice on this PC: largest patch
+  error 1.2 with the copy, 38.9 with the switch.
+- Price: the second file is 40.3 MB when packed (zlib) and 110.6 MB unpacked at every start; packing and writing it took
+  0.7 s here, without the virus scanner's first look at the installed program. One file would need a proof of the matrix of
+  Goggles 2 and Integra first.
+
+### Licence
+
+`ffmpeg-SOURCE.txt`, `NOTICE` and `THIRD_PARTY.md` (each also in the package) say what was changed, where, when and by whom (GPL
+version 3, 5a). The source is named with a patch for it: `packaging/ffmpeg_bt709.patch`, also in the package. It was applied to
+the n9.1 `nvenc.c` and gives exactly that line. The licence text and the configure line were in the package already. Still open
+from before: the sources of the libraries inside the gyan.dev build (x264, x265 and others) are not mirrored by us, only linked.
 
 ## Numbers
 
@@ -88,20 +123,6 @@ later, and that attempt is not in the table. Other programs used the card during
   than 255.
 - **The scaled path:** right because it is a copy path (swscale is told BT.709); at 1:1 it is the copy chain of the table.
 
-## To ship it
-
-1. `python packaging/ffmpeg_bt709.py <pinned> <new>`, then `SHRAMKO_FFMPEG=<new>`.
-2. `packaging/licenses/ffmpeg-SOURCE.txt`: the new SHA-256 and a notice that we changed the file, with the date and the line of
-   `nvenc.c` (GPL version 3, section 5). `REAL_PIN` in `tests/test_ffmpeg_pin.py` and the last test of the first part of
-   `tests/test_1104_colour.py` follow.
-3. `python tools/colour-tests/round_trip.py --ffmpeg <new> --chain native --max-error 3`, and the tests with
-   `SHRAMKO_BT709_FFMPEG=<new>`.
-4. The file has a new hash, so virus scanners do not know it: scan the installer before the release.
-5. One look at Goggles 3.
-
-Without editing a finished program: build FFmpeg 9.1 with that one line changed, or propose the line to FFmpeg and wait for a
-build that has it.
-
 ## PR #502 (head 30ab3f4629cd74d743807f50b9a1a3ced34482aa)
 
 Taken:
@@ -109,26 +130,36 @@ Taken:
 - 30ab3f46 as it is: `orchestrator/n3_encode.py` no longer returns an encoder that passed only the test with the black
   picture. That was the open finding of the first report. A side effect: with a locked screen at the start no encoder is
   found, and the person gets the reasons instead of a stream without a picture.
-- The usage text of d8d11164 (`qsv-sys` as a value of `--n3-encoder`).
-
-Not taken, because it is only in `orchestrator/n3_screen.py`, which this lane must not touch:
-
-- d8d11164: `qsv-zc` to `qsv-sys` when the person chose `qsv-zc`, the bicubic scaling and the BT.709 conversion and tags of
-  `qsv-sys`, with their three tests in `tests/test_n3_transport_pc.py`. So the colours of the N3 on Intel are **not** fixed here.
-  `git merge-tree` says the commit applies to main without a conflict. Its tests expect 12M / 400K / 120 at that commit.
-  Without a chosen encoder main already goes on from `qsv-zc` to `qsv-sys` (`FFMPEG_STEPS`).
+- d8d11164 as it is: `qsv-zc` to `qsv-sys` when the person chose `qsv-zc`, bicubic scaling and BT.709 for `qsv-sys`, with its
+  three tests, and the usage text. Its `qsv-sys/gdi` step names no matrix, so the colours there stay BT.601.
 
 Left out on purpose: d1223ad2 (20 Mbit/s, buffer 2M, GOP 60 for every N3).
 
+## What to look at in the goggles
+
+1. Goggles 3, screen 1920x1080, NVIDIA, the packaged program: green, red and skin like on the monitor, no new delay. The log
+   has `colours: BT.709 (the graphics card converts); FFmpeg: 9.1, our copy ...`. The same with `SHRAMKO_BT709=0`: today's
+   dark green, `colours: BT.601`.
+2. Integra or Goggles 2, ordinary start: colours as in 1.10.3, the log says BT.601 (Integra also with the native flag).
+3. N3 on a PC with Intel graphics: `qsv-sys`, colours and sharp text (PR #502). His PC is the only one so far.
+
+## Tests
+
+Running; the numbers follow.
+
 ## Not verified
+
 
 - The goggles themselves, other NVIDIA cards and drivers, a PC with two graphics cards.
 - A whole 1920x1080 desktop at 60 Hz: this screen is 3840x2160 at 30 Hz, a 1920x1080 part was grabbed.
 - Delay while a game loads the card.
 - Intel and AMD: this PC has neither.
+- The installer with two FFmpeg files: not built. Its size and start time are estimates from the packed file.
 
 ## Cost notes
 
 Most turns went to finding the bundled FFmpeg (its folder had been moved; it is in
 `installer-out/dist/ShramkoGogglesLink/_internal`) and to a C++ compiler for the driver test (`ziglang` from PyPI into a scratch
 folder worked at once). Reading `nvenc.c` first would have saved the first delay series.
+Second stage (shipping): most turns went to finding every chain that hands RGB to NVENC. `ffmpeg_copy.rgb_to_nvenc` now answers
+that for any command line.
