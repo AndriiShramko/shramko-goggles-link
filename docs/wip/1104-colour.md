@@ -69,9 +69,10 @@ checks do not measure headset color rendering", its `WINDOWS_QUALITY.md`). So th
   has a line too.
 - `SHRAMKO_BT709=0` switches the copy off, to compare in the goggles. Through the program's own choice on this PC: largest patch
   error 1.2 with the copy, 38.9 with the switch.
-- Price: the second file is 40.3 MB when packed (zlib) and 110.6 MB unpacked at every start; packing and writing it took
-  0.7 s here, without the virus scanner's first look at the installed program. One file would need a proof of the matrix of
-  Goggles 2 and Integra first.
+- Price: about 40 MB more to download and 110.6 MB more to unpack at every start. A small one-file program packed with one and
+  with two FFmpeg files: 48.4 and 88.8 MB, start 1.0 to 1.8 s and 2.0 to 2.9 s (five starts each, other tests running; the very
+  first 8.0 and 10.2 s). Both files came out with their hashes, and the copy started from there. One file would need a proof
+  of the matrix of Goggles 2 and Integra first.
 
 ### Licence
 
@@ -131,7 +132,8 @@ Taken:
   picture. That was the open finding of the first report. A side effect: with a locked screen at the start no encoder is
   found, and the person gets the reasons instead of a stream without a picture.
 - d8d11164 as it is: `qsv-zc` to `qsv-sys` when the person chose `qsv-zc`, bicubic scaling and BT.709 for `qsv-sys`, with its
-  three tests, and the usage text. Its `qsv-sys/gdi` step names no matrix, so the colours there stay BT.601.
+  three tests, and the usage text. One of its tests failed on his own commit too (`-fflags` in a command that has no input);
+  his correction of that one line is in d1223ad2, and only that line was taken from there (c47f1c9f). Its `qsv-sys/gdi` step names no matrix, so the colours there stay BT.601.
 
 Left out on purpose: d1223ad2 (20 Mbit/s, buffer 2M, GOP 60 for every N3).
 
@@ -145,7 +147,14 @@ Left out on purpose: d1223ad2 (20 Mbit/s, buffer 2M, GOP 60 for every N3).
 
 ## Tests
 
-Running; the numbers follow.
+The whole suite in parts at 7c06e303 (2 processes, Chrome in place of Edge, no real adb, pinned goggles-bridge, without
+`tests/test_gui_i18n.py`): 589 files, 10919 passed, 132 skipped, 2 failed, 40 minutes.
+
+- `test_native_sender.py`, `FrameDiagnosticSession`: mine, the new log line also came with the test picture. Fixed in 5be50261
+  (the line is for screens); the files that run a sender session passed after it: 54 files, 1019 passed, 54 skipped.
+- `test_native_key_asked_again.py` (one test counts key pictures by the clock): passed four times when repeated.
+
+Negative control for `tests/test_1104_ffmpeg_copy.py` with the old program, build and licence files: 11 of its 18 tests failed.
 
 ## Not verified
 
@@ -154,7 +163,8 @@ Running; the numbers follow.
 - A whole 1920x1080 desktop at 60 Hz: this screen is 3840x2160 at 30 Hz, a 1920x1080 part was grabbed.
 - Delay while a game loads the card.
 - Intel and AMD: this PC has neither.
-- The installer with two FFmpeg files: not built. Its size and start time are estimates from the packed file.
+- The installer with two FFmpeg files: not built, only the small program above.
+- The log line on the N3 when OpenN3Display's own sender makes the picture: that way uses no FFmpeg and has no such line.
 
 ## Cost notes
 
@@ -162,4 +172,5 @@ Most turns went to finding the bundled FFmpeg (its folder had been moved; it is 
 `installer-out/dist/ShramkoGogglesLink/_internal`) and to a C++ compiler for the driver test (`ziglang` from PyPI into a scratch
 folder worked at once). Reading `nvenc.c` first would have saved the first delay series.
 Second stage (shipping): most turns went to finding every chain that hands RGB to NVENC. `ffmpeg_copy.rgb_to_nvenc` now answers
-that for any command line.
+that for any command line. The suite took 40 minutes and found one thing the nearest files did not: run every file that
+starts `eyepiece_pc.session` before the suite.
