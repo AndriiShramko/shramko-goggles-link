@@ -11,7 +11,8 @@ so the contributors' commits keep their SHAs and authors. No version bump yet. N
 - [x] ci.yml: a pull request whose base branch is changed is checked again
 - [x] `lane/1104-colour` 3564523d (B-142; Mative21's N3 `qsv-sys` commits are in it)
 - [x] `lane/1104-review-fixes` 3b2f6263, and its new sentence in Hindi
-- [ ] whole suite once on the joined head (the files both lanes touch come first), G3, Mac backend tests
+- [x] whole suite once on the joined head 06b52125, G3, Mac backend tests
+- [x] e12465ee, from the review of the colour lane: a second FFmpeg that does not start does not cost the chain
 
 ## Conflicts and how they were solved
 
@@ -54,8 +55,24 @@ so the contributors' commits keep their SHAs and authors. No version bump yet. N
 
 ## Tests
 
-Not run yet.
+Chrome only, no real adb, 2 processes, goggles-bridge at its pinned commit. Logs: `rc-*.log`.
+
+- **The run to judge by: whole suite at 06b52125** (both lanes in): 614 files, 11335 passed, 144 skipped, 3 failed:
+  - `test_vr360_decode.py::test_decoder_thread_follows_the_clock`: real time; alone it fails 3 of 3 here and 3 of 3 on main;
+  - `test_native_sender_win.py::test_session_asks_for_one_key_picture_when_a_pause_ends_...` and
+    `test_shown_guard_adversary.py::test_G2_one_shown_frame_...`: timing; green in the first run, alone 5 of 5 here and on main.
+    Neither test file nor `native_sender.py` changed since main. Not seen red on main.
+- After it only e12465ee changed code: the 85 files of the sender's start and the FFmpeg command lines: 1870 passed, 37 skipped, 0 failed.
+  Its two new tests fail without the change.
+- At 2b20116f: Mac backend tests 186 passed, 6 skipped; G1, G3, G6 (0 hard, 7 notices), LINKS passed; ruff passed.
+- An earlier whole run at cddb7fec, before the two lanes: 608 files, 11230 passed, 143 skipped, 6 failed: the same `test_vr360_decode`; three on
+  timing, alone 3 of 3 green (`test_186_queue_freeze`, `test_bridge_b082_capture_restart`, `test_native_helper_lines`); `test_b135` (the
+  merge: 15 languages, repaired); `test_window_texts_170` (ours: `train/1104` had not listed two N3 texts, repaired by
+  `lane/1104-review-fixes`). `test_1103_stay_on` (the merge, 15 languages) was found and repaired while it ran.
+- Not run: goggles, a real encoder on a graphics card, the installer build and with it the real second FFmpeg, the Swift app, the
+  WebView2 window, the workflow change on GitHub. The Hindi texts are a machine translation that no speaker has read.
 
 ## Cost notes
 
-(at the end)
+Most turns went to waiting for two whole runs (42 and 40 minutes) and to following lanes that came in while they ran: one whole run after the
+last merge would have been enough. A language count written as a number cost a failure in two tests: count the files.
