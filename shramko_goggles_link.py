@@ -2603,6 +2603,9 @@ def main(argv=None, hooks=None):
         raise SystemExit(n3_report_mode(ask=hooks.ask, offer=False))   # the window: its consent, no console offer
     if N3_CHECK_FLAG in argv:            # lane n3-b: same read-only checks, after a readiness answer; no USB write
         raise SystemExit(n3_check_mode())
+    if sys.platform == 'darwin' and any(f in argv for f in (N3_ADB_FLAG, N3_SWEEP_FLAG, N3_ANALOG_FLAG, N3_STREAM_FLAG)):
+        import device_profiles               # B-096: these four find the goggles through Windows' USB list
+        raise Fatal(device_profiles.N3_MAC_TEXT)
     if N3_ADB_FLAG in argv:              # lane n3-b: no video; opens the DUML port and wakes the root command channel over the stock RNDIS composition (never changes the USB composition, bug B-063)
         raise SystemExit(n3_adb_mode(argv))
     if N3_SWEEP_FLAG in argv:            # lane n3-b probe: the fw 11/13 d6 wall payload sweep over the DUML port; read-only, no USB write
@@ -4174,6 +4177,37 @@ def n3_analog_kept(shell):
         return []
 
 
+N3_FIRST_PICTURE = 'the first picture is on its way to the goggles'     # the N3 sender's own words for the same moment
+
+
+class N3Socket:
+    """The picture's socket to the goggles; says once, after the first picture was handed over, that it is on its way
+    (B-130: on the FFmpeg route the chain is silent from its plan line to the end, so the window never learned it)."""
+
+    def __init__(self, sock, said):
+        self._sock, self._said = sock, said
+
+    def sendall(self, data, *a):
+        out = self._sock.sendall(data, *a)
+        if self._said is not None:
+            said, self._said = self._said, None
+            try:
+                said()
+            except Exception:  # noqa: BLE001 - a log line never ends the picture
+                pass
+        return out
+
+    def __getattr__(self, name):
+        return getattr(self._sock, name)
+
+
+def n3_first_picture(dev, log):
+    """Wrap `dev`.connect_stream (the FFmpeg route's one connection) so its first sent picture gives the log line."""
+    connect = getattr(dev, 'connect_stream', None)
+    if connect is not None:
+        dev.connect_stream = lambda *a, **k: N3Socket(connect(*a, **k), lambda: log('[n3] ' + N3_FIRST_PICTURE))
+
+
 def n3_stream_mode(argv):
     """--experimental-n3-stream: one command for the N3 picture, running the WHOLE OpenN3Display
     v0.6.3 chain the user confirmed works (nitinbngowda/OpenN3Display, GPL-3.0-or-later). Refused
@@ -4209,6 +4243,7 @@ def n3_stream_mode(argv):
     fw = n3_firmware.canonical(firmware) or firmware
     log_only(environment_report())     # B-127: up to 1.10.0 a report of an N3 session named no Windows and no graphics card
     dev = n3_transport.RealN3Device(firmware=fw, log=say)
+    n3_first_picture(dev, say)
     # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run over an installed
     # Analog FPV (Keep) on this N3. Read-only (getprop + one `ls -d`). The chain asks it after its own checks, when adb
     # answers, and before ANY change on the goggles. The chain also binds WinUSB (one Windows "Yes", never Zadig) and

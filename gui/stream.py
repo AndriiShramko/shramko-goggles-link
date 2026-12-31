@@ -327,6 +327,54 @@ BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (lea
     ('Stopped. Nothing more is sent to the goggles', 'receiver'),   # STOP_TEXT (the run ended)
     ('Stopped after ', 'receiver'),                      # SECONDS_STOP_TEXT
 )
+# B-130 (1.10.4): the N3 sessions (goggles.n3_stream, n3_analog) have their own lines ("[n3] ..."); no row above matches one
+# of them, so the window said "Looking for the goggles, step 1 of 5" while the picture ran. Their steps, by those lines.
+# As on the bridge path the PC knows that it sends, not what the goggles show: N3_PICTURE_TEXT says that much.
+N3_PICTURE_TEXT = 'The picture is running: this PC sends its screen to the goggles.'
+N3_ACCESS_HINT = 'The goggles leave USB for a moment and come back by themselves. Keep the cable in.'
+N3_STEPS = {
+    'starting': STEPS['starting'],
+    'looking': STEPS['looking'],
+    'windows': ('waiting', 1, 5, RESTORE_STEPS['windows'][3]),
+    'access': ('waiting', 2, 5, 'Turning on developer access in the goggles'),
+    'encoder_test': ('waiting', 2, 5, BRIDGE_STEPS['encoder_test'][3]),
+    'install': ('waiting', 3, 5, 'Starting the receiver in the goggles'),
+    'picture': ('waiting', 4, 5, STEPS['picture'][3]),
+    'again': ('waiting', 4, 5, 'The connection was lost, connecting again'),
+    'confirmed': ('picture', 5, 5, 'The picture is running'),
+    'request': ('stopping', 1, 3, BRIDGE_STEPS['request'][3]), 'receiver': STEPS['receiver'], 'selinux': STEPS['selinux'],
+}
+N3_STEP_HINT = {k: v for k, v in STEP_HINT.items() if k in N3_STEPS}
+N3_STEP_HINT.update(access=N3_ACCESS_HINT, again=STEP_HINT['looking'])
+N3_USUAL_S = {'access': 3, 'again': 5}
+N3_LINE_STEPS = (('Windows will now ask', 'windows'),)        # shramko_goggles_link.ELEVATION_WAIT_LINE, first start only
+N3_PREFIX = '[n3] '
+N3_LINES = (                           # what follows the prefix (tests/test_1104_n3_window.py runs the real chain for them)
+    ('turning developer access on', 'access'),
+    ('developer access enable sent', 'access'),
+    ('encoder test:', 'encoder_test'),
+    ('the goggles block ', 'install'),                        # a fresh N3: its folder is unlocked first
+    ('stopping the DJI screen', 'install'),
+    ('launching the receiver', 'install'),
+    ('USB ADB forward active', 'picture'),
+    ('PC screen -> ', 'picture'),
+    ('the first picture is on its way', 'confirmed'),         # the sender's own line, or the launcher's (FFmpeg)
+    ('restoring the DJI screen', 'selinux'),
+)
+N3_ANALOG_STEPS = dict(N3_STEPS, confirmed=('picture', 5, 5, 'Analog FPV runs on the goggles'))
+N3_ANALOG_LINES = (                                           # orchestrator/n3_onebutton.py
+    ('USB mode before the change', 'access'),
+    ('USB adb is up', 'picture'),
+    ('analog runs on the goggles', 'confirmed'),
+    ('stopping: ending analog', 'selinux'),
+)
+N3_TABLES = {'n3_stream': (N3_STEPS, N3_LINES, {'confirmed': N3_PICTURE_TEXT}),
+             'n3_analog': (N3_ANALOG_STEPS, N3_ANALOG_LINES, {'confirmed': N3_ANALOG_STEPS['confirmed'][3]})}
+N3_PLAN = re.compile(r'PC screen -> \S+\s+\d+x\d+@(\d+)fps\s+\S+\s+(\S+)')         # fps, encoder
+N3_WHY = re.compile(r"(?:the stream didn't start: |(?=FFmpeg \([^)]*\) gave no picture))(.+)")
+N3_CUT = re.compile(r'the stream stopped: (.+)|the receiver on the goggles keeps closing the connection')
+N3_SENDER_END = re.compile(r'the sender ended with code -?[1-9]')
+
 # Train 1.6.1 lane u161-i18n 1c: the sentences the window SHOWS, each with its key in gui/ui/i18n/en.json (test (b) checks
 # them). Only the shown fields go through shown(); log lines, step ids and the text the launcher matches stay English.
 _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT: 'starting', STOPPING_TEXT: 'stopping',
@@ -334,6 +382,7 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           NOTHING_RUNS: 'nothing_runs', STOP_LATE_TEXT: 'stop_late', ENDED_TEXT: 'ended',
           CLOSING_TEXT: 'closing', EXIT_WAIT_TEXT: 'exit_wait', WAITING_TEXT: 'waiting', PICTURE_TEXT: 'picture',
           FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', NO_DRIVER_HINT: 'no_driver_hint', STEP_HINT['looking']: 'looking_hint',
+          N3_PICTURE_TEXT: 'n3_picture', N3_ACCESS_HINT: 'n3_access_hint',                    # B-130
           BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_HELD_HINT: 'bridge_held', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
           PROBLEM_TEXT: 'problem', STOP_UNCONFIRMED_TEXT: 'stop_unconfirmed',
           NOT_STARTED_TEXT: 'nothing_started',
@@ -346,7 +395,7 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           ANALOG_PAUSE_END_TEXT: 'analog_pause_end',                                          # 172-c m5
           RECEIVING_TEXT: 'receiving'}                                                        # lane 181-recv
 for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS), ('step.un.', UNINSTALL_STEPS),
-                   ('step.usb.', RESTORE_STEPS)):
+                   ('step.usb.', RESTORE_STEPS), ('step.n3.', N3_STEPS), ('step.n3a.', N3_ANALOG_STEPS)):
     for _sid, _row in _tbl.items():
         _KNOWN.setdefault(_row[3], _pre + _sid)
 _KNOWN = {_k: 'py.stream.' + _v for _k, _v in _KNOWN.items()}
@@ -529,6 +578,14 @@ class Events:
         self._texts = BRIDGE_STEP_TEXT if bridge else {}
         if kind in REMOVAL_TABLES:
             self._steps, self._hints, self._usual, self._lines, self._texts = REMOVAL_TABLES[kind]
+        self._n3_lines = ()          # B-130: an N3 session's own lines
+        self._n3_up = False          # its picture ran in this session
+        self._n3_n = 0               # the last start step it reached (own_end says it)
+        self._n3_cut = False         # it ended by itself after its picture ran, not by Stop
+        self._n3_plan = ('', 0)      # (encoder, fps) of its plan line, for the 'picture' event
+        if kind in N3_TABLES:
+            self._hints, self._usual, self._lines = N3_STEP_HINT, N3_USUAL_S, N3_LINE_STEPS
+            self._steps, self._n3_lines, self._texts = N3_TABLES[kind]
         self.result = None           # 1.10.3: (rank, sentence, ok) of a removal session's own result line (result_line)
         self._plan = None            # bridge: (capture, encoder, fps) from its plan line, for the 'picture' event
         self._now = dict.fromkeys(SETTINGS_KEYS)   # u161-quality B1 item 2: the 'settings' event's numbers
@@ -621,6 +678,9 @@ class Events:
                     or self.mode_change_line(s)):
                 return
             if self._steps is BRIDGE_STEPS and self._bridge_line(s):
+                return
+            if self._n3_lines and s.startswith(N3_PREFIX):
+                self._n3_line(s[len(N3_PREFIX):])
                 return
             for part, step_id, hint in getattr(texts, 'STEP_HINT_LINES', ()):    # B-084: a step with its own hint
                 if s.startswith(part):
@@ -806,6 +866,43 @@ class Events:
     def _goggles3(self):
         self._steps, self._hints, self._usual, self._lines, self._texts = (STEPS, STEP_HINT, STEP_USUAL_S,
                                                                             LINE_STEPS, {})
+
+    def _n3_line(self, s):
+        """B-130: one line of an N3 session (without its '[n3] '): its step, why it did not start, and whether the picture
+        ran. A step never goes back while the start tries another encoder; once the picture ran, anything before
+        'confirmed' is a lost connection that comes back by itself."""
+        m = N3_PLAN.match(s)
+        if m:
+            self._n3_plan = (m.group(2), int(m.group(1)))
+        m = N3_WHY.match(s)
+        if m:
+            self.refused = m.group(1).strip()
+        m = N3_CUT.match(s)
+        if m:
+            self._n3_cut = True
+            self.refused = texts.N3_LOST_TEXT + ('\n  (%s)' % m.group(1).strip() if m.group(1) else '')
+        elif N3_SENDER_END.match(s):
+            self._n3_cut = True
+        elif s.startswith('trying the next encoder'):
+            self._n3_cut, self.refused = False, ''
+        if s.startswith('sender: LINK state='):               # its own link: it connects again by itself
+            step_id = ('confirmed' if s.endswith('connected') else 'again') if self._n3_up else None
+        else:
+            step_id = next((sid for part, sid in self._n3_lines if s.startswith(part)), None)
+            if self._n3_up and step_id in ('access', 'encoder_test', 'install', 'picture'):
+                step_id = 'again'
+        if step_id is None:
+            return
+        n = self._steps[step_id][1]
+        if step_id not in STOP_STEPS:
+            if n < self._n3_n and step_id != 'again':
+                return
+            self._n3_n = max(n, self._n3_n)
+        first = step_id == 'confirmed' and not self._n3_up
+        self._n3_up = self._n3_up or first
+        self.status(step_id)
+        if first and self._n3_plan[0]:                        # after the status: Home shows it only while a picture runs
+            self._emit('picture', dict(picture_payload('', *self._n3_plan, stats={}), shown=None))
 
     def _bridge_line(self, s):
         """The bridge's numbers and picture: its fps line -> 'stats' (send_fps), its plan line -> remembered for the
@@ -999,9 +1096,24 @@ UNINSTALL_LEFT_PARTS = ('some receiver files are still on the goggles', 'the rec
                         'the receiver folder /vendor/natartos', 'the goggles did not answer the last check')
 
 
+def n3_end(events, code, text):
+    """B-130: an N3 session that ended by itself. Not started: the launcher's reason and the step it stopped at. Its picture
+    ran and then the link or the sender ended: the exit code is 0 there, and the window called that a normal end."""
+    if text == STOPPED_TEXT:                       # the person's Stop
+        return code, text
+    if not code and getattr(events, '_n3_cut', False):
+        return 1, getattr(events, 'refused', '') or PROBLEM_TEXT
+    n = getattr(events, '_n3_n', 0)
+    if code and text and 0 < n < 5:
+        return code, '%s\n  %s' % (text, texts.N3_STEP_TEXT.format(n=n))
+    return code, text
+
+
 def own_end(events, kind, code, text):
     """(code, text) of a session's end; for a removal session the launcher's own result in window words. Success only
     from the launcher's success line together with exit code 0; an exit code 0 beside "Still on WinUSB" is not one."""
+    if kind in N3_TABLES:
+        return n3_end(events, code, text)
     if kind not in RESULT_LINES:
         return code, text
     if text == STOPPED_TEXT:                       # the person's Stop, confirmed by the launcher's own checked stop

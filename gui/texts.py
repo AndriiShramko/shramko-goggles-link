@@ -158,6 +158,10 @@ def _installed(value):
 NO_NVIDIA_AMD_MODEL_TEXT = ('These goggles answered as {model} ({code}). This PC has no NVIDIA or AMD video card that can '
                             'encode (video cards found: {cards}).')
 ONLY_IDENTITY_SENT = 'Nothing but the identity request was sent to the goggles.'   # bridge_goggles2, may follow it
+# B-130 (1.10.4): how an N3 session ends by itself (gui/stream.py n3_end). The 14 non-English values of these and of the N3
+# steps are machine translations until a native speaker checks them
+N3_LOST_TEXT = 'The connection to the goggles was lost, so the picture stopped. Check the cable and press Start again.'
+N3_STEP_TEXT = 'It stopped at step {n} of 5.'
 # launcher lines that are the hint of the 'looking' step (gui/stream.py Events.line)
 HINT_LINES = (LINK_DROP_HINT, LINK_DROP_LAST)
 FORMS = {ADB_NOT_LISTED_TEXT: 'py.texts.adb_not_listed', SETUP_FAILED: 'py.texts.setup_failed',
@@ -172,6 +176,7 @@ FORMS = {ADB_NOT_LISTED_TEXT: 'py.texts.adb_not_listed', SETUP_FAILED: 'py.texts
          USB_BACK_LATE_TEXT: 'py.texts.usb_back_late',
          SILENT_BLOCK_TEXT: 'py.texts.silent_block', ADB_LOST_SETUP: 'py.texts.adb_lost_setup',
          LOADER_FAILED: 'py.texts.loader_failed', NVENC_OLD_CARD_TEXT: 'py.texts.nvenc_old_card',
+         N3_LOST_TEXT: 'py.texts.n3_lost', N3_STEP_TEXT: 'py.texts.n3_step',
          NO_NVIDIA_AMD_MODEL_TEXT: 'py.texts.no_nvidia_amd_model', ONLY_IDENTITY_SENT: 'py.texts.only_identity'}
 _FIELD = re.compile(r'\{(\w+)\}')
 
