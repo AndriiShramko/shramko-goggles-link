@@ -86,7 +86,9 @@ Chrome only, no real adb, 2 processes, goggles-bridge at its pinned commit. Logs
   `lane/1104-review-fixes`). `test_1103_stay_on` (the merge, 15 languages) was found and repaired while it ran.
 - At the version commit 55e5d008: the 59 test files that name the version, the contributors, the board, the texts, the feed or a changed
   comment: 1663 passed, 44 skipped, 0 failed. G1, G3, G6 (0 hard), LINKS passed; ruff passed.
-- Not run: goggles, a real encoder on a graphics card, the installer build, the Swift app, the
+- After the copy of FFmpeg moved from the installer to the PC (362ad641): 152 affected files, 3510 passed, 40 skipped, 0 failed; G1, G3,
+  G6 (0 hard), LINKS, ruff passed; the no-copy chain ran on a real NVIDIA card against the tests' receiver.
+- Not run: goggles, a real encoder on other graphics cards, the installer build, the Swift app, the
   WebView2 window, the workflow change on GitHub. The Hindi texts are a machine translation that no speaker has read.
 
 ## Cost notes
@@ -95,3 +97,5 @@ Most turns went to waiting for two whole runs (42 and 40 minutes) and to followi
 last merge would have been enough. A language count written as a number cost a failure in two tests: count the files.
 Release texts: most turns went to proving sentences of the notes. The lane files say what changed and which test shows it, so they were
 the fastest source; two sentences of the lane files were not exact and needed the code or a run.
+The copy of FFmpeg made on the PC: most turns went to the texts (some 20 files named the second file) and to waiting for the negative
+control. One place for the text that the others link to would have been cheaper.

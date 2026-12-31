@@ -170,7 +170,11 @@ Left out on purpose: d1223ad2 (20 Mbit/s, buffer 2M, GOP 60 for every N3).
 
 ## Tests
 
-After the change to a copy made on the PC: @TESTS@
+After the change to a copy made on the PC, at 362ad641: the 152 files that touch the sender's start, FFmpeg command lines, the spec,
+the licences, the notes and the other changed texts: 3510 passed, 40 skipped, 0 failed (2 processes, Chrome, no real adb, pinned
+goggles-bridge). G1, G3, G6 (0 hard, 7 notices), LINKS passed; ruff passed. The whole suite was not run again.
+Pieces taken out one at a time in a copy of the tree (16 of them: the call before the picture, both hashes, the rename, the time
+limit, the look at the room, each of the four repairs, the spec and others): each one failed at least one of the new tests.
 
 The whole suite in parts at 7c06e303 (the first form, both files in the installer) (2 processes, Chrome in place of Edge, no real adb, pinned goggles-bridge, without
 `tests/test_gui_i18n.py`): 589 files, 10919 passed, 132 skipped, 2 failed, 40 minutes.
@@ -188,7 +192,9 @@ Negative control for `tests/test_1104_ffmpeg_copy.py` with the old program, buil
 - Delay while a game loads the card.
 - Intel and AMD: this PC has neither.
 - The built installer: only the small program above ran packed.
-- A full disk, a slow PC, a scanner other than Defender: only with made-up faults in the tests.
+- A full disk, a slow PC, a scanner other than Defender: only with made-up faults in the tests. On a PC that needs more than 3 s
+  for the copy the first picture of each run of the program has the colours of 1.10.3, the next start in that run the right ones.
+- When the program is ended hard (Task Manager), its unpack folder stays, as before; now the copy (110 MB) can be in it.
 - The log line on the N3 when OpenN3Display's own sender makes the picture: that way uses no FFmpeg and has no such line.
 
 ## Cost notes
