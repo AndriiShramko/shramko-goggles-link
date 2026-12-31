@@ -273,4 +273,4 @@ def test_every_language_has_the_words_with_its_own_start_button():
         assert 'wtfosG3 / ThirdParty' in again and 'Visor' in again, path.name
         said.add(first + close)
         said.add(again)
-    assert len(said) == 30
+    assert len(said) == 32
