@@ -9,7 +9,7 @@ $repos = @(
     @{ name = 'goggles-bridge'; url = 'https://github.com/Ammaar-Alam/goggles-bridge.git'; commit = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'; pr = $null },
     @{ name = 'toolya';         url = 'https://github.com/grom-labs/toolya.git';          commit = '62ad6ab50431ee711fc8c3356bfe6cfcd58458cf'; pr = $null },
     @{ name = 'natartos';       url = 'https://github.com/grom-labs/natartos.git';        commit = 'f51ba1de3c288e4bd931928750f281b464577c9e'; pr = '5' },
-    @{ name = 'OpenN3Display';  url = 'https://github.com/nitinbngowda/OpenN3Display.git'; commit = '38f6c0dcd09d975707f760bfec55e35827adbafa'; pr = $null }
+    @{ name = 'OpenN3Display';  url = 'https://github.com/nitinbngowda/OpenN3Display.git'; commit = 'a5dc3e0a7d5b23c7fd529337a36161dfc95c0b5a'; pr = $null }
 )
 
 foreach ($r in $repos) {
