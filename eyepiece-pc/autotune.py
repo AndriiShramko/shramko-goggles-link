@@ -545,7 +545,7 @@ STEP_FLOOR_FPS = 55.0
 QUEUED_GRABBERS = ('gdigrab', 'x11grab', 'pipewire')
 STEP_MAC_FRAC = 0.80
 STEP_UP_TRIES = 2
-# B-132 (1.10.2; a report of 1.10.0, Intel HD Graphics 5500, 4 threads): at 50 asked only 2.2 to 49 pictures a second
+# B-132 (1.10.4; a report of 1.10.0, Intel HD Graphics 5500, 4 threads): at 50 asked only 2.2 to 49 pictures a second
 # came out of the capture and all of them were sent. The policy stood still there: 50 was the lowest rate of `steps()`,
 # and at 50 a low rate with nothing late is no reason for fewer bits (fix-a above). An even 30 is better than that.
 # The step to STEP_EVEN_FPS is no level of `steps()` (those tables stay as they are): it lowers only the rate, at the

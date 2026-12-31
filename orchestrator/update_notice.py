@@ -69,7 +69,7 @@ def version_tuple(text):
 
 def running_tuple(text):
     """(three numbers, is it an early build) of the version that runs, with or without a build behind the number; else
-    (None, False). 1.10.3: until then a copy named 1.11.0-alpha.1 or 1.10.2-my got no notice at all, not even a
+    (None, False). 1.10.4: until then a copy named 1.11.0-alpha.1 or 1.10.2-my got no notice at all, not even a
     goggles-safety one."""
     m = RUNNING_RE.fullmatch(text) if isinstance(text, str) else None
     if m is None:

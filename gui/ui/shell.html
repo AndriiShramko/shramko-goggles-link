@@ -801,7 +801,7 @@
     $('ask').hidden = false; $('ask-no').focus();
     return new Promise(res => { answer = res; });
   }
-  ggl.ask = askUser;                      // 1.10.3: the same question box for a screen (keys, not texts; a no by default)
+  ggl.ask = askUser;                      // 1.10.4: the same question box for a screen (keys, not texts; a no by default)
   $('ask-yes').addEventListener('click', () => answered(true));
   $('ask-no').addEventListener('click', () => answered(false));
   $('ask').addEventListener('click', e => { if (e.target === $('ask')) answered(false); });

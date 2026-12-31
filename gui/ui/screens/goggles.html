@@ -154,7 +154,7 @@
   <div class="prog" id="gg-n3streamprog" hidden></div>
   <div class="msg" id="gg-n3streammsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
 </div>
-<!-- 1.10.3 (lane 1103-remove-button): the program off the goggles (home.uninstall) and the USB driver back to DJI
+<!-- 1.10.4 (lane 1103-remove-button): the program off the goggles (home.uninstall) and the USB driver back to DJI
      (home.restore_usb, only where there is one: Windows). Each asks first (ggl.ask); progress and result are this
      screen's session card and end card above. Locked while a session runs, disabled while Analog FPV or the Goggles -> PC
      tab uses the goggles. -->
@@ -299,7 +299,7 @@
     $('gg-n3analog').disabled = !$('gg-n3analogack').checked || !$('gg-n3fw').value || !idle;   // 181-n3-onebutton
     removal(idle);
   }
-  // 1.10.3: the files are on a Goggles 3 only, so its button needs one in use and says what is missing. The USB driver is
+  // 1.10.4: the files are on a Goggles 3 only, so its button needs one in use and says what is missing. The USB driver is
   // this PC's: its button needs no goggles here (the step itself says when it found none). Neither beside another use.
   function removal(idle){
     const g3 = !!(cur && cur.path === 'receiver');

@@ -207,7 +207,7 @@ def test_screens_call_only_contract_methods_and_never_inject_markup(screen):
     allowed = {('goggles', m) for m in js.public_methods(js.GogglesApi)} | {('home', 'status'), ('home', 'stop')}
     if screen == 'goggles':
         allowed |= {('home', 'monitors')}                # 1101-n3: the N3 card's choice of the screen (read only)
-        allowed |= {('home', 'uninstall'), ('home', 'restore_usb')}      # 1.10.3: the card "Remove this program"
+        allowed |= {('home', 'uninstall'), ('home', 'restore_usb')}      # 1.10.4: the card "Remove this program"
     assert called and called <= allowed
     assert 'innerHTML' not in html                       # bus names and texts from Python go in as textContent only
     assert '#scr-%s ' % screen in html and 'ggl.on(' in html

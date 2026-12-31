@@ -1,4 +1,4 @@
-"""1.10.3, lane 1103-remove-button: "Remove from the goggles" and "Give the USB driver back to DJI" on the Goggles screen.
+"""1.10.4, lane 1103-remove-button: "Remove from the goggles" and "Give the USB driver back to DJI" on the Goggles screen.
 
 Python side: the two sessions end with the launcher's own result in window words, never with a success it did not say.
 The result lines come from the launcher's real functions (shramko_goggles_link.restore_usb on a fake PnP list,

@@ -213,7 +213,7 @@ def test_in_the_window_the_button_shows_everywhere_and_the_drawer_opens_closes_a
     # address, once, and nothing goes through community.open
     assert out['doorCount'] == 0 and out['mediaCount'] == 0, out
     # 171-multi-panel: open() gets the row chosen on the Goggles screen (none chosen in the fake: null)
-    # 1.10.3: before it the window's one question at its start (a run that another window left)
+    # 1.10.4: before it the window's one question at its start (a run that another window left)
     assert out['analogCalls'][:2] == [['snapshot'], ['open', None]] and out['analogCalls'].count(['snapshot']) == 1, out
     assert out['analogCalls'].count(['more']) == 1, out['analogCalls']
     assert out['moreShown'] and out['opened'] == [], out

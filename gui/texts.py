@@ -29,7 +29,7 @@ RULES = (
      r'Unknown monitor \1: nothing was started.'),
     (re.compile(r'--tinkerglass runs in the console version for now: start the program with --cli --tinkerglass\.'),
      'The tinkerglass mode runs only in the console version for now (see docs/TINKERGLASS.md).'),
-    # 1.10.3: step 2 of notices.RECOVERY; without it the page showed a bare "2."
+    # 1.10.4: step 2 of notices.RECOVERY; without it the page showed a bare "2."
     (re.compile(r'Run the program with --uninstall to remove our files from the goggles\.'),
      'Press "Remove from the goggles" on the Goggles screen.'),
     (re.compile(r'\s*\([^()]*--[a-z][^()]*\)'), ''),          # a bracket that names a key goes
@@ -264,7 +264,7 @@ _KNOWN.update({ADB_NOT_SEEN_TEXT: 'py.texts.adb_not_seen', SCREEN_HELD_TEXT: 'py
 _KNOWN.update(FORMS)
 
 
-# 1.10.3 (lane 1103-remove-button): how the two removal sessions end, in window words. The launcher says its results only
+# 1.10.4 (lane 1103-remove-button): how the two removal sessions end, in window words. The launcher says its results only
 # in the run log and the console (orchestrator/notices.py UNINSTALL_DONE, shramko_goggles_link.restore_usb with its
 # restore_* texts and elevation_message); gui/stream.py own_end() finds those lines and shows the sentence here. Where the
 # launcher's line is already one plain sentence it is the same; a USB path, an interface number and an option name go.

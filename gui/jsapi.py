@@ -238,7 +238,7 @@ class GogglesApi:
     def devices(self):
         """ok(devices=[{'bus_name': str, 'model': str, 'code': str|None, 'path': 'receiver'|'bridge'|'refused',
         'supported': bool, 'experimental': bool, 'state': str}]) — winpnp.list_goggles + device_profiles; read-only.
-        1.10.3, for the card "Remove this program": taken=bool (the Analog FPV panel or the Goggles -> PC tab uses the
+        1.10.4, for the card "Remove this program": taken=bool (the Analog FPV panel or the Goggles -> PC tab uses the
         goggles), usb_restore=bool (this system has a USB driver change to undo: Windows)."""
         raise NotImplementedError
 

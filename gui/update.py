@@ -57,7 +57,7 @@ class UpdateApi(js.UpdateApi):
     def __init__(self, session, emit, version=None, page=None, notice=None, state_path=None, opener=None, log=None):
         sl = _launcher()
         self._session, self._emit = session, emit
-        running = getattr(sl, 'running_version', None)          # 1.10.3: with the build of an early version or a copy
+        running = getattr(sl, 'running_version', None)          # 1.10.4: with the build of an early version or a copy
         self._version = str(version if version is not None else running() if running else '')
         self._notice = notice if notice is not None else notice_module()
         self._page = page or getattr(sl, 'PAGE', '') or getattr(self._notice, 'DEFAULT_PAGE', '')

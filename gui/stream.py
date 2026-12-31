@@ -220,7 +220,7 @@ STEPS = {                     # step_id: (state, step_n, steps_total, plain word
     'selinux': ('stopping', 3, 3, 'Returning the goggles to their own state'),
 }
 STOP_STEPS = ('request', 'receiver', 'selinux')
-# 1.10.3 (lane 1103-remove-button): the two removal sessions have no picture and no receiver install, so their own rows
+# 1.10.4 (lane 1103-remove-button): the two removal sessions have no picture and no receiver install, so their own rows
 UNINSTALL_STEPS = {
     'starting': ('starting', 0, 3, 'Starting'),
     'looking': ('waiting', 1, 3, 'Looking for the goggles'),
@@ -482,7 +482,7 @@ MODE_CHANGE_LINE = 'A game in exclusive fullscreen changed the screen mode, so t
 GAME_LOAD_LINE = re.compile(r'autotune step-down: \d+ fps [\d.]+ Mbit/s -> (\d+) fps [\d.]+ Mbit/s, restarting[^\n]*?'
                             r'\(reason: low send fps ([\d.]+)/55 over ')
 BUSY_REASON = 'the capture helper busy'
-# B-132 (1.10.2): the step from 50 to 30 fps because capturing and encoding gave far fewer pictures (autotune._down_even) ->
+# B-132 (1.10.4): the step from 50 to 30 fps because capturing and encoding gave far fewer pictures (autotune._down_even) ->
 # ONE 'notice' event {kind, id 'capture_low', n = the pictures a second it gave, of = the rate asked, fps = the new one,
 # gpu None, text}; Home shows home.capture_low in place of home.game_load
 CAPTURE_LOW_LINE = re.compile(r'autotune step-down: \d+ fps [\d.]+ Mbit/s -> (\d+) fps [\d.]+ Mbit/s, restarting[^\n]*?'
@@ -586,7 +586,7 @@ class Events:
         if kind in N3_TABLES:
             self._hints, self._usual, self._lines = N3_STEP_HINT, N3_USUAL_S, N3_LINE_STEPS
             self._steps, self._n3_lines, self._texts = N3_TABLES[kind]
-        self.result = None           # 1.10.3: (rank, sentence, ok) of a removal session's own result line (result_line)
+        self.result = None           # 1.10.4: (rank, sentence, ok) of a removal session's own result line (result_line)
         self._plan = None            # bridge: (capture, encoder, fps) from its plan line, for the 'picture' event
         self._now = dict.fromkeys(SETTINGS_KEYS)   # u161-quality B1 item 2: the 'settings' event's numbers
         self._change = None
@@ -704,7 +704,7 @@ class Events:
             pass
 
     def result_line(self, s):
-        """1.10.3: a removal session's result as the launcher said it (RESULT_LINES): kept for own_end(). Several can
+        """1.10.4: a removal session's result as the launcher said it (RESULT_LINES): kept for own_end(). Several can
         come (one per USB interface): the row nearest the top of the table wins, a failure before a success."""
         for rank, (rx, words, ok) in enumerate(RESULT_LINES.get(self.kind, ())):
             m = rx.match(s)
@@ -1068,7 +1068,7 @@ def end_extra(events, text):
     return {'code': code} if code else {}
 
 
-# 1.10.3 (lane 1103-remove-button): the launcher ends both removal sessions with an exit code and says the result only in
+# 1.10.4 (lane 1103-remove-button): the launcher ends both removal sessions with an exit code and says the result only in
 # its log lines; the window showed "The session ended." or "The session stopped with a problem." kind: (the first words of
 # the launcher's line, the window's sentence, success). No line of these = no claim: today's words for that exit code.
 RESULT_LINES = {
@@ -1393,7 +1393,7 @@ class Session(js.Session):
         code, text = self._end or (0, '')
         clean = joined and not code
         out = stop_texts(kind)[1] if clean else (text or late_text(kind))
-        if kind in RESULT_LINES and text:       # 1.10.3: it may have finished before the Stop reached it: its own result
+        if kind in RESULT_LINES and text:       # 1.10.4: it may have finished before the Stop reached it: its own result
             out = text
         elif kind == 'restore_usb':             # still waiting for Windows: nothing about the goggles (STOP_LATE_TEXT);
             out = stop_texts(kind)[1]           # the driver step's end comes later, with _ended()

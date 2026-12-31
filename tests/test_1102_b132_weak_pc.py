@@ -1,4 +1,4 @@
-"""B-132 (1.10.2): a PC whose screen capture gives far fewer than 50 pictures a second gets an even 30 instead.
+"""B-132 (1.10.4): a PC whose screen capture gives far fewer than 50 pictures a second gets an even 30 instead.
 
 The report (1.10.0, Goggles 3, Intel HD Graphics 5500, 4 threads): at 50 asked the 3 s windows had 2.2 to 49 captured
 pictures a second, all of them sent, and the policy stayed at 50. The order of its windows is not known: REPORT is a mix

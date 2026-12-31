@@ -611,7 +611,7 @@ def test_deploy_bridge_not_listening_stops_receiver_and_restores():
 
 @pytest.mark.parametrize('step', ['stop_by_watchdog', 'stop_watchdog', 'restore_stock_ui', 'restore_enforcing'])
 def test_a_stop_cut_by_the_person_is_never_called_clean(monkeypatch, step):
-    # 1.10.3, review of the removal button: Cancel during uninstall's own checked stop ended "back to their own state"
+    # 1.10.4, review of the removal button: Cancel during uninstall's own checked stop ended "back to their own state"
     adb = armed()
 
     def cut(*a, **k):

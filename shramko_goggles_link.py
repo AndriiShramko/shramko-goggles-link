@@ -38,7 +38,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
 # Always three numbers, in an early version and in a changed copy too (the build scripts read this line as it is); what
 # kind of build it is stands in __build__: '' = the official release, 'alpha.1' = our early version, 'my' = a copy its
 # owner changed. Both kinds keep getting the goggles-safety notices.
-__version__ = '1.10.3'
+__version__ = '1.10.4'
 __build__ = ''
 
 HERE = Path(__file__).resolve().parent
@@ -1130,7 +1130,7 @@ def elevation_message(code, what):
 
 
 def restore_usb_elevated():
-    """Entry point of the elevated copy of --restore-usb (1.10.3; until then it was a plain --restore-usb, which met the
+    """Entry point of the elevated copy of --restore-usb (1.10.4; until then it was a plain --restore-usb, which met the
     one-copy guard of the copy that waits for it and ended with rc 3: nothing was ever restored without administrator
     rights). Same check for DJI Assistant 2 as before; without the rights it does nothing, it never asks Windows again."""
     import winpnp

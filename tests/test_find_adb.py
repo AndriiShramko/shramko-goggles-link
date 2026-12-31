@@ -1,6 +1,6 @@
 """u164-fix F2: `find_adb` says why the bundled adb.exe did not start (reports A-20261206-0002/0003: 1.6.2 on Windows
 11, "adb not found; set SHRAMKO_ADB or install platform-tools" on a PC where the installer put adb.exe next to the
-program). The candidate order stays as it was; only the failure says more. Since 1.10.3 an adb given with --adb is the
+program). The candidate order stays as it was; only the failure says more. Since 1.10.4 an adb given with --adb is the
 only candidate.
 
 The bundled file is real in these tests (missing / present but not a program); the other candidates are answered by

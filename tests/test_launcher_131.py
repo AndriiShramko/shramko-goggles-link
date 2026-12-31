@@ -400,7 +400,7 @@ def test_update_check_failure_is_only_logged(rig):
     assert any('update check: start hook failed' in t for t in log)
 
 
-# -- 1.10.3: the elevated copy of --restore-usb runs while the copy that asked holds the one-copy guard ------------------
+# -- 1.10.4: the elevated copy of --restore-usb runs while the copy that asked holds the one-copy guard ------------------
 ELEVATED = ['--restore-usb-elevated']
 
 

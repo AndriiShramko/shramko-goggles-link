@@ -992,7 +992,7 @@ class HomeApi(js.HomeApi):
         return js.ok(version=self._version, text=text or '', contributors=[], links={}, parts=goggles_versions.lines())
 
     def _removal(self, kind, flag, goggles):
-        """1.10.3: a removal session on the goggles chosen in the Goggles table (`--goggles`, as Start does it)."""
+        """1.10.4: a removal session on the goggles chosen in the Goggles table (`--goggles`, as Start does it)."""
         try:
             chosen = start_options({'goggles': goggles})
         except ValueError as e:
