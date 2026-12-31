@@ -1,0 +1,96 @@
+> Přeloženo z [anglického README](../../README.md) v commitu `4c347c25`. Pokud se liší, má přednost anglická verze.
+
+# Shramko Goggles Link
+
+> Shramko Goggles Link je nezávislý, neoficiální open source projekt. Není vytvořen, schválen, sponzorován ani podporován společností DJI (SZ DJI Technology Co., Ltd.) ani žádnou jejím přidruženým subjektem. DJI, DJI Goggles, DJI Goggles 3, DJI Goggles 2, DJI Goggles Integra a DJI Goggles N3 jsou ochranné známky jejich vlastníka; zde jsou použity pouze k tomu, aby bylo řečeno, s kterémi brýlemi tento nástroj funguje.
+
+<img src="../../packaging/icon/shramko-goggles-link.png" alt="Ikona Shramko Goggles Link: brýle s obrazovkou PC ve vizoru a kabel USB" width="96" align="right">
+
+**Přeneste obrazovku svého PC do DJI Goggles 3 nebo DJI Goggles Integra přes kabel USB — létají v libovolném FPV simulátoru ve svých brýlích, se sledováním hlavy na Goggles 3. Zdarma a open source.** Žádný HDMI vstup, žádná capture karta: jeden spouštěč změní váš monitor na USB displej pro brýle a přenáší jej v 1080p, až 100 snímků za sekundu.
+
+Překlady uživatelské části: [Français](README.fr.md) · [Nederlands](README.nl.md) · [Türkçe](README.tr.md) · [Italiano](README.it.md) · [Español](README.es.md) · [简体中文](README.zh-Hans.md) · [Magyar](README.hu.md) · [Polski](README.pl.md) · [বাংলা](README.bn.md).
+
+**Promluvte si s námi na [Discordu](https://discord.gg/rRDyyAXRv5):** ptejte se, ukažte svůj let, seznamte se s ostatními piloty.
+
+**Funguje na DJI Goggles 3 a DJI Goggles Integra.** Mnoho pilotů ho používá na Goggles 3 (firmwar 01.00.1300, 1400 a 1600); na Integrze ho spustili jsme sami a Canaill51 (firmwar 01.09.00.00). Zdarma a open source.
+
+Na Goggles 3 program používá vlastní servisní režim brýlí a umístí do nich malý přijímač; když ho zavřete, brýle se samy vrátí na obrazovku DJI. Na Integrze používá vestavěnou obrazovku DJI Virtual Flight a nic do brýlí neinstaluje. [Jak to funguje a co je dobré vědět →](../../docs/warnings.md)
+
+<sub>Používáním přijímáte podmínky použití: zdarma open source software (AGPL-3.0), poskytován „tak jak je“, používáte na vlastní riziko. [Podmínky →](../../docs/warnings.md#terms-of-use)</sub>
+
+**▶ Stáhnout hotový instalační program a podívat se na vše, co umí → https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/**
+
+**▶ Analogový přijímač (alfa, na vlastní riziko):** balíček na jedno kliknutí ze sesterského projektu. Pořídíte ho přímo v programu: panel Analog FPV (tlačítko „Analogový FPV ve vašich brýlích“) nainstaluje verzi doporučenou programem, takže si soubor nevybíráte ručně. Starší vydání `v0.3.1-alpha-oneclick` je tam označeno jako staré a zde na něj není odkaz. K poznámkám každého vydání najdete [seznam vydání analogového projektu](https://github.com/AndriiShramko/shramko-analog-fpv-link/releases). Nejdřív si přečtěte jeho SAFETY.md a DISCLAIMER.md (omezení naleznete výše v poznámce o analogovém projektu).
+
+**▶ Podívejte se, jak funguje — 35s demo, DJI Goggles 3 připojené k PC: https://youtu.be/kaMC9F0RkKg**
+
+[![Demo Shramko Goggles Link: plocha Windows v DJI Goggles 3 přes USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
+
+> **Status (v1.8.6; poznámky jsou v [docs/releases/1.8.6.md](../../docs/releases/1.8.6.md); 1.8.5: [docs/releases/1.8.5.md](../../docs/releases/1.8.5.md); 1.8.4: [docs/releases/1.8.4.md](../../docs/releases/1.8.4.md); 1.8.3: [docs/releases/1.8.3.md](../../docs/releases/1.8.3.md); 1.8.2: [docs/releases/1.8.2.md](../../docs/releases/1.8.2.md); 1.8.1: [docs/releases/1.8.1.md](../../docs/releases/1.8.1.md); 1.8.0: [docs/releases/1.8.0.md](../../docs/releases/1.8.0.md); 1.7.3: [docs/releases/1.7.3.md](../../docs/releases/1.7.3.md); 1.7.2: [docs/releases/1.7.2.md](../../docs/releases/1.7.2.md); 1.7.1: [docs/releases/1.7.1.md](../../docs/releases/1.7.1.md); 1.7.0: [docs/releases/1.7.0.md](../../docs/releases/1.7.0.md); 1.6.9: [docs/releases/1.6.9.md](../../docs/releases/1.6.9.md); 1.6.8: [docs/releases/1.6.8.md](../../docs/releases/1.6.8.md); 1.6.7: [docs/releases/1.6.7.md](../../docs/releases/1.6.7.md); 1.6.6: [docs/releases/1.6.6.md](../../docs/releases/1.6.6.md); 1.6.5: [docs/releases/1.6.5.md](../../docs/releases/1.6.5.md); 1.6.4: [docs/releases/1.6.4.md](../../docs/releases/1.6.4.md); 1.6.3: [docs/releases/1.6.3.md](../../docs/releases/1.6.3.md); 1.6.2: [docs/releases/1.6.2.md](../../docs/releases/1.6.2.md)):** funguje živě na **DJI Goggles 3** a na **DJI Goggles Integra**. Poslední plná živá zkouška sestaveného instalačního programu na Goggles 3 je ta z 1.6.0 (jedno zařízení, firmwar 01.00.1400, 2026-12-05: od nuly po vypnutí a zapnutí bylo okno připravené za 3,8 s, od Startu k obrazu trvalo 29 s, Stop 4,3 s; série v jednom cyklu zapnutí a dvě 5minutové relace skončily tím, že se brýle vrátily do vlastního stavu; podrobnosti v [docs/releases/1.6.0.md](../../docs/releases/1.6.0.md) a [docs/STATUS.md](../../docs/STATUS.md)); kandidát na 1.6.1 byl spuštěn na stejných Goggles 3 a prošel zkouškami okna programu. Integra: sestavený instalační program ukázal obraz v 54–77 snímkách za sekundu na naší vlastní Integrze a Canaill51 spustil vydanou 1.6.5 na své (firmwar 01.09.00.00), takže je podporována a už se neoznačuje jako experimentální. **Goggles 2** zůstávají **experimentální**: okno je spustí jen z obrazovky Goggles po zaškrtnutí pole s rizikem a sami jsme je neověřili (viz [níže](#goggles-integra-and-goggles-2-new-in-150-integra-supported-since-161)). Monitor PC se v brýlích zobrazuje přes USB, v 1080p, 50 nebo 100 snímků za sekundu (99 odeslaných za sekundu v 60s běhu s 1.4.0; 40–50 přijatých se simulátorem před obrazovkou); na Goggles 3 se sledováním hlavy, na Integrze bez. Vyžaduje **Windows 10/11 64-bit**. Goggles 3 nepotřebují **žádný software DJI**; Integra a Goggles 2 potřebují USB ovladač DJI, který se dodává s DJI Assistant 2. Grafické karty AMD a Intel nejsou námi ověřeny. Stažení je jeden soubor s verzí v názvu, `ShramkoGogglesLink-Setup-<version>.exe`.
+
+> **🍎 macOS (neoficiální port):** přeneste obrazovku Maca do DJI Goggles 3 pomocí hardwarového enkodéru Apple, ~100 sn./s / 1080p se sledováním hlavy. Beta balíček, 1.6.5, je na [stránce ke stažení](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/): ověřen v brýlích uživatel `jonkers71` na Macu s čipem Apple, neověřen na Macu s procesorem Intel. Nastavení a použití jsou v **[mac/README.md](../../mac/README.md)**. Máte Mac a chcete pomoct? [#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263) zabere deset minut a žádný kód; dalších úkolů je víc v [CONTRIBUTING](../../CONTRIBUTING.md). Samotný port byl testován na Apple Silicon (M1 Pro), macOS 15+, Goggles 3 firmwar 01.00.1600.
+
+> **🐧 Linux (experimentální):** spouštěč ze zdrojových kódů, jen pro DJI Goggles 3: X11 a Wayland s `--capture pipewire`. Sami jsme ho v brýlích nespustili. Začněte zde: **[linux/README.md](../../linux/README.md)**.
+
+---
+
+> **Tým komunity:** přispěvatelé tvoří verze pro Mac a Linux a pracují na Goggles 2 a N3; každá se stane oficiální po ověření. Integra je podporována od 1.6.1. N3 je v oknu experimentální od 1.7.2 (spustí se až po přijetí jeho varování; testující z komunity získali obraz na některém firmwaru N3, my N3 nemáme a sami jsme neověřili; [poznámky k firmwaru](../../docs/n3-firmware.md)). Vlastníci mohou pomoci výzkumu i [experimentálními nástroji](../../docs/warnings.md#dji-goggles-n3-experimental-tools) (ve výchozím stavu vypnuty) — [potkejte tým](#build-it-with-us-the-team) a přidejte se.
+>
+> **🤝 Pomozte nám tvořit se svým AI agentem — bez programování.** Každé otevřené issue má úroveň: [plán chatu za 20 $](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+20%24-chat%22) (výzkum, testy ve vašich brýlích, překlady), [kódující agent ~100 $](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-100%22), [agent z nejvyššího plánu](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-200%22), [profesionál](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+pro%22). Každý přispěvatel je uváděn. Začněte zde: **[průvodce](https://github.com/AndriiShramko/shramko-goggles-link/discussions/55)** a [CONTRIBUTING.md](../../CONTRIBUTING.md#start-here-contribute-with-your-ai-agent).
+
+> **Výzkum: obraz z brýlí na PC nebo telefon.** Hledáme pomoc: první kód, [záznamový nástroj pro Goggles 3 na Windows](../../tools/goggles-recv/README.md), zatím nebyl vyzkoušen na skutečných brýlích. Viz [plán](../../docs/goggles-to-device/PLAN.md) a [připravený prompt](../../docs/goggles-to-device/AGENT_PROMPT.md) pro vašeho vlastního kódujícího agenta a vaše vlastní brýle.
+
+> **Analogový FPV v DJI Goggles 3 — sesterský projekt [Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link).** Jeho alpha verze zobrazuje obraz analogové 5,8 GHz kamery drona v Goggles 3 **v barvách, s OSD řídící jednotky letu**, přijímaný vlastním radiem brýlí (firmwar 01.00.1600: v0.5.4; 01.00.1400: v0.4.x). Nainstalujete ho z panelu Analog FPV v tomto programu (od 1.8.0 nejprve Keep). Goggles 2 a N3: experimentální Try v [v0.6.0-alpha](https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/tag/v0.6.0-alpha), zatím námi nespouštěno, hledají se testující. Používejte na vlastní riziko a nejdřív si přečtěte jeho SAFETY.md a DISCLAIMER.md. [Stránka o analogu](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/#analog) · [pomoc s vlastním AI agentem](https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/docs/contribute/README.md) · [co funguje a co ne](https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/docs/KNOWLEDGE.md).
+
+## Které brýle a co funguje
+
+**Funguje:** vydáno a námi ověřeno na našich vlastních brýlích. **Beta:** vydáno, ale námi neověřeno v těchto brýlích nebo na tomto počítači; někomu funguje. **Probíhá:** existuje větev nebo pull request, zatím nevydáno. **Plánováno:** zatím žádný kód, úkol nebo výzkum. **—:** není plánováno.
+
+| Co | Goggles 3 | Integra | Goggles 2 | Goggles N3 | FPV Goggles V1/V2 |
+|---|---|---|---|---|---|
+| Obraz PC v brýlích (libovolná hra, simulátor, video) | **Funguje** (1.8.0; firmwar 01.00.1300, 1400, 1600) | **Funguje** od 1.6.1 (obrazovka DJI Virtual Flight brýlí, libovolná grafická karta od 1.8.6: když karta nemůže, kóduje procesor, odesláno do naší Integrzy při 60, 45 a 30 snímcích za sekundu, nikdo do toho neviděl; USB ovladač DJI z DJI Assistant 2) | **Beta**, námi neověřeno: na vlastní riziko, Goggles 2 nemáme | **Beta** od 1.7.2, námi neověřeno: testující z komunity získali obraz na některém firmwaru, N3 nemáme | — |
+| Sledování hlavy v simulátoru (opentrack, 100 Hz) | **Funguje** | — (brýle ho nedávají ven) | neověřeno | neověřeno | — |
+| 360 video (DeoVR, YouTube 360) otáčením hlavy | **Funguje** | obraz ano, bez otočení hlavy | neověřeno | neověřeno | — |
+| Náš [ShramkoGSFPV](https://gsfpv.flyreelstudio.eu/en/) simulátor (prohlížeč, 3D Gaussian splat skeny) s gyrem brýlí | **Funguje** | obraz bez sledování hlavy | **Beta**, jako obraz PC | **Beta**, jako obraz PC | — |
+| Obraz z brýlí na PC: živé video a záznam | **Probíhá** pro 1.8.1: karta „Goggles → PC“ na Windows a Macu, přes standardní USB LiveView brýlí; zatím nespouštěno živě s dronem | **Plánováno**: nikdo zatím nemá otevřený kód pro to | **Plánováno**: nikdo zatím nemá otevřený kód pro to | **Plánováno**: známo jen s rootem na firmwaru 0900, ne náš kód | **Plánováno**: existuje kód jiných lidí (voc-poc, video z drona) |
+| Celá obrazovka brýlí na PC: nabídky, OSD, soubory, bez drona | **Probíhá**: stejný LiveView s zapnutým Camera View Recording; zobrazeno jinými badateli, právě to živě ověřujeme | **Plánováno** | **Plánováno** | **Plánováno** (root, firmwar 0900) | — |
+| Telemetrie (OSD) zapnuta nebo vypnuta na PC | digitálně: nastavte Camera View Recording v brýlích (ON s OSD, OFF čistá kamera); přepínání z PC je **Plánováno** | **Plánováno** | **Plánováno** | **Plánováno** | — |
+| Analog 5,8 GHz v brýlích ([Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)) | **Funguje** (alfa): barvy, OSD řídící jednotky letu; firmwar 1600: v0.5.4, 1400: v0.4.x; panel Analog v tomto programu, od 1.8.0 nejprve Keep | **Plánováno**: 1.8.0 říká „zatím není možné“; výzkum rádia v PR #169 analogového projektu | **Beta**: experimentální Try v v0.6.0-alpha z PC, dokud se brýle nevypnou; živě neověřeno, Goggles 2 nemáme | **Beta**: experimentální Try v v0.6.0-alpha na firmwaru 01.00.0900; živě neověřeno, N3 nemáme; trvalá instalace ne | — |
+| Analogový obraz na PC | **Probíhá**: vlastní stream z analogového balíčku | — | — | **Plánováno** | — |
+
+U analogu je OSD součástí video signálu: lze ho vypnout jen na řídící jednotce letu (OSD DISABLE v Betaflight), a pak je pryč i v brýlích.
+
+## Na tyto otázky odpovídá
+
+- **Jak používám DJI Goggles 3 jako monitor PC?** Připojte brýle k PC kabelem USB a spusťte Shramko Goggles Link. Z brýlí udělá USB displej a přenáší do nich obraz vaší obrazovky Windows — žádný HDMI, žádná capture karta.
+- **Můžu létat v FPV simulátoru v DJI Goggles 3?** Ano. Spusťte svůj simulátor (Liftoff, VelociDrone, náš zdarma [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) nebo cokoli na obrazovce) a zobrazí se v brýlích, se sledováním hlavy z brýlí přiváděným do simulátoru.
+- **Displej PC v DJI Goggles 3 přes USB se sledováním hlavy — je to možné?** Ano, přesně to tento nástroj dnes dělá: 1080p, ~100 sn./s, sledování hlavy 100 Hz přiváděné do opentrack.
+- **Potřebuju capture kartu nebo HDMI port na brýlích?** Ne. DJI Goggles 3 nemají HDMI vstup; tento nástroj přenáší hardwarově kódované H.264 přímo přes kabel USB.
+- **Dostanu sledování hlavy z DJI Goggles 3 do hry nebo simulátoru na PC?** Ano — poloha brýlí (yaw/pitch/roll, 100 Hz) se posílá do opentrack (UDP 4242), takže se můžete rozhlížet.
+- **Co k tomu potřebuji?** Windows 10/11 64-bit a DJI Goggles 3 na kabelu USB-C (pro Integra viz [níže](#goggles-integra-and-goggles-2-new-in-150-integra-supported-since-161)). Nic dalšího: žádný DJI Assistant 2, žádná konkrétní grafická karta. Program nastaví ovladač USB Windows sám při prvním spuštění (jedno potvrzení v Windows).
+- **Funguje to s DJI Goggles Integra nebo Goggles 2?** Integra: ano, od 1.6.1 je podporována; spustili jsme ji na naší vlastní Integrze (nejprve v brýlích otevřete *More > DJI Virtual Flight*; na Integrze není sledování hlavy). Pokud první Start nic ukáže, stiskněte Stop a znovu Start; 1.6.1 by to mělo dělat vzácnějším, ale zatím to není prokázáno. Goggles 2: jen jako experiment (okno je spustí z obrazovky Goggles po poli s rizikem), sami jsme je neověřili; viz [níže](#goggles-integra-and-goggles-2-new-in-150-integra-supported-since-161). N3 je v oknu experimentální od 1.7.2: spustí se až po přijetí varování; testující z komunity získali obraz na některém firmwaru N3, my N3 nemáme a sami jsme neověřili ([poznámky k firmwaru](../../docs/n3-firmware.md)). Vlastníci mohou pomoci výzkumu i experimentálními nástroji (ve výchozím stavu vypnuty).
+- **Funguje to na Macu nebo na Linuxu?** Pouze s DJI Goggles 3. Mac: beta balíček, [mac/README.md](../../mac/README.md). Linux: experimentální spouštěč ze zdrojových kódů, [linux/README.md](../../linux/README.md).
+- **Proč můj PC vůbec nevidí DJI Goggles 3 na USB?** Obvykle brýle spí, jsou vypnuté, nebo se zapnuly dřív, než byl kabel připojen — viz [níže](#the-window-says-waiting-for-the-goggles).
+
+## Co dělá
+
+DJI brýle nemají HDMI vstup, takže v nich normálně nemůžete zobrazit monitor počítače. Shramko Goggles Link z brýlí udělá **USB displej pro váš PC**: zachytí obrazovku, zakóduje ji na H.264 pomocí vaší GPU NVIDIA (NVENC), pošle ji kabelem USB do brýlí, kde ji hardwarový dekodér promítne do čoček. Výsledek je dost dobrý na to, aby se v něm dal létat simulátor: 1080p při 50 nebo 100 snímcích za sekundu, se sledováním hlavy z brýlí odesílaným zpět na PC. Zpoždění, které jsme změřili, a co která čísla znamenají, je v [docs/STATUS.md](../../docs/STATUS.md).
+
+- **Jeden spouštěč, žádné ruční kroky.** Rozpozná model brýlí přes USB a za vás spustí správnou cestu.
+- **DJI Goggles 3 (živě ověřeno):** v brýlích běží přijímač přes root po USB-debug (ADB); Windows odesílač (`eyepiece-pc`) přenáší NVENC H.264 a protokol Eyepiece. Root a injektovaný proces trvají, dokud se brýle nevypnou; SELinux se při zastavení programu vrátí do enforcing (nebo vytiskne kroky pro obnovu); soubory v `/vendor/natartos/` a `/data/local/tmp/` zůstávají do `--uninstall`. Do `/system` nic nezapíše.
+- **DJI Goggles Integra (podporováno od 1.6.1) a Goggles 2 (experimentální):** přes vestavěnou obrazovku *DJI Virtual Flight* v brýlích; bez sledování hlavy. Integra byla spuštěna na skutečných brýlích se sestaveným instalačním programem; Goggles 2 jen jedním přispěvatelem na dřívějším kódu.
+- **Sledování hlavy:** orientace brýlí (100 Hz) se přivádí do opentrack (UDP 4242), takže se můžete v simulátoru rozhlížet.
+- **Doplněk našeho FPV simulátoru** — letejte v [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) ve svých brýlích.
+
+## Požadavky
+
+| Požadavek | Zapotřebí | Poznámky |
+|---|---|---|
+| Windows 10/11, 64-bit | Ano | pro instalační program. Mac: beta balíček, viz [mac/README.md](../../mac/README.md). Linux: experimentální, ze zdrojových kódů, viz [linux/README.md](../../linux/README.md). Obojí jen pro Goggles 3 |
+| Grafická karta | Libovolná | vyzkoušeno v pořadí: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), pak procesor (`libx264`, 50 sn./s). Živě testováno: NVIDIA a pouze procesor; AMD a Intel zatím ne vyzkoušeno na skutečném hardwaru. Integra a Goggles 2: NVIDIA nebo AMD, a od 1.8.6 procesor, když karta nemůže (odesláno do naší Integrzy, vzhled obrazu neověřen; na této cestě žádný Intel enkodér) |
+| DJI Assistant 2 | Ne | jen Goggles 3 (Integra a Goggles 2 potřebují USB ovladač, který se dodává s ním): funguje s jeho starým ovladačem (`libusb0_dji`), s novým (`libusb0_device`, Assistant od srpna 2023) i bez něj: pak se k brýlím při prvním spuštění naváže vlastní WinUSB ovladač Windows. Zavřete ho před spuštěním: drží si brýle jen pro sebe. Od 1.7.1 se program při otevřeném Assistantu nedotýká brýlí: před jeho zavřením se zeptá a otevřené okno Assistantu nikdy nevynutí ukončit. **Verze 1.1.0 až 1.7.0 jej vynuceně ukončily: nikdy je nespouštějte, když Assistant aktualizuje firmwar brýlí** |
+| **DJI Goggles 3** | **Ověřeno** | obraz, sledování hlavy, 360 video |
+| DJI Goggles Integra | **Podporováno** (1.6.1) | spuštěno na naší vlastní Integrze se sestaveným instalačním programem; bez sledování hlavy; nejprve v brýlích otevřete *More > DJI Virtual Flight* |
+| DJI Goggles 2 | Experimentální | spustí se jen z obrazovky Goggles po poli s rizikem (nebo `--experimental-bridge`); námi neověřeno na vydaném kódu; byl viděn firmwar 01.13.00.00, pro ostatní se neručí |
+| DJI Goggles N3 | Experimentální (1.7.2+) | v oknu po přijetí jeho varování; testující z komunity získali obraz na některém firmwaru, námi neověřeno (N3 nemáme) |
+| Android NDK r26+ | Jen pro build | jen pokud sestavujete přijímač v brýlích ze zdrojových kódů (viz Quick start) |
