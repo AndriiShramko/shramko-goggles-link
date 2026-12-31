@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'latprobe'))
 
 from analyze import analyze_run, summary_line  # noqa: E402
-from marker import counter_bits, read_counter  # noqa: E402
+from marker import cell_centres, counter_bits, read_counter  # noqa: E402
 
 FIXTURE = os.path.join(ROOT, 'tests', 'fixtures', 'latprobe', 'run-small')
 
@@ -104,3 +104,15 @@ def test_broken_line_in_the_middle_stops_with_file_and_line(tmp_path, broken):
 
     with pytest.raises(ValueError, match=r'frames\.csv, line 5 '):
         analyze_run(cut_run(tmp_path, 'frames.csv', change))
+
+
+def test_cell_centres():
+    centres = cell_centres(1.0)
+    assert centres == [20, 60, 100, 140, 180, 220, 260, 300, 340, 380, 420, 460, 500, 540]
+    assert len(centres) == 14
+    assert all(a < b for a, b in zip(centres, centres[1:]))
+
+    half = cell_centres(0.5)
+    assert half == [10, 30, 50, 70, 90, 110, 130, 150, 170, 190, 210, 230, 250, 270]
+    assert len(half) == 14
+    assert all(a < b for a, b in zip(half, half[1:]))
