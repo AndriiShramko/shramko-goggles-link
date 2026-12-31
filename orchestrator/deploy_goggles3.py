@@ -2901,23 +2901,30 @@ def _uninstall_owner_tg(adb, log=print):
     (restore_stock_ui: no start beside a 'foreign' UI), rule V remount rw, rm, ro, check. Our pause marker stays
     (rule 3: never a second `tgd stop` in this power-on); tinkerglass' files and session are never touched."""
     log(UNINSTALL_OWNER_TG_LINE)
-    stop_watchdog(adb)
-    adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
-    report_bridge_left(adb, log=log)
-    restore_stock_ui(adb, log=log)     # as today's uninstall: its own RECOVERY line, the removal goes on
-    look = receiver_look(adb)
-    _vendor_rw(adb, log=log)
     try:
-        _receiver_remove(adb, look)
-        adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
-        adb.shell('sync')
-    finally:
-        vendor_readonly(adb, log=log)
-    left = _receiver_check(adb, look, log=log) + _ours_left(adb, OUR_TMP_FILES)
-    if left:
-        raise UninstallFailed(_left_text(left))
-    log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
-    log(STAYS_ON)
+        stop_watchdog(adb)
+        adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+        report_bridge_left(adb, log=log)
+        restore_stock_ui(adb, log=log)     # as today's uninstall: its own RECOVERY line, the removal goes on
+        look = receiver_look(adb)
+        _vendor_rw(adb, log=log)
+        try:
+            _receiver_remove(adb, look)
+            adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
+            adb.shell('sync')
+        finally:
+            vendor_readonly(adb, log=log)
+        left = _receiver_check(adb, look, log=log) + _ours_left(adb, OUR_TMP_FILES)
+        if left:
+            raise UninstallFailed(_left_text(left))
+        log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
+        log(STAYS_ON)
+    except KeyboardInterrupt:
+        # 1.10.4: the person's Stop. No watchdog of ours sets this path back, so /vendor may be writable or the goggles'
+        # screen off: the end says to switch the goggles off and on. No remount to read-only here:
+        # after a B10 refusal their installer may hold /vendor
+        _doubt('the removal beside Analog FPV was cut short')
+        raise
 
 
 # -- health read (contract 2) -------------------------------------------------------------------

@@ -13,6 +13,7 @@ Base: `train/1104` 8b83e6d6. Branch `lane/1104-review-fixes`. No goggles, no adb
   and `tg_stop_cmd` had such tests. `service_mode.py` and `device_profiles.py` send no shell text of their own.
   Only read by `sh -n`, not run: TMP_PROBE and TMP_MODE_READ (they make or remove a probe file), WD_STOP and every other text that
   changes something. Not opened: `orchestrator/n3_screen.py`, `orchestrator/n3_transport.py`, so what they send is not checked.
-- [ ] 3. Stop during the removal beside Analog FPV: the honest end text.
+- [x] 3. Stop during the removal beside Analog FPV (`_uninstall_owner_tg`): the end is marked as doubtful, so the window and the
+  console say to switch the goggles off and on; nothing is set back blindly. `tests/test_1104_removal_cut_short.py`.
 - [ ] 4. Both removal buttons act only on the pair the card names.
 - [ ] 5. `00-common.md` section 1 names the two state files the removal deletes.
