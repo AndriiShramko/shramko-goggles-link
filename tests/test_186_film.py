@@ -333,6 +333,7 @@ def test_an_edited_film_and_a_wrong_film_are_refused(film):
 # ---------------------------------------------------------------- a log that cannot be read
 
 def test_a_missing_log_is_one_clear_line(tmp_path, capsys):
+    pytest.importorskip('numpy')
     import film_read
     missing = tmp_path / 'nope' / 'film-log.json'
     rc = film_read.main(['--film', 'x.mov', '--log', str(missing), '--out', str(tmp_path / 'out')])
@@ -344,6 +345,7 @@ def test_a_missing_log_is_one_clear_line(tmp_path, capsys):
 
 @pytest.mark.parametrize('text', ['not json {', ''])
 def test_a_broken_log_is_one_clear_line(tmp_path, capsys, text):
+    pytest.importorskip('numpy')
     import film_read
     bad = tmp_path / 'film-log.json'
     bad.write_text(text, 'utf-8')
