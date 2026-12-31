@@ -146,9 +146,8 @@ DJI 飞行眼镜没有 HDMI 输入接口，因此通常无法直接显示电脑�
 git clone https://github.com/AndriiShramko/shramko-goggles-link
 cd shramko-goggles-link
 
-# 2. 从源码编译眼镜端接收程序（需要 Android NDK r26+）
-#    （请先拉取锁定版本的上游依赖源码：scripts/fetch_upstreams.ps1）
-bash goggles-mods/build.sh
+# 2. Python, FFmpeg, adb: docs/your-own-copy.md, "What you need"
+python -m pip install pyusb==1.2.1 pywebview==6.2.1
 
 # 3. 通过 USB 连接 DJI Goggles 3 并运行启动器
 python shramko_goggles_link.py

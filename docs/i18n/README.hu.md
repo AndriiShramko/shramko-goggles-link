@@ -113,9 +113,8 @@ Ha inkább forráskódból fordítanád és futtatnád:
 git clone https://github.com/AndriiShramko/shramko-goggles-link
 cd shramko-goggles-link
 
-# 2. A szemüveg-oldali vevő fordítása forrásból (Android NDK r26+ szükséges)
-#    (előtte töltsd le a rögzített forrásokat: scripts/fetch_upstreams.ps1)
-bash goggles-mods/build.sh
+# 2. Python, FFmpeg, adb: docs/your-own-copy.md, "What you need"
+python -m pip install pyusb==1.2.1 pywebview==6.2.1
 
 # 3. Csatlakoztasd a DJI Goggles 3-at USB-n, és indítsd el a launchert
 python shramko_goggles_link.py

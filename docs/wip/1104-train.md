@@ -6,8 +6,8 @@ no squash. No version bump here. Not pushed. Nothing here was run on goggles.
 ## Order and state
 
 - [x] #527 `lane/1103-credits` a6584df6
-- [ ] #524 `lane/1103-own-copy` 1e6237ac
-- [ ] #525 `lane/1103-own-copy-guide` a6bbb653
+- [x] #524 `lane/1103-own-copy` 1e6237ac
+- [x] #525 `lane/1103-own-copy-guide` a6bbb653
 - [ ] #526 `lane/1103-own-copy-agents` 968e91c1
 - [ ] #528 `lane/1103-intel-size` 13b93a4e (B-139)
 - [ ] #529 `lane/1103-wtfos-words` 2e97904b (B-135)
@@ -20,7 +20,12 @@ no squash. No version bump here. Not pushed. Nothing here was run on goggles.
 ## Conflicts and how they were solved
 
 - #524, `shramko_goggles_link.py`: the version line. Kept 1.10.3 and the new `__build__` with its comment.
+- #525: no conflict. The examples in `docs/your-own-copy.md` said v1.10.2 and v1.10.3 and would have been old at each
+  release; nothing in the repository updates a number in a document. They say `X.Y.Z` (the person's version) and `NEW` now,
+  with a test. "1.10.2 and older have no `__build__` line" is "1.10.3 and older": 1.10.3 went out without it.
 
 ## Tests
+
+- After #524: update check, credits, community: 285 passed.
 
 ## Cost notes

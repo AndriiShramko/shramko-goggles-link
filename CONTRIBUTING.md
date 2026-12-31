@@ -4,6 +4,8 @@ This project is built together with the FPV community. Programmers and non-progr
 
 Questions, or someone to fly with: our [Discord](https://discord.gg/rRDyyAXRv5).
 
+**Only want it repaired on your own PC?** You do not have to send anything: [docs/your-own-copy.md](docs/your-own-copy.md).
+
 ## Start here: contribute with your AI agent
 
 You do not need to be a programmer. Most work on this project is done by people driving their own AI agent with their own subscription. Pick what fits the plan you already have:
