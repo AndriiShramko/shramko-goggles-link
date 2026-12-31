@@ -328,3 +328,27 @@ def test_an_edited_film_and_a_wrong_film_are_refused(film):
     with pytest.raises(light_delay.Refuse) as e:
         film_read.read_film(frames[:3000] // 50 + 500, [TRUE_FPS], dict(doc, runs=doc['runs'][3:]))
     assert e.value.code == 'no_pattern'
+
+
+# ---------------------------------------------------------------- a log that cannot be read
+
+def test_a_missing_log_is_one_clear_line(tmp_path, capsys):
+    import film_read
+    missing = tmp_path / 'nope' / 'film-log.json'
+    rc = film_read.main(['--film', 'x.mov', '--log', str(missing), '--out', str(tmp_path / 'out')])
+    out = capsys.readouterr().out
+    assert rc == 2
+    assert str(missing) in out and 'Traceback' not in out
+    assert len(out.strip().splitlines()) == 1
+
+
+@pytest.mark.parametrize('text', ['not json {', ''])
+def test_a_broken_log_is_one_clear_line(tmp_path, capsys, text):
+    import film_read
+    bad = tmp_path / 'film-log.json'
+    bad.write_text(text, 'utf-8')
+    rc = film_read.main(['--film', 'x.mov', '--log', str(bad), '--out', str(tmp_path / 'out')])
+    out = capsys.readouterr().out
+    assert rc == 2
+    assert str(bad) in out and 'Traceback' not in out
+    assert len(out.strip().splitlines()) == 1
