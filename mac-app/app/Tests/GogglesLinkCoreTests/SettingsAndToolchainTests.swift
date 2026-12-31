@@ -150,6 +150,30 @@ struct ToolchainTests {
         #expect(command.environment["PYTHONSTARTUP"] == nil)
         #expect(command.environment["DYLD_INSERT_LIBRARIES"] == nil)
     }
+
+    @Test("Die eigene USB-Port-Wahl (SHRAMKO_USB_PORT) erreicht Sender und Empfänger (#437)")
+    func usbPortChoiceIsForwarded() throws {
+        let toolchain = locator(existing: bundledParts.union([
+            "/opt/homebrew/bin/python3", "/opt/homebrew/bin/adb", "/opt/homebrew/bin/ffmpeg",
+            "/opt/homebrew/lib/libusb-1.0.dylib",
+        ])).locate()
+
+        let command = try #require(toolchain.command(
+            backendArguments: [],
+            baseEnvironment: ["SHRAMKO_USB_PORT": "bus 3 port 1.4", "PYTHONPATH": "/tmp/evil"]))
+
+        #expect(command.environment["SHRAMKO_USB_PORT"] == "bus 3 port 1.4")
+        #expect(command.environment["PYTHONPATH"] == nil)      // alles andere bleibt unvererbt
+
+        // Derselbe Wert erreicht auch den Empfangs-Helfer, dessen Rat die Variable überhaupt nennt.
+        let receive = try #require(toolchain.receiveCommand(arguments: ["--consent-service-mode"],
+                                                             baseEnvironment: ["SHRAMKO_USB_PORT": "bus 3 port 1.4"]))
+        #expect(receive.environment["SHRAMKO_USB_PORT"] == "bus 3 port 1.4")
+
+        // Ohne die Wahl im eigenen Umfeld des Programms bleibt sie auch im Befehl weg.
+        let plain = try #require(toolchain.command(backendArguments: [], baseEnvironment: [:]))
+        #expect(plain.environment["SHRAMKO_USB_PORT"] == nil)
+    }
 }
 
 @Suite("Hilfetexte")
