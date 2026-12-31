@@ -110,6 +110,34 @@ struct AnalogPanelTests {
         #expect(AnalogMessage.parse(line: "Traceback (most recent call last):") == .other)
     }
 
+    @Test("A refusal shows the program's own sentence where its text has {text}; no {name} stays raw")
+    func refusalText() throws {
+        let reply = #"{"v":1,"event":"analog_reply","id":5,"result":{"ok":false,"code":"refused","state":"error","# +
+            #""last":{"verb":"start","outcome":"refused","code":"refused","text":"adb does not run"},"# +
+            #""row":{"row":"ready","primary":"check","actions":["start"]}}}"#
+        var panel = state(push(row: "ready", actions: ["start"]))
+        panel.apply(AnalogMessage.parse(line: reply))
+        #expect(panel.lastCode == "refused" && panel.lastText == "adb does not run")
+
+        let english = try #require(AnalogTexts.load(folder: Self.i18n, language: "en"))
+        let german = try #require(AnalogTexts.load(folder: Self.i18n, language: "de"))
+        for shown in [panel.codeText(english), panel.codeText(german)] {
+            #expect(shown.contains("adb does not run") && !shown.contains("{"))
+        }
+        // every refusal text of English and German, the two languages the Mac panel shows: no {name} stays raw
+        for language in ["en", "de"] {
+            let data = try Data(contentsOf: Self.i18n.appendingPathComponent("\(language).json"))
+            let texts = try #require(AnalogTexts.load(folder: Self.i18n, language: language))
+            for key in (try #require(AnalogTexts.parse(data))).keys.filter({ $0.hasPrefix("analog.code.") }) {
+                #expect(!texts.text(key, ["text": "said", "code": "spawn"]).contains("{"), "\(language) \(key)")
+            }
+        }
+        panel.apply(AnalogMessage.parse(line: #"{"v":1,"event":"analog_reply","id":6,"result":{"ok":false,"code":"consent"}}"#))
+        #expect(panel.lastCode == "consent" && panel.lastText.isEmpty && !panel.codeText(english).contains("{"))
+        panel.apply(AnalogMessage.parse(line: #"{"v":1,"event":"analog_reply","id":7,"result":{"ok":true,"state":"idle","row":{"row":"ready","primary":"check","actions":[]}}}"#))
+        #expect(panel.lastCode == nil && panel.lastText.isEmpty && panel.codeText(english).isEmpty)
+    }
+
     @Test("N3 or Goggles 2 from the channel's models: the model note and what Keep writes")
     func modelRead() throws {
         let read = #"{"model":{"name":"DJI Goggles N3"},"main":{"version":"0.6.0","writes":["/data/analog/run"]}}"#
