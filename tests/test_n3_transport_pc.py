@@ -173,4 +173,4 @@ def test_qsv_sys_scales_sharply_and_keeps_low_delay():
         "-bufsize", "400K", "-g", "120", "-aud", "1",
         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-an", "-fps_mode", "vfr", "-flush_packets", "1", "-f", "h264", "pipe:1"]
-    assert "-fflags" in cmd
+    assert "-fflags" not in cmd       # a source-filter graph has no -i input to attach input flags to
