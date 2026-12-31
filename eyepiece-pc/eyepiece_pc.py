@@ -3685,7 +3685,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                       portal.input_args() if portal is not None else ())
         if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
             cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
-        if not is_native:               # B-142: which FFmpeg and which matrix this start uses, said when it changes
+        if not is_native and capture != 'test':   # B-142: which FFmpeg and which matrix, said when it changes (screens only)
             colour_line = ffmpeg_copy.log_line(cmd, goggles3=True)
             if colour_line != colour_said[0]:
                 colour_said[0] = colour_line
