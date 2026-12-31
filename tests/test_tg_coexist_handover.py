@@ -186,7 +186,7 @@ def test_no_s_begin_is_a_lost_round_then_p1_again():
     assert len(asked) == 2 and seen == [False, True] and stops(adb) + stops(adb2) == 2
 
 
-@pytest.mark.parametrize('stop', [TimeoutError('adb timeout'), 'S_BEGIN\n', 'S_BEGIN\nS_END rc=1\n'])
+@pytest.mark.parametrize('stop', [TimeoutError('adb timeout'), 'S_BEGIN\n', 'S_BEGIN\nS_END rc=1\n', 'S_BEGIN\nS_END rc=3\n'])
 def test_unclear_stop_and_still_live_is_b4(stop):
     adb, ses = Scripted(stop, reread=base(marker='b00t-1 ' + SES)), {}
     with pytest.raises(tc.TgRefused) as e:
@@ -195,10 +195,10 @@ def test_unclear_stop_and_still_live_is_b4(stop):
     assert 'Nothing' not in tc.TEXTS['B4'] and 'put on' not in tc.TEXTS['B4']
 
 
-@pytest.mark.parametrize('stop', [TimeoutError('adb timeout'), 'S_BEGIN\n', 'S_BEGIN\nS_END rc=1\n'])
+@pytest.mark.parametrize('stop', [TimeoutError('adb timeout'), 'S_BEGIN\n', 'S_BEGIN\nS_END rc=1\n', 'S_BEGIN\nS_END rc=3\n'])
 def test_unclear_stop_session_ended_goes_on(stop):
     adb, ses = Scripted(stop, reread=gone_state()), {}
-    assert tc.handover(adb, c_state(), log=lambda *_: None, ask=yes, session=ses)['rc'] in (None, 1)
+    assert tc.handover(adb, c_state(), log=lambda *_: None, ask=yes, session=ses)['rc'] in (None, 1, 3)
     assert stops(adb) == 1 and ses['tg_paused'] is True
 
 

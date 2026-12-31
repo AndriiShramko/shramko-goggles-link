@@ -920,7 +920,7 @@
  "py.stream.wtfos_running": "这副眼镜上仍在运行 wtfosG3 / ThirdParty，它可能在几秒后切断连接，因此电脑画面没有启动。请把眼镜关机再开机，不要再次启动那个程序，然后按 “开始”。",
  "py.stream.raven_running": "这副眼镜上正在运行 Raven，而眼镜屏幕一次只能由一个程序使用，因此电脑画面没有启动。请先移除 Raven：在眼镜上按“More > Uninstall Raven”，或在它的网页刷写工具中点击“Remove RAVEN”。然后将眼镜关机再开机，并重新开始。",
  "py.stream.analog_keep_model": "这副眼镜上已安装 Analog FPV（Keep），本程序目前还无法在此型号上暂停它，所以没有启动电脑屏幕。要使用电脑屏幕，请先在 Analog FPV 面板中移除 Analog FPV；之后可以再次保留（Keep）。",
- "py.stream.analog_pause": "这副眼镜装有 Analog FPV（永久）。电脑画面会暂停它：在你将眼镜关机再开机之前，ANALOG 会从眼镜菜单中消失。继续吗？",
+ "py.stream.analog_pause": "这副眼镜装有 Analog FPV（永久）。电脑画面会暂停它：在你将眼镜关机再开机之前，ANALOG 会从眼镜菜单中消失。正在运行的热点或 Screen Cast 也会停止。继续吗？",
  "py.stream.analog_pause_end": "这副眼镜装有 Analog FPV（永久）。它保持运行，因此电脑画面没有启动。",
  "shell.reconnect_title": "与眼镜的连接反复中断",
  "shell.reconnect_body": "画面已经开始，但连接很快就中断了，连续多次，所以程序已停止。请把线插到电脑本身的 USB 接口上（不要用集线器或前面板），换一根 USB-C 线试试，并关闭再打开眼镜。然后按“重试”。如果再次发生，请用“反馈问题”给我们发送报告。",

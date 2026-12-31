@@ -58,6 +58,7 @@ def test_frozen_build_with_missing_bundled_adb_says_reinstall(monkeypatch, tmp_p
 
 
 def test_an_adb_that_answers_gives_no_problem_line(monkeypatch):
-    _no_adb(monkeypatch, bundled=None, ok=('adb',))
+    _no_adb(monkeypatch, bundled=None, ok=('made-up-adb',))
+    monkeypatch.setenv('SHRAMKO_ADB', 'made-up-adb')          # PATH is not asked under pytest (find_adb)
     code, text, lines = _window_run(monkeypatch, dg.find_adb)
     assert (code, text) == (0, '') and not [x for x in lines if 'Problem:' in x]

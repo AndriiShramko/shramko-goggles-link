@@ -23,6 +23,7 @@ def _tried(monkeypatch, platform, works):
 
     monkeypatch.setattr(sys, 'platform', platform)
     monkeypatch.delenv('SHRAMKO_ADB', raising=False)
+    monkeypatch.delenv('PYTEST_CURRENT_TEST', raising=False)     # find_adb as people have it
     monkeypatch.setattr(deploy, 'bundled_exe', lambda name: None)
     monkeypatch.setattr(deploy.subprocess, 'run', run)
     return tried
