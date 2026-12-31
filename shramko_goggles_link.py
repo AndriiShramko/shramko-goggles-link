@@ -2666,7 +2666,7 @@ def main(argv=None, hooks=None):
     FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}
     global MODS_SEEN                     # a new one: a look of the run before that ends late writes into its own
-    MODS_SEEN = {'state': None, 'tries': 0, 'notes': ()}
+    MODS_SEEN = {'state': None, 'tries': 0, 'notes': (), 'wtfos': False}
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
                  % (probe[0], probe[1], os.environ.get(LATPROBE_SESSION_ENV) or '(none: %s not set)'
@@ -3026,11 +3026,19 @@ RECONNECT_WAIT_LINE = 'Connecting again in %d s (short connections in a row: %d 
 RETRY_PROMPT = 'Press R and then Enter to try again, or only Enter to go on: '
 # run(): the stop of LINK_DROP_TEXT is the one end the console offers to start again (the goggles were stopped first)
 LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped'
+# B-135 (reports A-20261227-0006, A-20261229-0004; one person, fw 01.00.1600): with wtfosG3 running on the goggles the
+# connection ended after 13 to 29 s every time. Why is not measured, and how it gets there is not known (no start command and
+# no folder of it on the goggles), so the words say "can". More tries only cost the person time: with it seen in this run
+# (wtfos_seen) the 2nd short connection in a row is the last one, by LINK_DROP_MAX's own path (the clean stop included).
+WTFOS_DROP_MAX = 2
+WTFOS_LINK_LOST_TEXT = ('wtfosG3 / ThirdParty is running on these goggles, and it can cut the connection, so this program '
+                        'stopped.\n  Close other programs for the goggles on this PC, also those next to the clock.\n'
+                        '  Then switch the goggles off and on and press Start.')
 # the receiver's own error lines ("dispout: push_frame vop#0: -1001"): only the code goes to the report
 DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)
 # what the report file says about this run's reconnects (feedback group 2, technical; no names, no paths)
 RECONNECT = {'count': 0, 'in_row': 0, 'last_code': None}
-MODS_SEEN = {'state': None, 'tries': 0, 'notes': ()}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
+MODS_SEEN = {'state': None, 'tries': 0, 'notes': (), 'wtfos': False}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
 # B-001 (lead): after a stream the goggles may stay on their home screen (stock USB mode) and reach_service_mode sent
 # 0x64 for ever. stream_rounds sets the limit 's' (deploy_goggles3.REACH_AGAIN_S) around the reach of a round after a
 # stream; None = no limit (every other caller, and the stop round after LINK_DROP_LAST).
@@ -3264,6 +3272,12 @@ def parked_sleep(park, seconds, hooks=None, step_s=PARK_STEP_S):
     park()
 
 
+def wtfos_seen(deploy):
+    """B-135: wtfosG3 was seen running on the goggles in this run, by deploy's look before the setup (SESSION; its new_run()
+    clears it) or by the look beside the picture (MODS_SEEN; main() makes a new one)."""
+    return bool(MODS_SEEN.get('wtfos') or getattr(deploy, 'SESSION', {}).get('wtfos_seen'))
+
+
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     """Deploy and stream until the user quits; redeploys after the goggles come back. `hooks` (the program
     window's, see Hooks) takes the park points; None = the console."""
@@ -3275,6 +3289,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     RECONNECT.update(count=0, in_row=0, last_code=None)    # B-001: this run's reconnects only
     held, seen = 0, {}                   # F7: ends in a row with the goggles' screen taken
     dropped, hinted = 0, False           # I1: short connections in a row (screen not held); the hint said once
+    ending = False                       # I1: LINK_DROP_LAST was said: the next round only reaches the goggles for the stop
     watch_screen(args, seen)
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     dlog = stamped(log_only)             # I1: a stamp before each setup step
@@ -3290,7 +3305,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
         # review-39 F1: the round after LINK_DROP_LAST only reaches the goggles for the stop it promised (I1): no limit,
         # as in 1.7.3, so main()'s stop_once finds them over ADB whenever they come back
-        limit = deploy_limit_s() if streamed and dropped < LINK_DROP_MAX else None
+        limit = deploy_limit_s() if streamed and not ending else None
         try:
             # review of b99dae91 item 3: the window's stop ends the service-mode wait at its next check (no time
             # limit there in the first round and after LINK_DROP_MAX); the console has no such event (None)
@@ -3315,9 +3330,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             parked_sleep(park, pause, hooks)
             continue
         park()                           # 182-stopreconnect: a Stop during the reach starts no install
-        if dropped >= LINK_DROP_MAX:     # I1: ADB is up again here, so main()'s stop_once reaches the goggles
+        if ending:                       # I1: ADB is up again here, so main()'s stop_once reaches the goggles
             log_only('short connections in a row: %d; no new install' % dropped)
-            raise Fatal(LINK_DROP_TEXT % dropped)
+            raise Fatal(WTFOS_LINK_LOST_TEXT if wtfos_seen(deploy) else LINK_DROP_TEXT % dropped)
         if rounds == 1:
             import device_profiles
             remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
@@ -3358,7 +3373,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                     continue
                 # I5: this round lost the goggles too; its error only says what they did not answer
                 log_only('the last setup round ended with: %s' % e)
-                raise Fatal('%s\n%s' % (SETUP_LINK_LOST_TEXT, SETUP_LOST_LINE % lost)) from e
+                words = WTFOS_LINK_LOST_TEXT if wtfos_seen(deploy) else SETUP_LINK_LOST_TEXT     # B-135
+                raise Fatal('%s\n%s' % (words, SETUP_LOST_LINE % lost)) from e
             import foreign_mods          # lane 190: the setup failed, so another program's mod is worth naming (5 s at most)
             foreign_mods.now(adb, say, log_only, MODS_SEEN)
             again = ('' if str(e) == getattr(deploy, 'GOGGLES_SILENT_TEXT', None) else  # C5: says the power cycle
@@ -3404,14 +3420,24 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             if not was_held:             # I1: F7's ends have their own count; a long connection starts it again
                 dropped = dropped + 1 if seconds < LINK_DROP_S else 0
             RECONNECT.update(in_row=dropped, last_code=drop_code(seen, e))
+            wtfos = wtfos_seen(deploy)   # B-135: asked once per end, so the hint and the limit are of one mind
             if dropped >= LINK_DROP_HINT_AT and not hinted:
                 hinted = True
                 # B-001: another program's mod on the goggles is the likelier cause than the cable, so it is said last;
                 # the window shows it on the waiting card (home.html home-wait-foreign, from the first note's event)
-                say(LINK_DROP_HINT)
-                for text in MODS_SEEN.get('notes') or ():
+                # B-135: wtfosG3 first, and then no word about the cable
+                notes = list(MODS_SEEN.get('notes') or ())
+                if wtfos:
+                    import foreign_mods
+                    first = foreign_mods.wtfos_note()
+                    notes = [first] + [t for t in notes if t != first]
+                else:
+                    say(LINK_DROP_HINT)
+                for text in filter(None, notes):
                     say(text)
-            if dropped >= LINK_DROP_MAX:     # no reconnect: the next round only reaches the goggles for the stop
+            # no reconnect: the next round only reaches the goggles for the stop
+            if not was_held and dropped >= (WTFOS_DROP_MAX if wtfos else LINK_DROP_MAX):
+                ending = True
                 log_only('short connections in a row: %d; last code: %s; no reconnect'
                          % (dropped, RECONNECT['last_code'] or 'none'))
                 say(LINK_DROP_LAST)

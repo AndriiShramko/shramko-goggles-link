@@ -453,7 +453,7 @@ class Loaded(Gate):
 def start_gate(monkeypatch, tmp_path):
     monkeypatch.setattr(dg, 'ANALOG_SEEN', lambda: False)
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
-    for k in ('tg_installed', 'selinux_owner', 'tg_paused', 'tg_refused'):
+    for k in ('tg_installed', 'selinux_owner', 'tg_paused', 'tg_refused', 'wtfos_seen'):
         monkeypatch.setitem(dg.SESSION, k, False)
 
     def go(adb, kind='deploy', boot='b1'):
