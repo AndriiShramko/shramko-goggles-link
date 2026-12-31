@@ -1,10 +1,10 @@
 """B-142 (#199): right colours on the no-resize NVENC chain without a copy (lane 1104-colour).
 
-NVIDIA's driver converts RGB with the matrix the stream names; FFmpeg always names BT.601 for RGB. packaging/
-ffmpeg_bt709.py makes a copy of the pinned FFmpeg that names BT.709, tools/colour-tests/round_trip.py proves the colours.
-Which chain starts the copy, the build and the licence notice: tests/test_1104_ffmpeg_copy.py.
+NVIDIA's driver converts RGB with the matrix the stream names; FFmpeg always names BT.601 for RGB. The program makes a copy of
+its FFmpeg that names BT.709, tools/colour-tests/round_trip.py proves the colours.
+How the copy is made, which chain starts it and the licence notice: tests/test_1104_ffmpeg_copy.py.
 
-The parts with real FFmpeg and NVENC run only where SHRAMKO_BT709_FFMPEG names the changed copy (a PC with an NVIDIA card).
+The part with real FFmpeg and NVENC runs only where SHRAMKO_BT709_FFMPEG names the changed copy (a PC with an NVIDIA card).
 """
 import importlib.util
 import os
@@ -15,7 +15,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'eyepiece-pc'))
-sys.path.insert(0, str(ROOT / 'packaging'))
 
 
 def _load(name, path):
@@ -25,11 +24,7 @@ def _load(name, path):
     return mod
 
 
-bt709 = _load('ffmpeg_bt709_under_test', ROOT / 'packaging' / 'ffmpeg_bt709.py')
 rt = _load('round_trip_under_test', ROOT / 'tools' / 'colour-tests' / 'round_trip.py')
-
-BODY = b'MZ' + bytes(range(256)) * 4 + bt709.OLD + bytes(reversed(range(256))) * 4
-AT = BODY.index(bt709.OLD)
 
 
 def _planes(matrix):
@@ -48,24 +43,6 @@ def _planes(matrix):
         for i, on in enumerate(rt.RAMPS.values()):
             rows([tuple(rt.level(x) * c for c in on) for x in range(0, rt.W, 2)], rt.RH + (1 if i % 2 == 0 else -1))
     return b''.join(y) + b''.join(cb) + b''.join(cr)
-
-
-# ---- the changed copy of the pinned FFmpeg ----------------------------------------------------------------------------
-
-def test_the_copy_differs_in_one_byte_and_that_byte_is_the_matrix():
-    out = bt709.changed(BODY, AT)
-    assert len(out) == len(BODY)
-    assert [(i, BODY[i], out[i]) for i in range(len(BODY)) if BODY[i] != out[i]] == [(AT + 6, 5, 1)]
-
-
-@pytest.mark.parametrize('data, at', [
-    (BODY, AT + 1),                                    # another place
-    (BODY.replace(bt709.OLD, bt709.NEW), AT),          # changed already
-    (BODY + bt709.OLD, AT),                            # twice: which one it is, is not known
-], ids=['elsewhere', 'changed-already', 'twice'])
-def test_a_file_without_that_constant_there_is_refused(data, at):
-    with pytest.raises(SystemExit, match='nothing was written'):
-        bt709.changed(data, at)
 
 
 # ---- the round trip ---------------------------------------------------------------------------------------------------

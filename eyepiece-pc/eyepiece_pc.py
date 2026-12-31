@@ -910,7 +910,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     elif gpu_path and native and encoder in GPU_NATIVE and zoom <= 1.0:
         # stage L0b: the screen already has the stream's size (see GPU_NATIVE): no filter after the grabber
         # but the stamp; the D3D11 texture goes to the encoder as it is (no hwdownload, no scale).
-        # NVENC converts the RGB itself, with the matrix FFmpeg names: our copy names BT.709 (B-142, ffmpeg_copy)
+        # NVENC converts the RGB itself, with the matrix FFmpeg names: our copy names BT.709 (B-142, ffmpeg_copy.prepare)
         cmd[0] = ffmpeg_copy.with_bt709(ffmpeg) or ffmpeg
         cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%snull[v]'
                              % (display, fps, stamp), '-map', '[v]']
@@ -1319,7 +1319,7 @@ def nvenc_refs_retry(cmd, result):
     passing result when it is inside the proven envelope (one_reference_frame; NVENC_REFS0 tells encoder_command),
     else `result` unchanged: the fallback is as before. Any other result is returned unchanged without a second run; a
     refused ffmpeg is not tried again in this process."""
-    ffmpeg = ffmpeg_copy.MADE_FROM.get(cmd[0], cmd[0])     # B-142: the answer holds for both files, encoder_command asks by this one
+    ffmpeg = ffmpeg_copy.made_from(cmd[0])     # B-142: the answer holds for both files, encoder_command asks by this one
     if (result.returncode == 0 or 'h264_nvenc' not in cmd or '-refs' not in cmd or ffmpeg in NVENC_REFS0
             or cmd[cmd.index('-refs') + 1] != '1'
             or NVENC_REFS_ERROR not in (result.stderr or b'').decode('utf-8', 'replace')):
@@ -1377,6 +1377,8 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
                                  need_size=(WIDTH, HEIGHT))
         if ok:
             _NATIVE_OK[key] = True
+            if encoder == 'h264_nvenc':
+                ffmpeg_copy.prepare(ffmpeg)     # B-142: this chain will be used: make our copy now, before the picture
             return True, 'no resize: the %dx%d screen goes to the encoder as it is' % (WIDTH, HEIGHT)
         note = 'no-resize chain failed (%s)' % (why[:120] or 'failed')
     if encoder in D3D11_SCALE_ENCODERS and not d3d11_scale_on():
@@ -1397,9 +1399,13 @@ def _probe_gpu_cmd(cmd, need_size=None):
     except subprocess.TimeoutExpired:
         return False, 'no frames within 25 s'
     except OSError as e:
-        if ffmpeg_copy.refuse(cmd[0]):       # Windows or a virus scanner does not let our copy start: the published file
-            return _probe_gpu_cmd([ffmpeg_copy.MADE_FROM[cmd[0]]] + cmd[1:], need_size)
-        return False, str(e)
+        stock = ffmpeg_copy.refuse(cmd[0], e)     # Windows or a virus scanner does not let our copy start: the published file
+        return _probe_gpu_cmd([stock] + cmd[1:], need_size) if stock else (False, str(e))
+    if r.returncode and ffmpeg_copy.made_from(cmd[0]) != cmd[0]:
+        ok, why = _probe_gpu_cmd([ffmpeg_copy.made_from(cmd[0])] + cmd[1:], need_size)
+        if ok:                                   # only our copy fails: the published file from now on
+            ffmpeg_copy.refuse(cmd[0], 'its test failed')
+        return ok, why
     r, fault = checked_test(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
@@ -3702,9 +3708,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                                  stdin=portal.stdout if portal is not None else
                                  subprocess.PIPE if (player is not None or is_native or pace) else None,
                                  creationflags=NO_WINDOW)
-        except BaseException:
+        except BaseException as e:
             if portal is not None:
                 portal.stop()
+            if isinstance(e, OSError) and ffmpeg_copy.refuse(cmd[0], e):
+                return start_pipeline(fps)       # B-142: our copy passed its test and is refused now: the published file
             raise
         if portal is not None:
             portal.handed_over()
@@ -5009,6 +5017,9 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'),
                                   cause=r.get('lost_cause') or 'connection closed')
+            if not r['sent'] and (r['reason'] == 'ended' and (quick_fails or not err.strip()) or err.startswith('encoder stalled')):
+                # B-142: our copy of FFmpeg gave no picture (a scanner ends or holds it): the next start takes the published file
+                ffmpeg_copy.refuse(ffmpeg_copy.with_bt709(ffmpeg), 'it gave no picture')
             died = r['reason'] == 'ended' and (r.get('err') or '').startswith((PLAYER360_STOPPED, WORLD_STOPPED))
             # review t5a-s5 m9: in a 360 run an encoder stall (the player hung or the encoder hung: only "no
             # picture from the encoder" is measured) counts like a death

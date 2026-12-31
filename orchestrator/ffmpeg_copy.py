@@ -1,24 +1,34 @@
-"""Which FFmpeg file this is, and which colour matrix a command gives the picture (B-142, issue #199).
+"""Which FFmpeg a command starts, which colour matrix it gives, and our own copy of FFmpeg for Goggles 3 (B-142, issue #199).
 
-The installer carries FFmpeg 9.1 twice. `ffmpeg.exe` is the published build, and everything uses it. `bt709/ffmpeg.exe` is our
-copy of it with one constant changed (packaging/ffmpeg_bt709.py, packaging/ffmpeg_bt709.patch): NVIDIA's driver converts RGB
-with the matrix the stream names, FFmpeg names BT.601 for every RGB picture, and the copy names BT.709, which is what Goggles 3
-show. Only the Goggles 3 chain that hands the captured picture to NVENC without a copy starts it (eyepiece_pc.encoder_command).
-The Goggles 2 / Integra path also hands RGB to NVENC (gfxcapture, integra_native): which matrix those goggles need is not
-known, so it stays with the published build and its colours stay as they are.
+The installer carries FFmpeg 9.1 as published (`ffmpeg.exe`), and everything uses it. On one chain it gives wrong colours: a
+1920x1080 screen on an NVIDIA card goes to the encoder without a copy, NVIDIA's driver converts the RGB with the matrix the
+stream names, and FFmpeg names BT.601 for every RGB picture (libavcodec/nvenc.c, n9.1, line 1170). Goggles 3 show BT.709: green
+came out dark. So the program makes a copy of ffmpeg.exe on the person's PC with that one constant changed, one byte
+(packaging/ffmpeg_bt709.patch is the same change in the source), and starts it for this chain only (eyepiece_pc.encoder_command).
 
-From source the copy is made by `python packaging/ffmpeg_bt709.py`; without it the published build runs, as before.
+prepare() makes it once per run, after the encoder has taken this chain in its test and before the picture starts. So other
+goggles and other cards never make it. The Goggles 2 / Integra path hands RGB to NVENC too (gfxcapture, integra_native): which
+matrix those goggles need is not known, so it keeps the published file and its colours.
+The copy lies in the unpack folder of the program and goes away with it; from source it is installer-out/ffmpeg-bt709/ffmpeg.exe
+and stays. Whatever goes wrong, the published file runs the same chain with the colours of 1.10.3, and the log line says why.
 SHRAMKO_BT709=0 switches the copy off (to compare in the goggles).
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
+import contextlib
 import hashlib
 import os
 import re
+import shutil
+import subprocess
+import threading
+import time
 
 import _paths
 
 SIZE = 110590976                                 # bytes of ffmpeg.exe, gyan.dev 9.1 essentials
+STOCK_SHA256 = 'ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07'     # also in ffmpeg-SOURCE.txt
+OURS_SHA256 = '94a4a0af4d85a9c92d4c853e08ecde0b4d66b2c18dabb57d9ba6f4e60e6be497'
 OFFSET = 0x54e56b8                               # in nvenc_setup_h264_config: h264VUIParameters.colourMatrix = ...
 PUBLISHED = bytes.fromhex('c7863012000005000000')    # ... 5, BT.470BG (BT.601)
 CHANGED = bytes.fromhex('c7863012000001000000')      # ... 1, BT.709
@@ -26,13 +36,12 @@ STOCK, OURS, OTHER = 'stock', 'bt709', 'other'
 NAMES = {STOCK: '9.1 as published (gyan.dev essentials)', OURS: '9.1, our copy that converts RGB with BT.709',
          OTHER: 'another build'}
 SWITCH_ENV = 'SHRAMKO_BT709'
-IN_BUNDLE = 'bt709/ffmpeg.exe'
+IN_BUNDLE = 'bt709/ffmpeg.exe'                   # beside ffmpeg.exe in the unpack folder
 FROM_SOURCE = 'installer-out/ffmpeg-bt709/ffmpeg.exe'
-PIN_FILE = 'packaging/licenses/ffmpeg-SOURCE.txt'
-PIN = re.compile(r'^SHA-256 of bt709/ffmpeg\.exe:[ \t]*([0-9A-Fa-f]{64})[ \t]*$', re.M)
-REFUSED = set()                                  # copies that did not start on this PC
-MADE_FROM = {}                                   # path of the copy -> the ffmpeg it stands in for
-_HASH_OK = {}                                    # (path, size, mtime) -> the SHA-256 is the pinned one
+WAIT_S = 3.0                                     # longer than this the start does not wait for the copy
+COPIES = {}                                      # ffmpeg -> its copy in this run; '' = there is none, WHY says why
+WHY = {}
+_LOCK = threading.Lock()
 
 
 def kind(ffmpeg):
@@ -48,49 +57,108 @@ def kind(ffmpeg):
     return {PUBLISHED: STOCK, CHANGED: OURS}.get(got, OTHER)
 
 
-def _pinned(path):
-    """From source: the file is byte for byte the copy the installer carries (checked once per file and process)."""
+def switched_off():
+    return os.environ.get(SWITCH_ENV, '').strip() == '0'
+
+
+def _sha256(f):
+    f.seek(0)
+    h = hashlib.sha256()
+    for chunk in iter(lambda: f.read(1 << 20), b''):
+        h.update(chunk)
+    return h.hexdigest()
+
+
+def _write(ffmpeg, target):
+    """Our copy of `ffmpeg` at `target`, written under a name of its own and then renamed. True when this call put it there,
+    False when another window was faster: a file that lies there is never replaced."""
+    data = bytearray(SIZE)
+    with open(ffmpeg, 'rb') as f:
+        f.readinto(data)
+    if hashlib.sha256(data).hexdigest() != STOCK_SHA256:
+        raise ValueError('ffmpeg.exe is not the published file')
+    data[OFFSET:OFFSET + len(CHANGED)] = CHANGED
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    if shutil.disk_usage(os.path.dirname(target)).free < 2 * SIZE:
+        raise OSError('there is no room for it on the disk')
+    part = '%s.%d-%d.part' % (target, os.getpid(), time.time_ns())
     try:
-        st = os.stat(path)
-        key = (path, st.st_size, st.st_mtime_ns)
-        if key not in _HASH_OK:
-            with open(_paths.resource_path(PIN_FILE), encoding='utf-8') as f:
-                want = PIN.findall(f.read())
-            h = hashlib.sha256()
-            with open(path, 'rb') as f:
-                for chunk in iter(lambda: f.read(1 << 20), b''):
-                    h.update(chunk)
-            _HASH_OK[key] = [h.hexdigest()] == [w.lower() for w in want]
-        return _HASH_OK[key]
-    except OSError:
+        with open(part, 'x+b') as f:
+            f.write(data)
+            f.flush()
+            if _sha256(f) != OURS_SHA256:        # read back here: a scanner looks at a file each time it is opened (0.7 s)
+                raise ValueError('it was not written right')
+        os.rename(part, target)                  # Windows refuses when `target` exists
+        return True
+    except FileExistsError:
         return False
+    finally:
+        with contextlib.suppress(OSError):       # renamed already, or a scanner took it
+            os.remove(part)
+
+
+def _start(path):
+    """Start the copy once: Windows or a virus scanner may refuse it, and the scanner's first look belongs in this wait."""
+    r = subprocess.run([path, '-hide_banner', '-version'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    if r.returncode or not r.stdout.startswith(b'ffmpeg version'):
+        raise OSError('it did not start (code %d)' % r.returncode)
+
+
+def _make(ffmpeg, name):
+    target = _paths.resource_path(name)
+    if os.path.exists(target) or not _write(ffmpeg, target):
+        with open(target, 'rb') as f:
+            if _sha256(f) != OURS_SHA256:
+                raise ValueError('another file lies in its place, %s' % name)
+    _start(target)
+    return target
+
+
+def prepare(ffmpeg):
+    """Make our copy of `ffmpeg` before the picture starts, once per run. Never raises, and waits WAIT_S at most: a slow PC starts
+    with the published file, and the copy, ready a little later, serves the next start."""
+    if switched_off() or kind(ffmpeg) != STOCK:
+        return
+    with _LOCK:
+        if ffmpeg in COPIES:
+            return
+        COPIES[ffmpeg], WHY[ffmpeg] = '', 'it was not ready in %g s' % WAIT_S
+
+        def work():
+            try:
+                COPIES[ffmpeg] = _make(ffmpeg, IN_BUNDLE if _paths.frozen() else FROM_SOURCE)
+                WHY[ffmpeg] = 'it is no longer there'      # said only when it goes away
+            except Exception as e:  # noqa: BLE001 - no room, no right, a scanner: the picture starts without the copy
+                WHY[ffmpeg] = getattr(e, 'strerror', None) or str(e)
+        t = threading.Thread(target=work, name='ffmpeg-bt709', daemon=True)
+        t.start()
+        t.join(WAIT_S)
 
 
 def with_bt709(ffmpeg):
-    """The copy that stands in for `ffmpeg` where NVENC converts RGB; None when there is none, when `ffmpeg` is another build
-    than the one it was made from (one's own FFmpeg stays in use), or with SHRAMKO_BT709=0."""
-    if os.environ.get(SWITCH_ENV, '').strip() == '0':
+    """The copy that stands in for `ffmpeg` where NVENC converts RGB; None when this run has none (prepare)."""
+    if switched_off():
         return None
     mine = kind(ffmpeg)
     if mine == OURS:
         return ffmpeg
-    if mine != STOCK:
-        return None
-    path = _paths.resource_path(IN_BUNDLE if _paths.frozen() else FROM_SOURCE)
-    if kind(path) != OURS or not (_paths.frozen() or _pinned(path)):
-        return None
-    if path in REFUSED:
-        return None
-    MADE_FROM[path] = ffmpeg
-    return path
+    copy = COPIES.get(ffmpeg) if mine == STOCK else ''
+    return copy if copy and kind(copy) == OURS else None
 
 
-def refuse(path):
-    """The copy at `path` did not start: with_bt709 gives the published file from now on. True when `path` is the copy."""
-    if path not in MADE_FROM:
-        return False
-    REFUSED.add(path)
-    return True
+def made_from(path):
+    """The ffmpeg that the copy at `path` stands in for; `path` itself when it is not our copy."""
+    return next((ffmpeg for ffmpeg, copy in COPIES.items() if copy and copy == path), path)
+
+
+def refuse(path, why):
+    """The copy at `path` did not work: the published file from now on. Returns that file, '' when `path` is not our copy."""
+    ffmpeg = made_from(path)
+    if ffmpeg == path:
+        return ''
+    COPIES[ffmpeg], WHY[ffmpeg] = '', str(why)
+    return ffmpeg
 
 
 def rgb_to_nvenc(cmd):
@@ -116,22 +184,22 @@ def matrix(cmd):
 
 def check_line(ffmpeg):
     """For --selfcheck: which FFmpeg this is and what Goggles 3 get from the no-copy chain on NVIDIA; '' for an unknown one."""
-    if kind(ffmpeg) == OTHER:
+    mine = kind(ffmpeg)
+    if mine == OTHER:
         return ''
-    ours = with_bt709(ffmpeg)
     return 'ffmpeg: %s; Goggles 3, screen 1920x1080, NVIDIA: %s' % (
-        NAMES[kind(ffmpeg)], 'BT.709, %s' % ('this file' if ours == ffmpeg else 'our copy with BT.709 is there') if ours
-        else 'BT.601, green looks darker (our copy with BT.709 is not there)')
+        NAMES[mine], 'BT.709, this file' if mine == OURS else 'BT.601, our copy is switched off' if switched_off()
+        else 'BT.709, with our copy that is made at the start')
 
 
 def log_line(cmd, goggles3=False):
     """`colours: <matrix>; FFmpeg: <which file>` of a command. `goggles3`: with BT.601 on the no-copy chain, what that means
-    and how to get the copy."""
+    and why our copy is not used."""
     line = 'colours: %s; FFmpeg: %s' % (matrix(cmd), NAMES[kind(cmd[0])])
     if goggles3 and rgb_to_nvenc(cmd) and kind(cmd[0]) == STOCK:
-        if os.environ.get(SWITCH_ENV, '').strip() == '0':
+        if switched_off():
             line += '. Our copy with BT.709 is switched off (%s=0)' % SWITCH_ENV
         else:
-            line += ('. Green looks darker in Goggles 3 like this: our copy of FFmpeg with BT.709 is not used%s'
-                     % ('' if _paths.frozen() else '; it is made by: python packaging/ffmpeg_bt709.py'))
+            line += '. Green looks darker in Goggles 3 like this: our copy of FFmpeg with BT.709 is not used'
+            line += ' (%s)' % WHY[cmd[0]] if WHY.get(cmd[0]) else ''
     return line

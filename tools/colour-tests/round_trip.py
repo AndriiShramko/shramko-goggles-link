@@ -24,6 +24,7 @@ import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'eyepiece-pc'))
 import eyepiece_pc  # noqa: E402
+import ffmpeg_copy  # noqa: E402
 
 W, H = 1920, 1080
 PW, PH, ROWS = 240, 180, 3           # patches: 8 in a row
@@ -114,6 +115,8 @@ def run(ffmpeg, chain, folder):
     if not os.path.exists(picture):
         with open(picture, 'wb') as f:
             f.write(chart())
+    if chain == 'native':
+        ffmpeg_copy.prepare(ffmpeg)              # as the program does before it uses this chain
     r = subprocess.run(command(ffmpeg, chain, picture, out), capture_output=True, timeout=60)
     if r.returncode or not os.path.exists(out) or not os.path.getsize(out):
         lines = r.stderr.decode('utf-8', 'replace').strip().splitlines()

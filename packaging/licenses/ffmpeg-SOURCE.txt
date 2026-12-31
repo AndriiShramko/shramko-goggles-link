@@ -1,13 +1,15 @@
 FFmpeg bundled with Shramko Goggles Link (separate program, not linked)
 =====================================================================
 
-The installer carries this FFmpeg twice: ffmpeg.exe as published, and
-bt709/ffmpeg.exe, a copy that WE CHANGED (see "Our changed copy" below).
+The installer carries ffmpeg.exe as published. We did not change it. On
+your PC the program can make a copy of it with one constant changed (see
+"The changed copy" below).
 
 Both are started as separate processes. They are not part of this
-program's code. The build, and our changed copy of it, is licensed under the GNU GPL version 3
-(its configure line has --enable-gpl --enable-version3; the full text is
-in ffmpeg-COPYING.GPLv3.txt next to this file).
+program's code. The build, and the changed copy of it, is licensed under
+the GNU GPL version 3 (its configure line has --enable-gpl
+--enable-version3; the full text is in ffmpeg-COPYING.GPLv3.txt next to
+this file).
 
 ffmpeg.exe, not changed by us (the same file as in release 1.2.0,
 extracted from ShramkoGogglesLink-Setup-1.2.0.exe; recorded 2026-12-01
@@ -27,13 +29,17 @@ libavfilter    12.  8.100 / 12.  8.100
 libswscale     10.  5.100 / 10.  5.100
 libswresample   7.  6.100 /  7.  6.100
 
-Our changed copy
+The changed copy
 ----------------
-SHA-256 of bt709/ffmpeg.exe: 94a4a0af4d85a9c92d4c853e08ecde0b4d66b2c18dabb57d9ba6f4e60e6be497
+The installer does not carry it. The program makes it on your PC from
+ffmpeg.exe, only for DJI Goggles 3 with an NVIDIA card and a 1920x1080
+screen, and it goes away when the program ends.
+
+SHA-256 of the changed copy: 94a4a0af4d85a9c92d4c853e08ecde0b4d66b2c18dabb57d9ba6f4e60e6be497
 Size: 110590976 bytes
 
-Modified by the Shramko Goggles Link project on 2026-12-31. This is a
-notice of modification under section 5(a) of the GNU GPL version 3.
+The change is by the Shramko Goggles Link project, 2026-12-31. This is a
+notice of modification as in section 5(a) of the GNU GPL version 3.
 
 What was changed: one constant of FFmpeg n9.1, file libavcodec/nvenc.c,
 line 1170, function nvenc_setup_h264_config:
@@ -43,11 +49,11 @@ line 1170, function nvenc_setup_h264_config:
 
 Why: with an RGB picture NVIDIA's driver converts the colours with the
 matrix named here, and DJI Goggles 3 show BT.709.
-How: the change was made in the finished program, not by a new build: the
-byte at offset 0x54e56be of ffmpeg.exe is 1 instead of 5, nothing else.
-The script that does it and the same change as a patch for the source are
+How: the finished program is changed, not built anew: the byte at
+offset 0x54e56be of the copy is 1 instead of 5, nothing else.
+The code that does it and the same change as a patch for the source are
 in the source code of this program, https://github.com/AndriiShramko/shramko-goggles-link
-  packaging/ffmpeg_bt709.py
+  orchestrator/ffmpeg_copy.py
   packaging/ffmpeg_bt709.patch (also next to this file)
 The licence of the copy is the GNU GPL version 3, as for ffmpeg.exe. Its
 source is the source named below with that patch applied.

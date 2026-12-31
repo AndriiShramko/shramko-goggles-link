@@ -71,7 +71,7 @@ Known colours in place of the screen, the program's own encoder command, and the
 python tools/colour-tests/round_trip.py --ffmpeg PATH [--chain native] [--max-error 3]
 ```
 
-The `native` chain starts our changed copy of FFmpeg when it is there (`python packaging/ffmpeg_bt709.py` makes it). `SHRAMKO_BT709=0` measures the published FFmpeg.
+The `native` chain makes and starts our changed copy of FFmpeg, as the program does. `SHRAMKO_BT709=0` measures the published FFmpeg.
 
 ## Strong colours: `scale`, `check_scale.py`, `make_film.py`
 

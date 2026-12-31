@@ -18,7 +18,7 @@ This is the one list; the other documents link here.
 | `pyusb` | 1.2.1 | talks to the goggles |
 | `pywebview` | 6.2.1 | the program window; without it the window opens in the browser |
 | `pytest`, `ruff` | 8.3.5, 0.17.6 | the checks |
-| [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) | 9.1 "essentials", the build in our installer ([its SHA-256](../packaging/licenses/ffmpeg-SOURCE.txt)) | the picture. For right colours in Goggles 3 with a 1920x1080 screen on NVIDIA, run `python packaging/ffmpeg_bt709.py` once: it makes our changed copy from exactly this build (`SHRAMKO_FFMPEG` must name it). Without the copy everything works, green looks darker. Found through `SHRAMKO_FFMPEG` (full path of `ffmpeg.exe`), then `C:\ffmpeg\bin\ffmpeg.exe`, then PATH |
+| [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) | 9.1 "essentials", the build in our installer ([its SHA-256](../packaging/licenses/ffmpeg-SOURCE.txt)) | the picture. With exactly this build the program makes its changed copy for Goggles 3 (right colours with a 1920x1080 screen on NVIDIA) by itself, in `installer-out/ffmpeg-bt709`. With another build everything works, green looks darker. Found through `SHRAMKO_FFMPEG` (full path of `ffmpeg.exe`), then `C:\ffmpeg\bin\ffmpeg.exe`, then PATH |
 | [adb, Google platform-tools](https://developer.android.com/tools/releases/platform-tools) | current | Goggles 3 and N3. Found through `SHRAMKO_ADB` (full path of `adb.exe`), then PATH |
 | goggles-bridge | the pinned commit | only Integra and Goggles 2: `powershell -ExecutionPolicy Bypass -File scripts/fetch_upstreams.ps1` puts it in `_upstream/`; the program checks every file against `orchestrator/goggles_bridge.sha256` |
 

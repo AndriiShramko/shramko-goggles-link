@@ -14,6 +14,7 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
 - [x] `lane/1104-review-fixes` 3b2f6263, and its new sentence in Hindi
 - [x] whole suite once on the joined head 06b52125, G3, Mac backend tests
 - [x] e12465ee, from the review of the colour lane: a second FFmpeg that does not start does not cost the chain
+- [x] the changed FFmpeg is no longer in the installer: the program makes the copy on the PC ([1104-colour.md](1104-colour.md))
 - [x] version 1.10.4: `__version__`, README, `docs/STATUS.md`, `llms.txt`; code comments that named 1.10.3 or 1.10.2 for work that goes
   out now (`AGENTS.md` names no version)
 - [x] `CONTRIBUTORS.md`: 13 new lines, `gui/ui/community/snapshot.json` built anew
@@ -42,7 +43,7 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
 - ci.yml: with `edited` a changed title would have cancelled the running check of the same pull request: it has a concurrency
   group of its own.
 - Checked, nothing to do: `--region` (#474) stays on Intel's second try (B-139); no page test of the contributors starts a browser;
-  their new modules send no shell text to the goggles; every new module is in the spec, the second FFmpeg too.
+  their new modules send no shell text to the goggles; every new module is in the spec.
 
 ## For the lead
 
@@ -53,7 +54,8 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
   English as they are: the feed has no languages.
 - Canaill51 is Core on the code ladder now, by the ladder's own rule (12 contributions to the code).
 - `andriishramko-fpv` (6 of the 34) has no line in `CONTRIBUTORS.md`: it is our own second account.
-- The notes say "about 40 MB larger" and "about a second longer" from a small test program. Compare with the built installer.
+- The notes say "a second or two longer" for the first start of the picture: 1.5 s in a small packed test program on this PC.
+  Compare with the built installer.
 
 ## For the release notes
 
@@ -62,9 +64,9 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
   `detect()`, from Mative21's commits). The reason of each encoder is in the run log. The chain asks for
   the encoder after it has turned developer access on: run on the made goggles of `test_n3_screen_twin.py`, no receiver is copied and
   the goggles' own screen is not stopped, but "Nothing was changed on the goggles" in the message is not quite exact.
-- Goggles 3 on NVIDIA with a 1920x1080 screen: right colours, from a second FFmpeg file. When Windows or a virus scanner does not let
-  that file start, the published FFmpeg runs the same chain with the colours of 1.10.3, and the log says so. Not covered: a file
-  that starts in the test and is refused later in the same session.
+- Goggles 3 on NVIDIA with a 1920x1080 screen: right colours, from a copy of FFmpeg that the program makes on the PC. When there is
+  no room, or Windows or a virus scanner does not allow the copy, also later in the session, the published FFmpeg runs the same
+  chain with the colours of 1.10.3, and the log says why.
 
 ## Tests
 
@@ -84,7 +86,7 @@ Chrome only, no real adb, 2 processes, goggles-bridge at its pinned commit. Logs
   `lane/1104-review-fixes`). `test_1103_stay_on` (the merge, 15 languages) was found and repaired while it ran.
 - At the version commit 55e5d008: the 59 test files that name the version, the contributors, the board, the texts, the feed or a changed
   comment: 1663 passed, 44 skipped, 0 failed. G1, G3, G6 (0 hard), LINKS passed; ruff passed.
-- Not run: goggles, a real encoder on a graphics card, the installer build and with it the real second FFmpeg, the Swift app, the
+- Not run: goggles, a real encoder on a graphics card, the installer build, the Swift app, the
   WebView2 window, the workflow change on GitHub. The Hindi texts are a machine translation that no speaker has read.
 
 ## Cost notes
