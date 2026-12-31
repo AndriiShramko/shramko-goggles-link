@@ -8,7 +8,7 @@
 G1 DUML self-check, G2 sender self-test (needs ffmpeg), G3 simulated waiting scenes,
 G4 unit tests, G5 ruff, G6 injection scan of BASE...HEAD, LINKS relative links in
 the top-level and docs/ Markdown files (docs/wip/ excluded). G6 here is the tree's own scanner; CI also
-runs the scanner of the base commit on a pull request (.github/workflows/ci.yml).
+runs the scanner of main on a pull request (.github/workflows/ci.yml).
 G9 (opt-in, --with-g9) latency probe on the fake target: segment A p95 <= 40 ms; needs a desktop session
 and a GPU, so not on hosted CI runners. It opens no USB device.
 G7 (build) and G8 (live goggles) are the lead's and are not run here. Nothing here opens USB

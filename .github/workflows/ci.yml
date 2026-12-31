@@ -79,12 +79,18 @@ jobs:
           else
             echo "GATE_BASE=HEAD~1" >> "$GITHUB_ENV"
           fi
-      # A pull request is judged by the scanner of its base commit, before anything of its own tree runs; scripts/gates.py
-      # below runs the tree's copy as well. No scanner in the base: the step fails. -I: only the standard library.
-      - name: G6 with the scanner of the base commit
+      # A pull request is judged by the scanner of main, whatever base branch it names, before anything of its own tree
+      # runs; scripts/gates.py below runs the tree's copy as well. No scanner in main: the step fails. -I: only the
+      # standard library. The variable: Windows does not look for programs in the checkout.
+      - name: G6 with the scanner of main
         if: github.event_name == 'pull_request'
+        timeout-minutes: 5
+        env:
+          NoDefaultCurrentDirectoryInExePath: '1'
         run: |
-          git show "$GATE_BASE:scripts/scan_injection.py" > "$RUNNER_TEMP/scan_injection.py"
+          main=refs/remotes/origin/main
+          git rev-parse -q --verify "$main^{commit}" >/dev/null || git fetch -q --no-tags origin "+refs/heads/main:$main"
+          git show "$main:scripts/scan_injection.py" -- > "$RUNNER_TEMP/scan_injection.py"
           test -s "$RUNNER_TEMP/scan_injection.py"
           python -I -X utf8 "$RUNNER_TEMP/scan_injection.py" --diff "$GATE_BASE...HEAD"
       - name: Tools
