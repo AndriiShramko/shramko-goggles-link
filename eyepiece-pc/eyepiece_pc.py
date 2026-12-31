@@ -1397,6 +1397,8 @@ def _probe_gpu_cmd(cmd, need_size=None):
     except subprocess.TimeoutExpired:
         return False, 'no frames within 25 s'
     except OSError as e:
+        if ffmpeg_copy.refuse(cmd[0]):       # Windows or a virus scanner does not let our copy start: the published file
+            return _probe_gpu_cmd([ffmpeg_copy.MADE_FROM[cmd[0]]] + cmd[1:], need_size)
         return False, str(e)
     r, fault = checked_test(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')

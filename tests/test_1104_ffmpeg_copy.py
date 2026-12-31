@@ -137,6 +137,55 @@ def test_without_the_copy_in_the_package_the_published_one_runs_and_the_log_says
     assert line.endswith('our copy of FFmpeg with BT.709 is not used')
 
 
+@pytest.fixture
+def start_test(packaged, monkeypatch):
+    """The start test of the no-copy chain. The stand-in of our copy is a file of zeros, so the system itself refuses to start it;
+    the published file answers with `published`: an ffmpeg result, or an error to raise."""
+    monkeypatch.setattr(fc, 'REFUSED', set(), raising=False)
+    monkeypatch.setattr(fc, 'MADE_FROM', {})
+    monkeypatch.setattr(e, '_NATIVE_OK', {})
+    monkeypatch.setattr(e, 'native_fits', lambda *a: True)
+    monkeypatch.setattr(e, 'checked_test', lambda cmd, r: (r, ''))
+    really, started = e.subprocess.run, []
+    s = types.SimpleNamespace(started=started, stock=str(packaged.stock), ours=str(packaged.ours), published=types.SimpleNamespace(
+        returncode=0, stdout=b'', stderr=b'Opened dxgi output 0 with dimensions 1920x1080'))
+
+    def run(cmd, **kw):
+        started.append(list(cmd))
+        if cmd[0] == s.ours:
+            return really(cmd, **kw)
+        if isinstance(s.published, Exception):
+            raise s.published
+        return s.published
+    monkeypatch.setattr(e.subprocess, 'run', run)
+    s.probe = lambda: e.probe_gpu_path(s.stock, 'h264_nvenc', 60, 0)
+    return s
+
+
+def test_a_copy_that_cannot_be_started_keeps_the_chain_with_the_published_file(start_test):
+    """1.10.4: a virus scanner or Windows refuses our copy. The person keeps the no-copy chain of 1.10.3, not a slower one."""
+    before = g3(start_test.stock, **NO_COPY)
+    assert before[0] == start_test.ours
+    ok, why = start_test.probe()
+    assert ok and why.startswith('no resize'), why
+    assert [c[0] for c in start_test.started] == [start_test.ours, start_test.stock]
+    assert start_test.started[0][1:] == start_test.started[1][1:]        # the same test, only the program differs
+    assert e._NATIVE_OK == {e._native_key('h264_nvenc', 0): True}         # so the session takes the no-copy chain
+    cmd = g3(start_test.stock, **NO_COPY)
+    assert cmd == [start_test.stock] + before[1:]
+    assert fc.log_line(cmd, goggles3=True) == (
+        'colours: BT.601 (the graphics card converts); FFmpeg: 9.1 as published (gyan.dev essentials). Green looks darker in '
+        'Goggles 3 like this: our copy of FFmpeg with BT.709 is not used')
+    assert start_test.probe()[0] and [c[0] for c in start_test.started[2:]] == [start_test.stock]      # not asked again
+
+
+def test_when_the_published_file_does_not_start_either_the_test_ends_with_its_reason(start_test):
+    start_test.published = OSError('the published one too')
+    ok, why = start_test.probe()
+    assert not ok and 'the published one too' in why
+    assert [c[0] for c in start_test.started][:2] == [start_test.ours, start_test.stock] and len(start_test.started) <= 3
+
+
 def test_a_test_result_kept_for_the_copy_is_found_by_the_name_the_program_uses(packaged, monkeypatch):
     """Issue #300's answer is kept per ffmpeg; the no-copy chain runs another file than encoder_command is asked with."""
     monkeypatch.setattr(e, 'NVENC_REFS0', {})

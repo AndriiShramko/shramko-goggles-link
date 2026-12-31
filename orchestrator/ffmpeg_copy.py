@@ -30,6 +30,7 @@ IN_BUNDLE = 'bt709/ffmpeg.exe'
 FROM_SOURCE = 'installer-out/ffmpeg-bt709/ffmpeg.exe'
 PIN_FILE = 'packaging/licenses/ffmpeg-SOURCE.txt'
 PIN = re.compile(r'^SHA-256 of bt709/ffmpeg\.exe:[ \t]*([0-9A-Fa-f]{64})[ \t]*$', re.M)
+REFUSED = set()                                  # copies that did not start on this PC
 MADE_FROM = {}                                   # path of the copy -> the ffmpeg it stands in for
 _HASH_OK = {}                                    # (path, size, mtime) -> the SHA-256 is the pinned one
 
@@ -78,8 +79,18 @@ def with_bt709(ffmpeg):
     path = _paths.resource_path(IN_BUNDLE if _paths.frozen() else FROM_SOURCE)
     if kind(path) != OURS or not (_paths.frozen() or _pinned(path)):
         return None
+    if path in REFUSED:
+        return None
     MADE_FROM[path] = ffmpeg
     return path
+
+
+def refuse(path):
+    """The copy at `path` did not start: with_bt709 gives the published file from now on. True when `path` is the copy."""
+    if path not in MADE_FROM:
+        return False
+    REFUSED.add(path)
+    return True
 
 
 def rgb_to_nvenc(cmd):
