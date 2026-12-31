@@ -124,6 +124,24 @@ def test_non_equirect_names_are_refused(name, tmp_path):
     assert '\n' not in line
 
 
+def test_fish_name_is_overruled_by_equirect_side_data():
+    # #454: the name alone must not reject a file whose side data says spherical: equirectangular.
+    with_data = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'trip.mp4':
+  Duration: 00:00:06.00, start: 0.000000, bitrate: 20000 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, progressive), 3840x1920, 30 fps, 30 tbr, 15360 tbn (default)
+      Side data:
+        spherical: equirectangular"""
+    no_data = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'trip.mp4':
+  Duration: 00:00:06.00, start: 0.000000, bitrate: 20000 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, progressive), 3840x1920, 30 fps, 30 tbr, 15360 tbn (default)"""
+    info = d.parse_probe('trip_fish.mp4', with_data)
+    assert (info.mode, info.stereo, info.layout_from) == (d.MODE_360, d.STEREO_NONE, 'side data')
+    # The same name with no side data is still refused: there the name decides.
+    with pytest.raises(d.Refused) as e:
+        d.parse_probe('trip_fish.mp4', no_data)
+    assert 'the name says' in str(e.value)
+
+
 def test_side_data_parsing():
     with open(os.path.join(FIX, 'probe_cubemap.txt'), encoding='utf-8') as f:
         text = f.read()
