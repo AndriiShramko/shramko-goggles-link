@@ -997,7 +997,21 @@ class HomeApi(js.HomeApi):
             chosen = start_options({'goggles': goggles})
         except ValueError as e:
             return js.fail('invalid', str(e))
+        name = str(goggles or '').strip()
+        if name and self._gone(name):       # 1.10.4: never another pair in its place, and no wait for goggles that left
+            return js.fail('gone', i18n.tr('py.texts.removal_gone', texts.REMOVAL_GONE_TEXT, name=name))
         return self._session.run_session(kind, [flag] + chosen)
+
+    def _gone(self, name):
+        """True when a fresh read-only USB list has no goggles of this name. No list here (unit tests without host.build, not
+        Windows) or a session that runs: False, the launcher looks by the same name itself."""
+        watch = self._devices() if callable(self._devices) else self._devices
+        if watch is None or self._session.busy():
+            return False
+        try:
+            return goggles_on_usb(name)[0] == 'nogoggles'
+        except Exception:  # noqa: BLE001
+            return False
 
     def uninstall(self, goggles=None):
         return self._removal('uninstall', '--uninstall', goggles)

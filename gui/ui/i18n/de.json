@@ -728,6 +728,7 @@
  "py.texts.uninstall_left": "Nicht fertig: Die Empfänger-Dateien können noch auf den Goggles sein. Schalte die Goggles aus und wieder ein, verbinde sie und drücke noch einmal auf „Von den Goggles entfernen“.",
  "py.texts.restore_done": "Fertig. DJI Assistant 2 kann die Goggles wieder nutzen.",
  "py.texts.restore_no_goggles": "Nichts wiederherzustellen: Es wurden keine DJI Goggles an USB gefunden. Schalte die Goggles aus und wieder ein, verbinde sie und versuche es noch einmal.",
+ "py.texts.removal_gone": "Es wurde nichts geändert: Die Goggles {name} sind jetzt nicht an USB. Verbinde sie und versuche es noch einmal.",
  "py.texts.restore_other_mode": "Nichts wiederherzustellen: Die Goggles sind nicht in ihrem normalen Modus. Schalte die Goggles aus und wieder ein, verbinde sie und versuche es noch einmal.",
  "py.texts.restore_nothing": "Nichts wiederherzustellen: Bei diesen Goggles gibt es keine Treiberänderung dieses Programms.",
  "py.texts.restore_still": "Nicht fertig: Windows nutzt noch den Treiber, den dieses Programm eingerichtet hat. Trenne die Goggles, schließe sie wieder an und versuche es noch einmal.",

@@ -15,5 +15,8 @@ Base: `train/1104` 8b83e6d6. Branch `lane/1104-review-fixes`. No goggles, no adb
   changes something. Not opened: `orchestrator/n3_screen.py`, `orchestrator/n3_transport.py`, so what they send is not checked.
 - [x] 3. Stop during the removal beside Analog FPV (`_uninstall_owner_tg`): the end is marked as doubtful, so the window and the
   console say to switch the goggles off and on; nothing is set back blindly. `tests/test_1104_removal_cut_short.py`.
-- [ ] 4. Both removal buttons act only on the pair the card names.
+- [x] 4. Both removal buttons act only on the pair the card names: the page passes its USB name, chosen or not, taken when the button
+  is pressed; the window looks at USB first and starts nothing when that pair left; the copy with administrator rights gets the name
+  of the pair that was found, and every read of `restore_usb()` is of that pair. One new sentence in 15 languages (machine
+  translations): `py.texts.removal_gone`. `tests/test_1104_removal_pair.py`. Goggles without a USB name go as before.
 - [ ] 5. `00-common.md` section 1 names the two state files the removal deletes.

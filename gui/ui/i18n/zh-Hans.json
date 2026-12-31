@@ -325,6 +325,7 @@
  "py.texts.uninstall_left": "未完成：接收端文件可能仍在眼镜上。请关闭再打开眼镜，连接后再次按“从眼镜中移除”。",
  "py.texts.restore_done": "完成。DJI Assistant 2 可以再次使用眼镜。",
  "py.texts.restore_no_goggles": "没有需要恢复的内容：未在 USB 上找到 DJI 眼镜。请关闭再打开眼镜，连接后重试。",
+ "py.texts.removal_gone": "未做任何更改：眼镜 {name} 当前不在 USB 上。请连接后重试。",
  "py.texts.restore_other_mode": "没有需要恢复的内容：眼镜不在正常模式。请关闭再打开眼镜，连接后重试。",
  "py.texts.restore_nothing": "没有需要恢复的内容：这副眼镜上没有本程序所做的驱动程序更改。",
  "py.texts.restore_still": "未完成：Windows 仍在使用本程序设置的驱动程序。请拔下眼镜，重新插上后重试。",

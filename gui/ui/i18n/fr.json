@@ -953,6 +953,7 @@
  "py.texts.uninstall_left": "Pas terminé : les fichiers du récepteur peuvent encore se trouver sur les lunettes. Éteignez et rallumez les lunettes, connectez-les et appuyez de nouveau sur « Supprimer des lunettes ».",
  "py.texts.restore_done": "Terminé. DJI Assistant 2 peut à nouveau utiliser les lunettes.",
  "py.texts.restore_no_goggles": "Rien à restaurer : aucune paire de lunettes DJI trouvée sur l'USB. Éteignez et rallumez les lunettes, connectez-les et réessayez.",
+ "py.texts.removal_gone": "Rien n'a été modifié : les lunettes {name} ne sont pas sur l'USB en ce moment. Connectez-les et réessayez.",
  "py.texts.restore_other_mode": "Rien à restaurer : les lunettes ne sont pas dans leur mode normal. Éteignez et rallumez les lunettes, connectez-les et réessayez.",
  "py.texts.restore_nothing": "Rien à restaurer : il n'y a aucun changement de pilote de ce programme à annuler sur ces lunettes.",
  "py.texts.restore_still": "Pas terminé : Windows utilise encore le pilote configuré par ce programme. Débranchez les lunettes, rebranchez-les et réessayez.",

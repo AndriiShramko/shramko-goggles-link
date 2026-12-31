@@ -278,6 +278,8 @@ UNINSTALL_LEFT_TEXT = ('Not finished: the receiver files may still be on the gog
 RESTORE_DONE_TEXT = 'Done. DJI Assistant 2 can use the goggles again.'
 RESTORE_NO_GOGGLES_TEXT = ('Nothing to restore: no DJI goggles were found on USB. Switch the goggles off and on, connect '
                            'them and try again.')
+# 1.10.4: the pair the card named left USB (gui/home.py _removal, shramko_goggles_link.PAIR_GONE_TEXT: the same words)
+REMOVAL_GONE_TEXT = 'Nothing was changed: the goggles {name} are not on USB now. Connect them and try again.'
 RESTORE_OTHER_MODE_TEXT = ('Nothing to restore: the goggles are not in their normal mode. Switch the goggles off and on, '
                            'connect them and try again.')
 RESTORE_NOTHING_TEXT = 'Nothing to restore: there is no driver change of this program to undo on these goggles.'
@@ -297,8 +299,9 @@ RESTORE_NO_DRIVER_TEXT = ('Done, but Windows has no DJI driver for the goggles n
                           'That driver comes with DJI Assistant 2.')
 UNINSTALL_LATE_TEXT = ('The stop has not finished yet. Keep the cable in and wait for the end message, then switch the '
                        'goggles off and on before you fly.')      # late = it may still write: no power cut now
-REMOVAL_FORMS = {UNINSTALL_LEFT_TEXT: 'py.texts.uninstall_left', RESTORE_FAILED_TEXT: 'py.texts.restore_failed'}
-FORMS.update(REMOVAL_FORMS)            # the launcher's own words follow the first; the second holds a number
+REMOVAL_FORMS = {UNINSTALL_LEFT_TEXT: 'py.texts.uninstall_left', RESTORE_FAILED_TEXT: 'py.texts.restore_failed',
+                 REMOVAL_GONE_TEXT: 'py.texts.removal_gone'}
+FORMS.update(REMOVAL_FORMS)            # the launcher's own words follow the first; the others hold a number, a name
 _KNOWN.update(REMOVAL_FORMS)
 _FORM_RX = tuple((form_rx(en), key, en) for en, key in sorted(FORMS.items(), key=lambda kv: -len(kv[0])))
 _KNOWN.update({RESTORE_NO_DRIVER_TEXT: 'py.texts.restore_no_driver', UNINSTALL_LATE_TEXT: 'py.texts.uninstall_late'})

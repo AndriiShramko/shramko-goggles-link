@@ -419,7 +419,7 @@ def elevated(monkeypatch):
     monkeypatch.setattr(sl, 'cli_console', lambda: None)
     monkeypatch.setattr(builtins, 'input', _forbidden_input)
     monkeypatch.setattr(sl.time, 'sleep', lambda s: None)
-    monkeypatch.setattr(winpnp, 'list_goggles', lambda: [dict(node)])
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda *a, **k: [dict(node)])
     monkeypatch.setattr(winpnp, 'is_admin', lambda: seen.admin)
     monkeypatch.setattr(winpnp, 'dji_assistant_processes', lambda: list(seen.assistant))
 

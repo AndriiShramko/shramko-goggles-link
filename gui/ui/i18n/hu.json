@@ -325,6 +325,7 @@
  "py.texts.uninstall_left": "Nem fejeződött be: a vevő fájljai a szemüvegen maradhattak. Kapcsold ki és be a szemüveget, csatlakoztasd, és nyomd meg újra az „Eltávolítás a szemüvegről” gombot.",
  "py.texts.restore_done": "Kész. A DJI Assistant 2 újra használhatja a szemüveget.",
  "py.texts.restore_no_goggles": "Nincs mit visszaállítani: nem található DJI szemüveg USB-n. Kapcsold ki és be a szemüveget, csatlakoztasd, és próbáld újra.",
+ "py.texts.removal_gone": "Semmi sem változott: a(z) {name} szemüveg most nincs USB-n. Csatlakoztasd, és próbáld újra.",
  "py.texts.restore_other_mode": "Nincs mit visszaállítani: a szemüveg nem a normál módjában van. Kapcsold ki és be a szemüveget, csatlakoztasd, és próbáld újra.",
  "py.texts.restore_nothing": "Nincs mit visszaállítani: ennél a szemüvegnél nincs a programtól származó illesztőprogram-módosítás.",
  "py.texts.restore_still": "Nem fejeződött be: a Windows még a program által beállított illesztőprogramot használja. Húzd ki a szemüveget, csatlakoztasd újra, és próbáld meg ismét.",

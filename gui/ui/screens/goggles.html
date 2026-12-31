@@ -197,7 +197,7 @@
   const IC = {gg: 'goggles', ok: 'check', exp: 'warn', no: 'error', info: 'info', usb: 'usb', svc: 'settings', bad: 'warn'};
   const SUPPORT = {receiver: [ggl.t('goggles.supported'), 'ok', IC.ok], bridge: [ggl.t('goggles.experimental'), 'exp', IC.exp],
     refused: [ggl.t('goggles.not_supported'), 'no', IC.no], unknown: [ggl.t('goggles.model_read_at_start'), '', IC.info]};
-  let api = null, cur = null, many = false, taken = false, busy = false, moves = 0, wake = null, screensRead = false;
+  let api = null, cur = null, pair = null, many = false, taken = false, busy = false, moves = 0, wake = null, screensRead = false;
 
   function icon(name){
     const s = document.createElementNS(SVG, 'svg'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
@@ -229,6 +229,8 @@
     const devs = r.devices || [];
     // the row in use: the chosen one, or the only one on USB (the program takes it)
     cur = devs.find(d => d.selected) || (devs.length === 1 ? devs[0] : null);
+    // 1.10.4: the pair this screen names, for the two removals: the chosen one, also when it left USB (then nothing is done)
+    pair = r.selected || (cur && cur.bus_name) || null;
     many = devs.length > 1; taken = r.taken === true;
     $('gg-usbbox').hidden = r.usb_restore !== true;
     const body = $('gg-rows'); body.replaceChildren();
@@ -309,10 +311,11 @@
   // the question first, a no starts nothing; then the same start as every box here. The session card at the top of this
   // screen takes over with its progress, and the end card there shows the result: scroll to it
   function remove(btn, title, body, yes, prog, msg, call){
+    const name = pair;                 // the pair of this press: the list can change while the question stands
     say(msg, '');
     return ggl.ask(title, body, yes, 'goggles.cancel', 'check').then(sure => {
       if (sure !== true) return;
-      const started = begin(btn, prog, ggl.t('shell.starting'), () => Promise.resolve(call((cur && cur.selected && cur.bus_name) || null))
+      const started = begin(btn, prog, ggl.t('shell.starting'), () => Promise.resolve(call(name))
         .then(r => { if (r && r.ok) window.scrollTo(0, 0); return r; }), msg);
       buttons();                       // the other removal waits too
       return started;
@@ -322,6 +325,7 @@
   function choose(tr, name){
     // the click answers at once: the row is marked before Python answers, the table follows from devices()
     $('gg-rows').querySelectorAll('tr').forEach(x => x.classList.toggle('sel', !!name && x === tr));
+    if (name) pair = name;
     api.goggles.select(name).then(r => { if (r && !r.ok) say('gg-listmsg', r.error.text, true); return refresh(); });
   }
   // U4: the click answers at once (ggl.act); the box's own progress stays until the status moves (then the

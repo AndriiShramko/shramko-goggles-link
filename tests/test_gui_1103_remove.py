@@ -399,7 +399,7 @@ def test_page_a_question_comes_first_and_no_starts_nothing(page):
     assert page['no']['calls'] == []
     assert page['no']['asked'] == [[EN['goggles.uninstall_ask_title'], EN['goggles.uninstall_ask_body'],
                                     EN['goggles.uninstall_btn'], EN['goggles.cancel'], 'check']]
-    assert page['yes']['calls'] == [['uninstall', None]] and page['yes']['scrolled'] == 1
+    assert page['yes']['calls'] == [['uninstall', 'G3-A']] and page['yes']['scrolled'] == 1      # 1.10.4: by name, chosen or not
     assert page['yes']['during']['un'] is page['yes']['during']['usb'] is False      # no second start beside it
     assert page['usb']['asked'][0][:3] == [EN['goggles.restore_ask_title'], EN['goggles.restore_ask_body'],
                                            EN['goggles.restore_btn']]

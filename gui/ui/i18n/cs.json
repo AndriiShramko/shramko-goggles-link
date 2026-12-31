@@ -728,6 +728,7 @@
  "py.texts.uninstall_left": "Nedokončeno: soubory přijímače mohly v brýlích zůstat. Vypněte brýle a zapněte, připojte je a stiskněte znovu „Odebrat z brýlí“.",
  "py.texts.restore_done": "Hotovo. DJI Assistant 2 může brýle znovu používat.",
  "py.texts.restore_no_goggles": "Není co vracet: na USB nebyly nalezeny žádné brýle DJI. Vypněte brýle a zapněte, připojte je a zkuste to znovu.",
+ "py.texts.removal_gone": "Nic se nezměnilo: brýle {name} teď nejsou na USB. Připojte je a zkuste to znovu.",
  "py.texts.restore_other_mode": "Není co vracet: brýle nejsou v normálním režimu. Vypněte brýle a zapněte, připojte je a zkuste to znovu.",
  "py.texts.restore_nothing": "Není co vracet: u těchto brýlí není žádná změna ovladače od tohoto programu.",
  "py.texts.restore_still": "Nedokončeno: Windows stále používá ovladač nastavený tímto programem. Odpojte brýle, připojte je znovu a zkuste to ještě jednou.",

@@ -728,6 +728,7 @@
  "py.texts.uninstall_left": "Belum selesai: file penerima mungkin masih ada di kacamata. Matikan dan nyalakan kacamata, hubungkan, lalu tekan \"Hapus dari kacamata\" lagi.",
  "py.texts.restore_done": "Selesai. DJI Assistant 2 bisa memakai kacamata lagi.",
  "py.texts.restore_no_goggles": "Tidak ada yang perlu dikembalikan: tidak ada kacamata DJI di USB. Matikan dan nyalakan kacamata, hubungkan, lalu coba lagi.",
+ "py.texts.removal_gone": "Tidak ada yang diubah: kacamata {name} tidak ada di USB saat ini. Hubungkan, lalu coba lagi.",
  "py.texts.restore_other_mode": "Tidak ada yang perlu dikembalikan: kacamata tidak dalam mode normal. Matikan dan nyalakan kacamata, hubungkan, lalu coba lagi.",
  "py.texts.restore_nothing": "Tidak ada yang perlu dikembalikan: tidak ada perubahan driver dari program ini pada kacamata ini.",
  "py.texts.restore_still": "Belum selesai: Windows masih memakai driver yang disiapkan program ini. Cabut kacamata, pasang lagi, lalu coba lagi.",
