@@ -402,10 +402,21 @@ def test_git_is_not_taken_from_the_folder_that_is_scanned(tmp_path):
 
 def test_a_range_that_compares_nothing_is_an_error(tmp_path):
     repo = two_commits(tmp_path, R, {**R, b'a.md': BAD})
-    for rng in ('...HEAD', 'HEAD~1...', '..HEAD', '...', '', 'HEAD', 'HEAD...HEAD~1', 'nosuch...HEAD'):
+    for rng in ('...HEAD', 'HEAD~1...', '..HEAD', '...', '', 'HEAD', 'nosuch...HEAD'):
         rc, out = run('--diff', rng, cwd=repo)
         assert rc != 0 and 'scan_injection:' not in out, (rng, rc, out)
     assert run('--diff', 'HEAD...HEAD', cwd=repo)[0] == 0       # the same commit on both sides: nothing to read
+
+
+def test_commits_that_change_no_file_are_one_notice(tmp_path):
+    repo = two_commits(tmp_path, R, {**R, b'a.md': BAD})
+    files = put(repo, 'rev-parse', 'HEAD^{tree}')
+    side = put(repo, 'commit-tree', files, '-p', 'HEAD', '-m', 'credit')
+    put(repo, 'update-ref', 'HEAD', put(repo, 'commit-tree', files, '-p', 'HEAD', '-p', side, '-m', 'merge'))
+    for rng in ('HEAD~1...HEAD', 'HEAD~1..HEAD', 'HEAD...HEAD~1'):
+        rc, out = run('--diff', rng, cwd=repo)
+        assert rc == 0 and not lines(out, 'HARD') and len(lines(out, 'NOTICE')) == 1 and 'no file changes' in out, (rng, rc, out)
+    assert run('--diff', 'HEAD~2...HEAD', cwd=repo)[0] == 1     # the files of the commit before are read as ever
 
 
 def test_the_name_of_a_file_is_read_and_stays_on_one_line_of_the_log(tmp_path):

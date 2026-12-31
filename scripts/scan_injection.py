@@ -22,7 +22,7 @@ Usage:
 In --diff mode only added lines are scanned, and the text under tests/fixtures/scan/ and docs/wip/
 is not (fixtures hold the bad samples on purpose; plan files quote phrases): there every file that is
 not plain .md or .txt is named, as a notice. Files given by name are always scanned in full. A range
-that cannot be read to the end is an error, never a pass.
+that cannot be read to the end is an error, never a pass; commits that change no file are a notice.
 Plain stdlib; never touches devices.
 
 CI judges a pull request with the scanner of main (.github/workflows/ci.yml), which cannot
@@ -248,7 +248,7 @@ RAW = re.compile(r':(\d{6}) (\d{6}) ([0-9a-f]{40,64}) ([0-9a-f]{40,64}) ([ADMT])
 
 
 def changed_files(repo: str, rng: str):
-    """(head, rows, counts) of BASE..HEAD or BASE...HEAD: rows of (old mode, new mode, old blob, new blob, status, name),
+    """(left, head, rows, counts) of BASE..HEAD or BASE...HEAD: rows of (old mode, new mode, old blob, new blob, status, name),
     counts of added lines by name ('-': git sees no text)."""
     m = re.fullmatch(r'([^-.\s].*?)(\.{2,3})([^-.\s].*)', rng)
     if not m:
@@ -260,8 +260,8 @@ def changed_files(repo: str, rng: str):
     raw = _git(repo, 'diff', '--raw', *fixed).split(b'\0')
     if raw.pop() or len(raw) % 2:
         raise SystemExit('scan_injection: the list of changed files ends too early')
-    if not raw and left != head:
-        raise SystemExit(f'scan_injection: {rng!a} holds no change, although its two sides differ')
+    if not raw and len(set(_git(repo, 'rev-parse', base + '^{tree}', head + '^{tree}').split())) != 1:
+        raise SystemExit(f'scan_injection: git names no changed file of {rng!a}, although the files differ')
     rows = []
     for info, name in zip(raw[::2], raw[1::2]):
         m = RAW.fullmatch(info.decode('ascii', errors='replace'))
@@ -272,12 +272,14 @@ def changed_files(repo: str, rng: str):
     for row in _git(repo, 'diff', '--numstat', *fixed).split(b'\0'):
         added, _, rest = row.partition(b'\t')
         counts[rest.partition(b'\t')[2]] = added
-    return head, rows, counts
+    return left, head, rows, counts
 
 
 def scan_diff(rng: str, repo: str = '.'):
     hard, notices = [], []
-    head, rows, counts = changed_files(repo, rng)
+    left, head, rows, counts = changed_files(repo, rng)
+    if not rows and left != head:
+        notices.append((rng, 'no file changes'))
     reviewed = reviewed_binaries(repo, head)
     blobs = read_blobs(repo, [new for _, mode, _, new, status, _ in rows if status != 'D' and mode != SUBMODULE])
     for old_mode, mode, old, new, status, name in rows:
