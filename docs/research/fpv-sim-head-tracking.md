@@ -2,7 +2,7 @@
 
 Research for [issue #35](https://github.com/AndriiShramko/shramko-goggles-link/issues/35), sources checked 2026-12-20. Read-only work: public sources only, no commands run on any goggles, and no game installed or launched.
 
-Shramko Goggles Link reads the head pose from the DJI goggles' gyro and forwards it to [opentrack](https://opentrack.cc/) on UDP port 4242 (`eyepiece-pc/eyepiece_pc.py`, described in [AGENTS.md](../../AGENTS.md)). opentrack then drives a simulator by emulating the TrackIR and FreeTrack protocols. A simulator can therefore use this head tracking when it **reads TrackIR or FreeTrack** (directly or through opentrack), or when it has **its own head-look**. This report answers, for the simulators named in #35, which of those is true.
+Shramko Goggles Link reads the head pose from the DJI goggles' gyro and forwards it to [opentrack](https://github.com/opentrack/opentrack) on UDP port 4242 (`eyepiece-pc/eyepiece_pc.py`, described in [AGENTS.md](../../AGENTS.md)). opentrack then drives a simulator by emulating the TrackIR and FreeTrack protocols. A simulator can therefore use this head tracking when it **reads TrackIR or FreeTrack** (directly or through opentrack), or when it has **its own head-look**. This report answers, for the simulators named in #35, which of those is true.
 
 ## The table
 

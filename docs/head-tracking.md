@@ -41,6 +41,8 @@ There is also a portable version, ending in `win32-portable.7z`.
 5. If a game gets confused by having both, choose only the one it supports.
 6. Click **Start**.
 
+If Windows asks whether opentrack may use the network, you can refuse: both programs run on the same computer.
+
 ## Step 4: Center the view
 
 1. Click **Options** and open the **Shortcuts** tab.
@@ -51,7 +53,7 @@ Press it again whenever the view has drifted.
 
 ## Which simulators work?
 
-As of 2026-12-20, public sources did not confirm opentrack support for any of the FPV simulators below ([research](https://github.com/AndriiShramko/shramko-goggles-link/pull/425)).
+As of 2026-12-20, public sources did not confirm opentrack support for any of the FPV simulators below ([research](research/fpv-sim-head-tracking.md)).
 
 | Simulator | Head tracking through opentrack |
 |---|---|
