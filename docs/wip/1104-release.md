@@ -1,7 +1,8 @@
-# Release branch 1.10.4: our own work and 34 contributors' pull requests in one branch
+# Release branch 1.10.4: our own work and 34 pull requests in one branch
 
 Branch `release/1104`, worktree `C:/dev/ggl-wt/rc1104`. Local only: not pushed, not in main. Merges only, no rebase and no squash,
-so the contributors' commits keep their SHAs and authors. No version bump yet. Nothing here was run on goggles.
+so the contributors' commits keep their SHAs and authors. The version is 1.10.4. Nothing here was run on goggles.
+27 of the 34 pull requests are from 16 other people, 7 from our own two accounts.
 
 ## Order and state
 
@@ -13,6 +14,11 @@ so the contributors' commits keep their SHAs and authors. No version bump yet. N
 - [x] `lane/1104-review-fixes` 3b2f6263, and its new sentence in Hindi
 - [x] whole suite once on the joined head 06b52125, G3, Mac backend tests
 - [x] e12465ee, from the review of the colour lane: a second FFmpeg that does not start does not cost the chain
+- [x] version 1.10.4: `__version__`, README, `docs/STATUS.md`, `llms.txt`; code comments that named 1.10.3 or 1.10.2 for work that goes
+  out now (`AGENTS.md` names no version)
+- [x] `CONTRIBUTORS.md`: 13 new lines, `gui/ui/community/snapshot.json` built anew
+- [x] release notes [1104-notes.md](1104-notes.md), the page `docs/releases/1.10.4.md`, the update feed's next file `1104-latest.json`
+- [ ] the lead: the two `LIVE-` lines of the notes; then push, pull request, installer
 
 ## Conflicts and how they were solved
 
@@ -40,9 +46,14 @@ so the contributors' commits keep their SHAs and authors. No version bump yet. N
 
 ## For the lead
 
-- 12 pull requests of people who stand in `CONTRIBUTORS.md` already have no line for this change yet: #431 AnandPandey (the
-  Hindi window), #460 kutsaltotem, #461 Mative21, #474 #476 #478 Canaill51, #496 #501 #505 #532 #533 #534 jonkers71. The same
-  for Mative21's `qsv-sys` from `lane/1104-colour`.
+- `docs/releases/1.10.4.md` is the text of `1104-notes.md` with one difference: in the place of the two `LIVE-` lines it links to the
+  release page. A change in one of them goes into the other too.
+- `1104-latest.json` is the next `latest.json` of the branch `update-feed` (serial 35). It passed `tools/update_feed_check.py` against
+  serial 34. Set its date to the day of the release. The window has no other "what is new" text, and it shows these lines in
+  English as they are: the feed has no languages.
+- Canaill51 is Core on the code ladder now, by the ladder's own rule (12 contributions to the code).
+- `andriishramko-fpv` (6 of the 34) has no line in `CONTRIBUTORS.md`: it is our own second account.
+- The notes say "about 40 MB larger" and "about a second longer" from a small test program. Compare with the built installer.
 
 ## For the release notes
 
