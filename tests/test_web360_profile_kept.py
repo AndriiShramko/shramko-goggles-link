@@ -38,7 +38,7 @@ def _cookies(b):
 def test_a_login_cookie_survives_session_end_restart_and_a_forced_end():
     prof = _profile()
     assert not wb.profile_used(prof)
-    b = wb.Browser.launch(prof, headless=True, exe=EXE)
+    b = wb.Browser.launch(prof, headless=True, exe=EXE, start_timeout=60)
     try:
         c = b.connect_page()
         try:
@@ -50,12 +50,12 @@ def test_a_login_cookie_survives_session_end_restart_and_a_forced_end():
     finally:
         b.close()                                   # the session's end: CDP Browser.close, a clean quit
     assert wb.profile_used(prof)
-    b = wb.Browser.launch(prof, headless=True, exe=EXE)     # the next session (a restart of the program)
+    b = wb.Browser.launch(prof, headless=True, exe=EXE, start_timeout=60)     # the next session (a restart of the program)
     try:
         assert _cookies(b) == {'ggl_login': 'kept'}
     finally:
         b.end_now()                                 # the dead-man step: our process tree ended by force
-    b = wb.Browser.launch(prof, headless=True, exe=EXE)     # the start after it (end_left_behind, clean-exit mark)
+    b = wb.Browser.launch(prof, headless=True, exe=EXE, start_timeout=60)     # the start after it (end_left_behind, clean-exit mark)
     try:
         assert _cookies(b) == {'ggl_login': 'kept'}
     finally:

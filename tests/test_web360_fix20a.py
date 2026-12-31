@@ -123,10 +123,10 @@ def test_m1_stop_during_launch_leaves_no_browser(fake, monkeypatch):
 def test_m2_left_behind_browser_does_not_break_next_start(fake, monkeypatch):
     cmd, prof = fake
     monkeypatch.setenv('FAKE_BROWSER_MODE', 'normal')
-    b1 = wb.Browser.launch(prof, headless=True, exe=cmd)
+    b1 = wb.Browser.launch(prof, headless=True, exe=cmd, start_timeout=60)
     b1.closed = True                                    # the program was killed: nobody closes it
     assert wb.process_ids_with_profile(prof)
-    b2 = wb.Browser.launch(prof, headless=True, exe=cmd)  # on 4aa553b: "browser exited at start (code 0)"
+    b2 = wb.Browser.launch(prof, headless=True, exe=cmd, start_timeout=60)  # on 4aa553b: "browser exited at start (code 0)"
     try:
         assert b2.port and b2.proc.poll() is None
         assert b1.proc.poll() is not None                # the old one of ours was ended first

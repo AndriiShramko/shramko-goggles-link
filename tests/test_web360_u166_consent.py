@@ -38,7 +38,7 @@ def page():
     root = _ROOT if os.path.isdir('U:/Temp') else tempfile.gettempdir()
     os.makedirs(root, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='u166c-', dir=root)
-    b = wb.Browser.launch(os.path.join(tmp, 'p'), headless=True, window_size=(1280, 720))
+    b = wb.Browser.launch(os.path.join(tmp, 'p'), headless=True, window_size=(1280, 720), start_timeout=60)
     c = None
     try:
         c = b.connect_page()

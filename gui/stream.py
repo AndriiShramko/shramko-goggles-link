@@ -433,6 +433,11 @@ MODE_CHANGE_LINE = 'A game in exclusive fullscreen changed the screen mode, so t
 GAME_LOAD_LINE = re.compile(r'autotune step-down: \d+ fps [\d.]+ Mbit/s -> (\d+) fps [\d.]+ Mbit/s, restarting[^\n]*?'
                             r'\(reason: low send fps ([\d.]+)/55 over ')
 BUSY_REASON = 'the capture helper busy'
+# B-132 (1.10.2): the step from 50 to 30 fps because capturing and encoding gave far fewer pictures (autotune._down_even) ->
+# ONE 'notice' event {kind, id 'capture_low', n = the pictures a second it gave, of = the rate asked, fps = the new one,
+# gpu None, text}; Home shows home.capture_low in place of home.game_load
+CAPTURE_LOW_LINE = re.compile(r'autotune step-down: \d+ fps [\d.]+ Mbit/s -> (\d+) fps [\d.]+ Mbit/s, restarting[^\n]*?'
+                              r'\(reason: capturing and encoding the screen gave only ([\d.]+) of (\d+) pictures a second over ')
 # Lane 182-b006 (B-006): eyepiece_pc.low_rate_line -> ONE 'notice' event {kind, id 'low_fps', n = pictures a second
 # that reach the goggles, fps = the asked rate, cause 'link', gpu None, text}; Home shows home.low_fps_link. It speaks
 # between 55 and 95 fps too (no step there). Only the measured link is named (adversary review, lead's decision): a
@@ -720,8 +725,8 @@ class Events:
             return False
 
     def notice_line(self, s):
-        """1.7.0 lane 3: the first game_load / processor / encoder_stall / nvenc_old_card / bridge_processor line of the session becomes
-        its 'notice' event (GAME_LOAD_LINE and the others above). Returns the id or None; never raises."""
+        """1.7.0 lane 3: the first game_load / processor / encoder_stall / nvenc_old_card / bridge_processor / capture_low line of the
+        session becomes its 'notice' event (GAME_LOAD_LINE and the others above). Returns the id or None; never raises."""
         try:
             found = None
             m = GAME_LOAD_LINE.search(s)
@@ -730,6 +735,9 @@ class Events:
                 found = ('low_fps', {'n': int(low.group(1)), 'fps': int(low.group(2)), 'cause': low.group(3)})
             elif m and BUSY_REASON not in s:
                 found = ('game_load', {'n': int(float(m.group(2))), 'fps': int(m.group(1))})
+            elif CAPTURE_LOW_LINE.search(s):
+                fps, got, of = CAPTURE_LOW_LINE.search(s).groups()
+                found = ('capture_low', {'n': int(float(got)), 'of': int(of), 'fps': int(fps)})
             elif PROCESSOR_LINE.search(s):
                 found = ('processor', {'n': int(PROCESSOR_LINE.search(s).group(1))})
             elif STALL_LINE in s:

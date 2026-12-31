@@ -402,6 +402,7 @@ def test_uninstall_exact_command_list(monkeypatch):
         TMP_RM_NOT_WD, 'sync',                                          # the watchdog's files stay meanwhile
         'mount -o remount,ro /vendor', 'mount',                         # ro and its check
         dg.receiver_files.LOOK,                                         # what is left, while still permissive
+        dg.receiver_files.STATE_LOOK,                                   # B-133: no state files in /data: no rm there
         'getprop ro.product.device',                                    # stop_receiver: the watchdog finishes
         wd_state, dg.WD_STOP_REQUEST, wd_state,
         dg.WD_STOP,                                                     # ... is ended

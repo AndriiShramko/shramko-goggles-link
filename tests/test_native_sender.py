@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'eyepiece-pc'))
 import eyepiece_pc as sender
 from flvdemux import AUD, START
+from h264_test_stream import WITH_AUD
 
 
 KEY = AUD + START + b'\x67sps' + START + b'\x68pps' + START + b'\x65slice'
@@ -43,7 +44,7 @@ class NativeCommands(unittest.TestCase):
     def test_test_pattern_probe_still_uses_ffmpeg(self):
         with mock.patch.object(sender, 'native_probe') as native, \
              mock.patch.object(sender.subprocess, 'run',
-                               return_value=subprocess.CompletedProcess([], 0, b'', b'')) as run:
+                               return_value=subprocess.CompletedProcess([], 0, WITH_AUD, b'')) as run:
             self.assertEqual(sender.probe('ffmpeg', 'test', 'sck', 'libx264', 60, 0), (True, ''))
         native.assert_not_called()
         self.assertEqual(run.call_args.args[0][0], 'ffmpeg')

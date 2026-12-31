@@ -107,6 +107,7 @@
   <div class="muted" id="home-pic-mode" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-mode-text"></span></div>
   <div class="muted" id="home-pic-oldcard" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-oldcard-text"></span></div>
   <div class="muted" id="home-pic-gameload" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-gameload-text"></span></div>
+  <div class="muted" id="home-pic-capturelow" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-capturelow-text"></span></div>
   <div class="muted" id="home-pic-lowfps" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-lowfps-text"></span></div>
   <div class="muted" id="home-pic-cpu" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-cpu-text"></span></div>
   <div class="muted" id="home-pic-bridgecpu" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-bridgecpu-text"></span></div>
@@ -320,6 +321,7 @@
   const NOTES = {nvenc_old_card: ['home-pic-oldcard', 'home.nvenc_old_card'], game_load: ['home-pic-gameload', 'home.game_load'],
                  processor: ['home-pic-cpu', 'home.processor'], encoder_stall: ['home-pic-stall', 'home.encoder_stall'],
                  low_fps: ['home-pic-lowfps', 'home.low_fps_link'],
+                 capture_low: ['home-pic-capturelow', 'home.capture_low'],
                  bridge_processor: ['home-pic-bridgecpu', 'home.bridge_processor']};
   // lane 186: Goggles 2 / Integra, no graphics card encoder worked; one more sentence when a driver would help
   const ADVICE = {driver: 'home.bridge_processor_driver', amd: 'home.bridge_processor_amd',
@@ -329,10 +331,11 @@
   function showNotes(){
     for (const [id, [el, key]] of Object.entries(NOTES)) {
       const p = notes[id];
-      const on = !!p && !(id === 'processor' && (driver || notes.nvenc_old_card));
+      // B-132: after the step to 30 the sentence about the step to 50 (game_load) no longer names the rate in use
+      const on = !!p && !(id === 'processor' && (driver || notes.nvenc_old_card)) && !(id === 'game_load' && notes.capture_low);
       $(el).hidden = !on;
       const more = on && ADVICE[p.advice] ? ' ' + ggl.t(ADVICE[p.advice], {need: p.need}) : '';
-      $(el + '-text').textContent = on ? ggl.t(key, {n: p.n, fps: p.fps, need: p.n, card: p.card}) + more : '';
+      $(el + '-text').textContent = on ? ggl.t(key, {n: p.n, fps: p.fps, of: p.of, need: p.n, card: p.card}) + more : '';
     }
   }
   ggl.on('notice', p => { if (p && NOTES[p.id]) { notes[p.id] = p; showNotes(); } else if (p && p.id === 'nvenc_driver') showNotes(); });

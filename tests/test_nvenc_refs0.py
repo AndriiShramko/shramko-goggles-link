@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 import eyepiece_pc as ep_pc
+from h264_test_stream import WITH_AUD
 
 FF = 'ffmpeg-test.exe'
 # the words of the issue, as FFmpeg prints them when the encoder does not open
@@ -62,15 +63,15 @@ def _fake(monkeypatch, refs1_err=REFS_ERROR, refs0_rc=0, trace=ONE_REF, refs1_rc
     def run(cmd, **kw):
         calls.append(list(cmd))
         if 'trace_headers' in cmd:
-            assert kw.get('input') == b'H264', 'the trace reads the -refs 0 test stream'
+            assert kw.get('input') == WITH_AUD, 'the trace reads the -refs 0 test stream'
             lines = trace(calls[-2]) if callable(trace) else trace
             return subprocess.CompletedProcess(cmd, 0, b'', lines.encode())
         refs = cmd[cmd.index('-refs') + 1]
         if refs == '1':
             rc = (1 if refs1_err else 0) if refs1_rc is None else refs1_rc
-            return subprocess.CompletedProcess(cmd, rc, b'', (refs1_err or '').encode())
+            return subprocess.CompletedProcess(cmd, rc, b'' if rc else WITH_AUD, (refs1_err or '').encode())
         assert cmd[-3:] == ['-f', 'h264', 'pipe:1'], 'the -refs 0 test writes its stream to the pipe'
-        return subprocess.CompletedProcess(cmd, refs0_rc, b'H264', b'' if refs0_rc == 0 else REFS_ERROR.encode())
+        return subprocess.CompletedProcess(cmd, refs0_rc, WITH_AUD, b'' if refs0_rc == 0 else REFS_ERROR.encode())
     monkeypatch.setattr(ep_pc.subprocess, 'run', run)
     return calls
 

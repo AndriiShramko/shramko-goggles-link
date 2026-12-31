@@ -40,7 +40,8 @@ import ep_protocol as ep  # noqa: E402
 # --transport: the receiver in the goggles. goggles_link (tinkerglass, with tg_usb and tg_wire) is imported only
 # for 'tinkerglass' (connect_goggles): without --tinkerglass no tinkerglass code is loaded and no USB is opened
 TRANSPORTS = ('eyepiece', 'tinkerglass')      # = goggles_link.TRANSPORTS (tests/test_tinkerglass_flag_off.py)
-from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, strip_filler  # noqa: E402
+from annexb import (SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, picture_count,  # noqa: E402
+                    stream_fault, strip_filler)
 from flvdemux import FlvDemuxer, NativeDemuxer  # noqa: E402
 import capture_pace  # noqa: E402
 import native_sender  # noqa: E402
@@ -216,6 +217,14 @@ def find_ffmpeg(explicit=None):
 # when the first one is refused. An idea, no code of theirs; not measured here (no AMD card).
 AMF_USAGES = ('ultralowlatency', 'lowlatency')
 AMF_USAGE = [AMF_USAGES[0]]
+# B-134 (report on 1.10.0: Radeon Vega 10, driver 26.20.14054.1001 of 2019): h264_amf opened and encoded, but its stream
+# had no access unit delimiter although the command has `-aud 1`, so the session never found a picture. When the encoder
+# test sees such a stream, FFmpeg's h264_metadata filter puts the delimiter in (one packet in, one packet out, no
+# re-encoding). `insert` alone writes a second delimiter where one is already there, so `remove` runs first. Only on a
+# card whose test needed it: the filter is not tried on AMF output here (no AMD card), and it crashed on VAAPI's.
+AMF_AUD_BSF = 'h264_metadata=aud=remove,h264_metadata=aud=insert'
+AMF_AUD_FILTER = {}        # ffmpeg path -> True: its h264_amf stream was checked with AMF_AUD_BSF, sessions use it
+AMF_AUD_LINE = ("AMD's encoder writes no access unit delimiter (AUD) on this PC; FFmpeg's h264_metadata filter adds it.")
 
 
 def encoder_words(encoder, preset=''):
@@ -592,7 +601,8 @@ def session_gpu_chain(encoder, display, gpu_paths):
 CAPTURE_AT_REFRESH = True
 PROVEN_RATES = (30, 50, 60, 100)
 # review 34 M2 (lead): the plain desktop lowers only to 50/60 Hz; at 30 Hz each picture would wait for the next AUD
-# (no sized hand-over there), never measured on the desktop path. --web360 keeps PROVEN_RATES.
+# (no sized hand-over there), never measured on the desktop path. --web360 keeps PROVEN_RATES. B-132: the step policy
+# still lowers a desktop to 30 when its capture gives less than that at 50 (autotune.STEP_EVEN_FPS).
 DESKTOP_PROVEN_RATES = (50, 60)
 
 
@@ -948,6 +958,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                          vbv_ms=vbv_ms, cap_steps=cap_steps)
     if refs0:
         nvenc_refs0(args)               # the arguments of the checked test stream, NVENC_REFS0_ARGS
+    if encoder == 'h264_amf' and AMF_AUD_FILTER.get(ffmpeg):
+        amf_aud_filter(args)            # B-134: this card's test stream had an AUD only with the filter
     cmd += ['-fps_mode', 'vfr', '-an'] + args
     cmd += colour
     cmd += extra
@@ -1089,6 +1101,8 @@ QSV_LOW_POWER = {}
 def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
     """Encode a few real frames with this grabber + encoder. Returns (ok, last error lines).
 
+    Every ffmpeg test here writes its H.264 to the pipe and `checked_test` cuts it as the session will (B-134). Not
+    VideoToolbox: its command always carries the AUD filter, and the Mac app puts its own grabber in its place.
     h264_qsv is tried with -low_power 1 first (QSV_LOW_POWER keeps the answer for encoder_command)."""
     if source == 'desktop' and capture == 'sck':
         try:
@@ -1103,7 +1117,7 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
         source = 'test'
     if encoder == 'h264_qsv' and source != 'test':
         ok, err = _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
-                                             capture=capture, out='null', qsv_low_power=True))
+                                             capture=capture, qsv_low_power=True))
         QSV_LOW_POWER[ffmpeg] = ok
         if ok:
             return ok, err
@@ -1111,9 +1125,9 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
         # can hang where the plain encoder works): try it before h264_qsv is given up (#159 F2)
     if encoder == 'h264_amf':
         return probe_amf(lambda: _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
-                                                            capture=capture, out='null')))
+                                                            capture=capture)))
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
-                          out='null', qsv_low_power=False)
+                          out='null' if encoder == 'h264_videotoolbox' else 'pipe:1', qsv_low_power=False)
     return _probe_run(cmd)
 
 
@@ -1149,10 +1163,45 @@ def _probe_run(cmd):
         return False, PROBE_TIMEOUT_MSG
     except OSError as e:
         return False, str(e)
-    r = nvenc_refs_retry(cmd, r)
+    r, fault = checked_test(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
     note_nvenc_driver(cmd, r.returncode == 0, err)
+    if fault:
+        return False, fault
     return r.returncode == 0, ' | '.join(error_lines(err))
+
+
+def amf_aud_filter(args):
+    """B-134: AMF_AUD_BSF after the `-aud 1` of an h264_amf argument list or command, in place."""
+    at = args.index('-aud') + 2
+    args[at:at] = ['-bsf:v', AMF_AUD_BSF]
+
+
+def checked_test(cmd, result):
+    """(result, why its stream is no use or '') of an encoder test that ran, after the retries that can still save the
+    encoder: `-refs 0` for NVENC (issue #300) and the AUD filter for AMF (B-134: the same test once more with
+    AMF_AUD_BSF; AMF_AUD_FILTER then tells encoder_command). The stream is cut by the session's own splitter
+    (annexb.stream_fault), so an encoder that opens but writes no AUD is refused here and not in the session. A command
+    that writes no stream (`-f null`) is judged by its exit code alone."""
+    result = nvenc_refs_retry(cmd, result)
+    if result.returncode or cmd[-3:] != ['-f', 'h264', 'pipe:1']:
+        return result, ''
+    fault = stream_fault(result.stdout or b'')
+    if not fault or 'h264_amf' not in cmd or AMF_AUD_BSF in cmd or not picture_count(result.stdout or b''):
+        return result, fault
+    retry = list(cmd)
+    amf_aud_filter(retry)
+    try:
+        second = subprocess.run(retry, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+        why = (stream_fault(second.stdout or b'') if second.returncode == 0 else
+               ' | '.join(error_lines((second.stderr or b'').decode('utf-8', 'replace'))) or 'failed')
+    except (OSError, subprocess.TimeoutExpired) as error:
+        why = str(error) if isinstance(error, OSError) else PROBE_TIMEOUT_MSG
+    if why:
+        return result, '%s; with the h264_metadata filter: %s' % (fault, why)
+    AMF_AUD_FILTER[cmd[0]] = True
+    _NVENC_REFS_SAID.append(AMF_AUD_LINE)
+    return second, ''
 
 
 # 1.6.7 (fix-a F2): {'needs': '610'} after an NVENC probe failed because the NVIDIA driver is too old for this ffmpeg
@@ -1223,7 +1272,7 @@ NVENC_REFS_ERROR = 'Multiple reference frames are not supported by the device'
 NVENC_REFS0_MAX_REF_FRAMES = 2     # the proven envelope: the RTX 4090 '-refs 1' stream above (docs/wip/170-l2.md)
 NVENC_REFS0_ARGS = ['-refs', '0', '-dpb_size', '1']    # what replaces '-refs 1' in the retry and its sessions
 NVENC_REFS0 = {}           # ffmpeg path -> the NVENC words whose '-refs 0' stream was checked ('' = checked, refused)
-_NVENC_REFS_SAID = []      # run-log lines waiting for the log of working_pipelines
+_NVENC_REFS_SAID = []      # run-log lines waiting for the log of working_pipelines (B-134: AMF_AUD_LINE too)
 NVENC_REFS0_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); with -refs 0 '
                     '-dpb_size 1 its test stream uses 1 reference frame per picture (max_num_ref_frames %d), so NVENC '
                     'encodes with -refs 0 -dpb_size 1 and the words %s')
@@ -1295,11 +1344,11 @@ def nvenc_refs_retry(cmd, result):
     _NVENC_REFS_SAID.append(NVENC_REFS0_NO_LINE % why if why else NVENC_REFS0_LINE % (sps, words))
     if why:
         return result
-    return subprocess.CompletedProcess(retry, 0, b'', second.stderr)
+    return subprocess.CompletedProcess(retry, 0, second.stdout, second.stderr)
 
 
 def say_nvenc_refs(log):
-    """Log the issue #300 decision once, where the encoder tests are logged."""
+    """Log the issue #300 and B-134 decisions once, where the encoder tests are logged."""
     while _NVENC_REFS_SAID:
         log(_NVENC_REFS_SAID.pop(0))
 
@@ -1321,7 +1370,7 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
     note = ''
     if native_fits(encoder, display):
         ok, why = _probe_gpu_cmd(encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder,
-                                                 capture='ddagrab', out='null', gpu_path=True, native=True),
+                                                 capture='ddagrab', gpu_path=True, native=True),
                                  need_size=(WIDTH, HEIGHT))
         if ok:
             _NATIVE_OK[key] = True
@@ -1331,7 +1380,7 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
         # review B r2 N1: the scale_d3d11 chain is off (see D3D11_SCALE_CHAIN): the copy path of this encoder
         return False, note or 'the screen is not %dx%d and the GPU scale chain is off' % (WIDTH, HEIGHT)
     ok, why = _probe_gpu_cmd(encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder,
-                                             capture='ddagrab', out='null', gpu_path=True))
+                                             capture='ddagrab', gpu_path=True))
     if note:
         return (True, note + '; scaling on the GPU instead') if ok else (False, '%s | %s' % (note, why))
     return ok, why
@@ -1346,7 +1395,7 @@ def _probe_gpu_cmd(cmd, need_size=None):
         return False, 'no frames within 25 s'
     except OSError as e:
         return False, str(e)
-    r = nvenc_refs_retry(cmd, r)
+    r, fault = checked_test(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
@@ -1354,6 +1403,8 @@ def _probe_gpu_cmd(cmd, need_size=None):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
         return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
+    if fault:
+        return False, fault
     if need_size and not (size and (int(size.group(1)), int(size.group(2))) == tuple(need_size)):
         return False, 'ddagrab opened %s, not %dx%d' % ('x'.join(size.groups()) if size else 'an unknown size',
                                                         need_size[0], need_size[1])
@@ -1371,7 +1422,7 @@ def _is_error_line(line):
 def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
     """Encode a few frames with the owner-scale path. Returns (ok, why not); 16:9 screens only."""
     cmd = encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder, capture='ddagrab',
-                          out='null', owner_scale=owner, qsv_low_power=False)   # no probe answer of its own
+                          owner_scale=owner, qsv_low_power=False)   # no probe answer of its own
     cmd[cmd.index('-loglevel') + 1] = 'verbose'
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
@@ -1379,7 +1430,7 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
         return False, 'no frames within 25 s'
     except OSError as e:
         return False, str(e)
-    r = nvenc_refs_retry(cmd, r)
+    r, fault = checked_test(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
@@ -1387,6 +1438,8 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
         return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
+    if fault:
+        return False, fault
     return True, ''
 
 
@@ -2922,6 +2975,7 @@ class FlowWatch:
                      first_key=self._delta('first', stats.get('before_first_key_dropped', 0)),
                      goggles=self._delta('goggles', stats.get('dropped', 0)))
         w = flow_numbers(enc, drops, self._delta('sent', stats.get('sent', 0)), dt, fps, mbit)
+        stats['captured_fps'] = w['frames'] / w['dt'] if fc is not None else None    # B-132: autotune.STEP_EVEN_FPS
         out = [flow_line(dict(w, at=at))]
         cause = flow_cause(w) if judge else None
         self.run = (cause, self.run[1] + 1 if cause and cause == self.run[0] else 1)

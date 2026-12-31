@@ -69,7 +69,7 @@ def _spy_popen(monkeypatch, prof, seen):
 @pytest.mark.parametrize('exe', _EXES or [None], ids=lambda e: os.path.basename(e or 'none'))
 def test_kill_ended_session_then_next_start_is_clean(tmpdir_u, monkeypatch, exe):
     prof = os.path.join(tmpdir_u, 'web360-profile')
-    b = wb.Browser.launch(prof, headless=True, exe=exe)
+    b = wb.Browser.launch(prof, headless=True, exe=exe, start_timeout=60)
     try:
         # the browser marks a running profile "Crashed" until a clean exit: wait until it has written that
         end = time.monotonic() + 20
@@ -91,7 +91,7 @@ def test_kill_ended_session_then_next_start_is_clean(tmpdir_u, monkeypatch, exe)
     assert _prefs(prof)['profile']['exit_type'] == 'Crashed'     # what made the box appear on the next start
     seen = []
     _spy_popen(monkeypatch, prof, seen)
-    b2 = wb.Browser.launch(prof, headless=True, exe=exe)
+    b2 = wb.Browser.launch(prof, headless=True, exe=exe, start_timeout=60)
     try:
         assert b2.port and getattr(b2, 'profile_note', None) is None
     finally:

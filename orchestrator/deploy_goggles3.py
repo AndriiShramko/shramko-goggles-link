@@ -2770,19 +2770,36 @@ def _receiver_remove(adb, look):
         adb.shell(receiver_files.remove_command(look))
 
 
+def _state_remove(adb, after, log=print):
+    """B-133: the state files our loader wrote in /data (receiver_files.STATE; tinkerglass refuses to install beside them).
+    natartos writes the same two, so they go only when `after`, the look after the removal, shows none of our files and
+    nothing foreign in the folder; no answer: they stay. Returns those of ours still there, [UNINSTALL_UNCHECKED] when
+    that is not known; what stays on purpose gets one line."""
+    def ask():
+        return receiver_files.state_there(adb.shell(receiver_files.STATE_LOOK))
+    there = None if after is None else _answered(ask)
+    if there == []:
+        return []
+    if there is None or after.foreign:
+        log('      ' + receiver_files.state_line(there))
+        return [] if after is None or after.foreign else [UNINSTALL_UNCHECKED]
+    if after.left():
+        return there
+    adb.shell(receiver_files.STATE_REMOVE)
+    left = _answered(ask)
+    return [UNINSTALL_UNCHECKED] if left is None else left
+
+
 def _receiver_check(adb, look, log=print):
-    """Read-only, right after the removal while SELinux is still permissive: what of ours is still there. Then the one
-    line about what stays. In place of names: RECEIVER_UNREAD when the folder could not be read before the removal,
-    UNINSTALL_UNCHECKED when the goggles did not answer after it."""
-    if look is None:
-        return [RECEIVER_UNREAD]
-    after = _answered(lambda: receiver_look(adb))
-    if after is None:
-        return [UNINSTALL_UNCHECKED]
-    line = receiver_files.stays_line(after, look) if after.there else ''
+    """Right after the removal while SELinux is still permissive: what of ours is still there (read-only), the one line
+    about what stays, then the state files in /data (_state_remove). In place of names: RECEIVER_UNREAD when the folder
+    could not be read before the removal, UNINSTALL_UNCHECKED when the goggles did not answer after it."""
+    after = None if look is None else _answered(lambda: receiver_look(adb))
+    line = receiver_files.stays_line(after, look) if after is not None and after.there else ''
     if line:
         log('      ' + line)
-    return after.left()
+    left = [RECEIVER_UNREAD] if look is None else [UNINSTALL_UNCHECKED] if after is None else after.left()
+    return left + _state_remove(adb, after, log=log)
 
 
 def _left_text(left):
@@ -2798,7 +2815,7 @@ def uninstall(adb, log=print):
     watchdog finishes, this session's starts; permissive_guarded hands it the restore). Stop the bridge and
     bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid file are gone),
     remove our files in /vendor/natartos (receiver_files: by name and hash, the folder only when it is empty) and in
-    /data/local/tmp except the watchdog's own, remount ro + check.
+    /data/local/tmp except the watchdog's own, remount ro + check, then the loader's state files in /data (_state_remove).
     Every way out (Ctrl+C included) ends through stop_receiver: the watchdog finishes (ro, enforcing when
     owed), the PC checks, the watchdog is ended. Only then its files go, and ls reads back.
     Order (round-2 review 2): the watchdog acts only on a stop request (sent by stop_receiver after the
