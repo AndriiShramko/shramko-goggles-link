@@ -334,7 +334,7 @@ WANT = {'n3_0900': ('DJI Goggles N3 (firmware: 01.00.0900)', 'prepared for this 
 
 def test_in_the_window_n3_goggles2_and_integra_show_their_status_and_no_keep_or_try(tmp_path):
     if not os.path.exists(tap.EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(tap.NO_BROWSER)
     cases = _snaps(tmp_path)
     out = tap._edge(tmp_path, cases, '1100,760')
     assert [c['name'] for c in out['cases']] == list(WANT)

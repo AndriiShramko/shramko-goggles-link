@@ -40,7 +40,7 @@ NEW = tuple('shell.' + k for k in (
     'building_analog', 'building_analog_btn'))
 GONE = ('shell.analog_video', 'shell.analog_page', 'shell.analog_title')     # the 1.6.8 drawer's keys (1.7.1)
 LANGS = sorted((UI / 'i18n').glob('*.json'))
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = Path(__file__).resolve().parent / 'u168_building_fake_api.js'
 MONTHS = 'january|february|march|april|june|july|august|september|october|november|december'
 # a promise of a time or of a working build (English), and a date or a measured-looking number (every language)
@@ -283,7 +283,7 @@ def edge(tmp_path, shot=None, png=None, size=(1280, 900)):
 
 def test_in_the_window_every_button_opens_its_link_and_the_analog_item_opens_the_drawer(tmp_path):
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     out = edge(tmp_path)
     assert out['buildOpen'], out
     assert out['built'] == [{'door': d, 'url': u} for d, u in BUILDING.items()], out['built']

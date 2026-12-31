@@ -17,7 +17,7 @@ from gui import jsapi as js
 from test_gui_ui_rules import SHELL, UI, parse
 
 EN = json.loads((UI / 'i18n' / 'en.json').read_text(encoding='utf-8'))
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = Path(__file__).resolve().parent / 'u167_recv_fake_api.js'
 REPO = 'https://github.com/AndriiShramko/shramko-goggles-link'
 WANT = {'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
@@ -138,7 +138,7 @@ def _serve(tmp_path, preamble):
 
 def edge(tmp_path, size=(1100, 760), brk=None, extra=()):
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     preamble = 'window.RECV = %s; window.BREAK = %s;' % (json.dumps(WANT), json.dumps(brk))
     srv, url = _serve(tmp_path, preamble)
     args = [EDGE, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--user-data-dir=' + str(tmp_path / 'edge'),

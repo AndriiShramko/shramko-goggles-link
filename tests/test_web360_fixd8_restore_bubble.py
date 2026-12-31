@@ -22,13 +22,15 @@ _p = os.path.join(ROOT, 'eyepiece-pc')
 if _p not in sys.path:
     sys.path.insert(0, _p)
 from web360 import browser as wb  # noqa: E402
+import page_browser  # noqa: E402
 
 _EXE = wb.find_browser()
-# Chrome and Edge both when installed: the same Preferences key and switch are checked on each
+# Chrome; Edge too when GGL_TEST_BROWSER=edge asks (tests/page_browser.py): the same Preferences key and switch on each
 _EXES = [e for e in dict.fromkeys(
     [_EXE] + [os.path.join(os.environ.get(r) or '', *p) for r in ('PROGRAMFILES', 'PROGRAMFILES(X86)')
               for p in (('Google', 'Chrome', 'Application', 'chrome.exe'),
-                        ('Microsoft', 'Edge', 'Application', 'msedge.exe'))]) if e and os.path.isfile(e)]
+                        ('Microsoft', 'Edge', 'Application', 'msedge.exe'))]) if e and os.path.isfile(e)
+         and (page_browser.edge_asked() or 'msedge' not in e.lower())]
 _FAKE = os.path.join(ROOT, 'tests', 'web360_fixture', 'fake_browser.py')
 
 

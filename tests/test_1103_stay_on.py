@@ -31,8 +31,7 @@ KEYS = ('analog.charge_first', 'analog.stay.on_t', 'analog.stay.on', 'analog.sta
         'analog.close.title', 'analog.close.body', 'analog.close.yes', 'analog.close.no')
 
 
-# Edge gives no output in headless mode on some PCs (29.12, also on unchanged main): then Chrome shows the same page
-BROWSERS = (panel.EDGE, r'C:\Program Files\Google\Chrome\Application\chrome.exe')
+BROWSERS = (panel.EDGE,)          # tests/page_browser.py: Chrome; Edge only when GGL_TEST_BROWSER=edge
 
 
 class Proc(tr.FakeProc):
@@ -617,7 +616,7 @@ def _page(tmp_path, **window):
     """What tests/u1103_stay_fake_api.js saw in the real page, with `window`'s names set before it loads."""
     browsers = [b for b in BROWSERS if os.path.exists(b)]
     if not browsers:
-        pytest.skip('neither Edge nor Chrome on this PC')
+        pytest.skip(panel.NO_BROWSER)
     preamble = ''.join('window.%s = %s;' % (k, json.dumps(v).replace('</', '<\\/')) for k, v in window.items())
     srv, url = panel._serve(tmp_path, preamble)
     shutil.copy(Path(__file__).with_name('u1103_stay_fake_api.js'), tmp_path / 'ui' / 'fake.js')

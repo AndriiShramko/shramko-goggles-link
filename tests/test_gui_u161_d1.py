@@ -15,13 +15,13 @@ import pytest
 LANE = Path(__file__).resolve().parents[1]
 UI = LANE / 'gui' / 'ui'
 FAKE = Path(__file__).resolve().parent / 'u161_d1_fake_api.js'
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 
 
 @pytest.fixture(scope='module')
 def shell():
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     tmp = Path(tempfile.mkdtemp(prefix='ggl-d1-'))
     ui = tmp / 'ui'
     shutil.copytree(UI, ui)

@@ -27,7 +27,7 @@ STATUS = 'https://drony-bydgoszcz.flyreelstudio.eu/api/fund/status'
 KEYS = ('shell.support', 'shell.support_title', 'shell.fund_line', 'community.support_title',
         'community.support_what', 'community.support_how', 'community.fund_balance')
 LANGS = sorted((UI / 'i18n').glob('*.json'))
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = Path(__file__).resolve().parent / 'u180_fund_fake_api.js'
 # the answer of the site (api/server.py fund_status, shape of 17.12.2026): rows without names, never read here
 LIVE = {'ok': True, 'state': 'live', 'slug': 'shramko-goggles-link', 'url': OC, 'name': 'Shramko Goggles Link',
@@ -338,7 +338,7 @@ START_1103 = {'analog.snapshot'}
 
 def _need_edge():
     if not Path(EDGE).exists():
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
 
 
 def test_in_the_window_a_valid_answer_shows_the_line_and_both_buttons_open_support(tmp_path):

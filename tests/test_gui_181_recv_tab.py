@@ -19,7 +19,7 @@ from test_gui_ui_rules import SHELL, UI, has_icon, parse
 I18N = UI / 'i18n'
 EN = json.loads((I18N / 'en.json').read_text(encoding='utf-8'))
 LANGS = sorted(p.stem for p in I18N.glob('*.json'))
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = Path(__file__).resolve().parent / 'r181_recv_fake_api.js'
 RX_KEYS = [k for k in EN if k.startswith('shell.rx_')]
 # the message keys the backend sends (the contract of 18.12)
@@ -93,7 +93,7 @@ def test_the_panel_markup_has_the_picture_the_controls_and_icons_on_every_button
 @pytest.fixture(scope='module')
 def out(tmp_path_factory):
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     tmp = tmp_path_factory.mktemp('r181')
     ui = tmp / 'ui'
     shutil.copytree(UI, ui)
