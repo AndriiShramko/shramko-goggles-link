@@ -68,7 +68,17 @@ BRIDGE_STOPPED_TEXT = 'Stopped.'
 
 def stop_texts(kind):
     """(stopping, stopped) for this kind of session."""
+    if kind == 'uninstall':
+        return STOPPING_TEXT, texts.UNINSTALL_STOPPED_TEXT
+    if kind == 'restore_usb':                # this PC's USB driver: nothing is said about the goggles' own state
+        return BRIDGE_STOPPING_TEXT, texts.RESTORE_STOPPED_TEXT
     return (BRIDGE_STOPPING_TEXT, BRIDGE_STOPPED_TEXT) if kind == 'bridge' else (STOPPING_TEXT, STOPPED_TEXT)
+def late_text(kind):
+    """The answer to a stop that did not finish in time. A removal can wait before any stop request is sent, so nothing
+    is said about how soon the goggles go back."""
+    return texts.UNINSTALL_LATE_TEXT if kind == 'uninstall' else STOP_LATE_TEXT
+
+
 NOTHING_RUNS = 'Nothing is running.'
 # review 28 R1-1: the answer's `text` is shown (translated); code decides on this code, never on the text
 NOTHING_RUNS_CODE = 'nothing_runs'
@@ -210,6 +220,23 @@ STEPS = {                     # step_id: (state, step_n, steps_total, plain word
     'selinux': ('stopping', 3, 3, 'Returning the goggles to their own state'),
 }
 STOP_STEPS = ('request', 'receiver', 'selinux')
+# 1.10.3 (lane 1103-remove-button): the two removal sessions have no picture and no receiver install, so their own rows
+UNINSTALL_STEPS = {
+    'starting': ('starting', 0, 3, 'Starting'),
+    'looking': ('waiting', 1, 3, 'Looking for the goggles'),
+    'switch_on': ('waiting', 1, 3, 'Waiting for the goggles to answer'),
+    'no_driver': ('waiting', 1, 3, "Waiting for Windows to set up the goggles' USB connection"),
+    'service': ('waiting', 2, 3, 'Switching the goggles to service mode'),
+    'remove': ('waiting', 3, 3, "Removing this program's files from the goggles"),
+    'request': STEPS['request'], 'receiver': STEPS['receiver'], 'selinux': STEPS['selinux'],
+}
+RESTORE_STEPS = {
+    'starting': ('starting', 0, 2, 'Starting'),
+    'looking': ('waiting', 1, 2, "Looking at the goggles' USB driver"),
+    'windows': ('waiting', 2, 2, 'Windows asks for permission: click Yes. Then it takes a few seconds.'),
+    'request': ('stopping', 1, 2, BRIDGE_STOPPING_TEXT),
+    'receiver': ('stopping', 2, 2, BRIDGE_STOPPING_TEXT),
+}
 # The calm line stage 3b's progress block shows once a step runs longer than its usual time (its default 20 s; no
 # per-step `usual_s` is sent: none was measured). Owner's U4 words for the start; the stop's from STOP_LATE_TEXT.
 FIRST_START_HINT = 'The first start can take up to ~40 s.'
@@ -239,6 +266,16 @@ LINE_STEPS = (
     ('Receiver is running. Starting the picture', 'picture'),
     ('bridge stopped', 'selinux'),                       # deploy_goggles3.stop_receiver, then restore_enforcing
 )
+UNINSTALL_LINE_STEPS = tuple(r for r in LINE_STEPS if r[1] not in ('install', 'picture')) + (
+    ('Service mode is on. Removing the receiver files', 'remove'),)       # shramko_goggles_link.main, --uninstall
+RESTORE_LINE_STEPS = (('Windows will now ask', 'windows'),)               # shramko_goggles_link.ELEVATION_WAIT_LINE
+# kind: (steps, hints, usual times, line steps, the state's sentence per step)
+REMOVAL_TABLES = {
+    'uninstall': (UNINSTALL_STEPS, {k: v for k, v in STEP_HINT.items() if k not in ('service', 'install', 'picture')},
+                  STEP_USUAL_S, UNINSTALL_LINE_STEPS, {k: UNINSTALL_STEPS[k][3] for k in ('service', 'remove')}),
+    'restore_usb': (RESTORE_STEPS, {}, {}, RESTORE_LINE_STEPS,
+                    {k: RESTORE_STEPS[k][3] for k in RESTORE_STEPS if k != 'starting'}),
+}
 # F3 / U5 (lead 26, G8 B): the Goggles 2 / Integra session ('bridge', orchestrator/bridge_goggles2.py) has no service
 # mode, receiver or SELinux step; its own lines say where it is. Same step ids where the meaning is the same (looking,
 # confirmed, the window's stop steps request / receiver), so the stop logic above is shared.
@@ -308,7 +345,8 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           ANALOG_PAUSE_TEXT: 'analog_pause',                                                  # 172-keep-screen
           ANALOG_PAUSE_END_TEXT: 'analog_pause_end',                                          # 172-c m5
           RECEIVING_TEXT: 'receiving'}                                                        # lane 181-recv
-for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS)):
+for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS), ('step.un.', UNINSTALL_STEPS),
+                   ('step.usb.', RESTORE_STEPS)):
     for _sid, _row in _tbl.items():
         _KNOWN.setdefault(_row[3], _pre + _sid)
 _KNOWN = {_k: 'py.stream.' + _v for _k, _v in _KNOWN.items()}
@@ -484,6 +522,9 @@ class Events:
         self._usual = BRIDGE_USUAL_S if bridge else STEP_USUAL_S
         self._lines = BRIDGE_LINE_STEPS if bridge else LINE_STEPS
         self._texts = BRIDGE_STEP_TEXT if bridge else {}
+        if kind in REMOVAL_TABLES:
+            self._steps, self._hints, self._usual, self._lines, self._texts = REMOVAL_TABLES[kind]
+        self.result = None           # 1.10.3: (rank, sentence, ok) of a removal session's own result line (result_line)
         self._plan = None            # bridge: (capture, encoder, fps) from its plan line, for the 'picture' event
         self._now = dict.fromkeys(SETTINGS_KEYS)   # u161-quality B1 item 2: the 'settings' event's numbers
         self._change = None
@@ -564,6 +605,7 @@ class Events:
             m = REFUSED_LINE.match(s)
             if m:
                 self.refused = m.group(1)
+            self.result_line(s)
             try:                                       # u161-quality: numbers only, no step or text changes here;
                 self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
             except Exception:  # noqa: BLE001
@@ -595,6 +637,16 @@ class Events:
                     return
         except Exception:  # noqa: BLE001
             pass
+
+    def result_line(self, s):
+        """1.10.3: a removal session's result as the launcher said it (RESULT_LINES): kept for own_end(). Several can
+        come (one per USB interface): the row nearest the top of the table wins, a failure before a success."""
+        for rank, (rx, words, ok) in enumerate(RESULT_LINES.get(self.kind, ())):
+            m = rx.match(s)
+            if m:
+                if self.result is None or rank < self.result[0]:
+                    self.result = (rank, words.format(**m.groupdict()) if m.groupdict() else words, ok)
+                return
 
     def _lost_path_stop(self):
         """183-stopfix 3b (G8 1.8.2 A/B, 20.12): True when a 'bridge stopped' line is the receiver stop of a lost
@@ -911,6 +963,50 @@ def end_extra(events, text):
     return {'code': code} if code else {}
 
 
+# 1.10.3 (lane 1103-remove-button): the launcher ends both removal sessions with an exit code and says the result only in
+# its log lines; the window showed "The session ended." or "The session stopped with a problem." kind: (the first words of
+# the launcher's line, the window's sentence, success). No line of these = no claim: today's words for that exit code.
+RESULT_LINES = {
+    'uninstall': (
+        (re.compile(r'Uninstall finished: the receiver files were removed from the goggles\.'), texts.UNINSTALL_DONE_TEXT,
+         True),),                                                                  # notices.UNINSTALL_DONE
+    'restore_usb': (                                                               # shramko_goggles_link.restore_usb
+        (re.compile(r'The Windows confirmation was declined'), texts.RESTORE_DECLINED_TEXT, False),
+        (re.compile(r'The Windows confirmation got no answer'), texts.RESTORE_NO_ANSWER_TEXT, False),
+        (re.compile(r'The step with administrator rights did not finish'), texts.RESTORE_UNFINISHED_TEXT, False),
+        (re.compile(r'Windows could not start the step'), texts.RESTORE_NOT_STARTED_TEXT, False),
+        (re.compile(r'Not changed: the step failed \(exit code (?P<n>\d+)\)'), texts.RESTORE_FAILED_TEXT, False),
+        (re.compile(r'Still on WinUSB after the rescan'), texts.RESTORE_STILL_TEXT, False),
+        (re.compile(r'After the rescan .* is not listed'), texts.RESTORE_UNLISTED_TEXT, False),
+        (re.compile(r'Nothing to restore: no DJI goggles'), texts.RESTORE_NO_GOGGLES_TEXT, True),
+        (re.compile(r'Nothing to restore: the goggles .* are not in their normal mode'), texts.RESTORE_OTHER_MODE_TEXT,
+         True),
+        (re.compile(r'Nothing to restore: none of the interfaces'), texts.RESTORE_NOTHING_TEXT, True),
+        (re.compile(r'Done, but Windows has no DJI driver|Restored: .*\(driver now: none\)'), texts.RESTORE_NO_DRIVER_TEXT, True),
+        (re.compile(r'Done\. DJI Assistant 2 can use the goggles again'), texts.RESTORE_DONE_TEXT, True),
+        (re.compile(r'Restored: '), texts.RESTORE_DONE_TEXT, True)),               # this program ran as administrator
+}
+# deploy_goggles3.UninstallFailed: every reason it raises (its commands ran, files or the watchdog may be left)
+UNINSTALL_LEFT_PARTS = ('some receiver files are still on the goggles', 'the receiver stop did not finish',
+                        'the receiver folder /vendor/natartos', 'the goggles did not answer the last check')
+
+
+def own_end(events, kind, code, text):
+    """(code, text) of a session's end; for a removal session the launcher's own result in window words. Success only
+    from the launcher's success line together with exit code 0; an exit code 0 beside "Still on WinUSB" is not one."""
+    if kind not in RESULT_LINES:
+        return code, text
+    if text == STOPPED_TEXT:                       # the person's Stop, confirmed by the launcher's own checked stop
+        return code, stop_texts(kind)[1]
+    if text:                                       # a refusal or a problem, in the launcher's words; what is left
+        left = kind == 'uninstall' and code and str(text).startswith(UNINSTALL_LEFT_PARTS)
+        return code, '%s\n  (%s)' % (texts.UNINSTALL_LEFT_TEXT, text) if left else text
+    result = getattr(events, 'result', None)
+    if result is None or (code and result[2]):
+        return code, text
+    return code or (0 if result[2] else 1), result[1]
+
+
 class Session(js.Session):
     """The only owner of a live session in this process and of the S1 exit path."""
 
@@ -1065,8 +1161,8 @@ class Session(js.Session):
         if not owner:
             evt.wait(self._join_s + REQUEST_BUDGET_S + 5)
             self.note('clean_stop(%s): the joined stop %s' % (reason, 'answered' if evt.is_set() else 'did not answer'))
-            return evt.result or js.ok(clean=False, text=shown(STOP_LATE_TEXT))
-        result = js.ok(clean=False, text=shown(STOP_LATE_TEXT))
+            return evt.result or js.ok(clean=False, text=shown(late_text(kind)))
+        result = js.ok(clean=False, text=shown(late_text(kind)))
         try:
             result = self._stop(th, kind, reason)
         finally:
@@ -1175,7 +1271,11 @@ class Session(js.Session):
             self.note('step 4 stop_once, web360_stop: end')
         code, text = self._end or (0, '')
         clean = joined and not code
-        out = stop_texts(kind)[1] if clean else (text or STOP_LATE_TEXT)
+        out = stop_texts(kind)[1] if clean else (text or late_text(kind))
+        if kind in RESULT_LINES and text:       # 1.10.3: it may have finished before the Stop reached it: its own result
+            out = text
+        elif kind == 'restore_usb':             # still waiting for Windows: nothing about the goggles (STOP_LATE_TEXT);
+            out = stop_texts(kind)[1]           # the driver step's end comes later, with _ended()
         if ev is not None:
             ev.close()                                  # nothing of this session follows its end (review 28 R1)
         extra = end_extra(ev, out)
@@ -1205,7 +1305,7 @@ class Session(js.Session):
         except KeyboardInterrupt:      # the stop's Ctrl+C landed in a handler above
             code, text = self._stop_end(kind)
         finally:
-            self._ended(kind, code, text, events)
+            self._ended(kind, *own_end(events, kind, code, text), events)
 
     def _stop_end(self, kind):
         """(code, text) of a session the stop's Ctrl+C ended outside the core's own run(): the core's verdict

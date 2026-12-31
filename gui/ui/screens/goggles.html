@@ -30,6 +30,8 @@
   #scr-goggles .msg.bad{color:var(--bad)}
   #scr-goggles .bar{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
   #scr-goggles .prog{margin-top:12px}
+  #scr-goggles .note.next{margin-top:18px}
+  #scr-goggles #gg-endtext{white-space:pre-line}
 </style>
 <!-- Goggles (lane B). U3: a block shows by the window state (body[data-state] + data-when, shell CSS) and, for the
      boxes below the table, by the row in use (the chosen row, or the only one): Goggles 2 / Integra row = the
@@ -152,13 +154,41 @@
   <div class="prog" id="gg-n3streamprog" hidden></div>
   <div class="msg" id="gg-n3streammsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
 </div>
+<!-- 1.10.3 (lane 1103-remove-button): the program off the goggles (home.uninstall) and the USB driver back to DJI
+     (home.restore_usb, only where there is one: Windows). Each asks first (ggl.ask); progress and result are this
+     screen's session card and end card above. Locked while a session runs, disabled while Analog FPV or the Goggles -> PC
+     tab uses the goggles. -->
+<div class="card" id="gg-removebox">
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg><span data-i18n="goggles.remove_heading">Remove this program</span></h3>
+  <fieldset class="lock" data-lock>
+  <div class="lockable">
+  <div class="note"><span data-i18n="goggles.uninstall_what">Deletes the files this program put on your DJI Goggles 3.</span></div>
+  <div class="bar">
+    <button class="btn" type="button" id="gg-uninstall" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#goggles"/></svg><span data-i18n="goggles.uninstall_btn">Remove from the goggles</span></button>
+    <span class="note" id="gg-unneed" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></span>
+  </div>
+  <div class="prog" id="gg-unprog" hidden></div>
+  <div class="msg" id="gg-unmsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
+  <div id="gg-usbbox" hidden>
+    <div class="note next"><span data-i18n="goggles.restore_what">Undoes this program's USB driver change on this PC, so DJI Assistant 2 can use the goggles again.</span></div>
+    <div class="bar">
+      <button class="btn" type="button" id="gg-usb" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#usb"/></svg><span data-i18n="goggles.restore_btn">Give the USB driver back to DJI</span></button>
+    </div>
+    <div class="prog" id="gg-usbprog" hidden></div>
+    <div class="msg" id="gg-usbmsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
+  </div>
+  <div class="msg" id="gg-taken" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
+  </div>
+  <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="goggles.stop_the_stream_to_change_these">Stop the stream to change these.</span></p>
+  </fieldset>
+</div>
 <script>
 (function(){
   'use strict';
   const $ = id => document.getElementById(id);
   const sec = $('scr-goggles') || document.querySelector('[data-screen="goggles"]');
   const IDLE = ['checking', 'nogoggles', 'ready', 'ended', 'error'];   // no session: the table and the boxes
-  const MINE = ['bridge', 'n3_report', 'n3_stream', 'n3_analog'];
+  const MINE = ['bridge', 'n3_report', 'n3_stream', 'n3_analog', 'uninstall', 'restore_usb'];
   const N3 = 'zv300';
   const CONSENT = 'goggles2_needs_consent';      // = gui/texts.CONSENT_CODE
   const WAIT_S = 20;          // the start's own progress gives way to the status progress, at the latest after this
@@ -167,7 +197,7 @@
   const IC = {gg: 'goggles', ok: 'check', exp: 'warn', no: 'error', info: 'info', usb: 'usb', svc: 'settings', bad: 'warn'};
   const SUPPORT = {receiver: [ggl.t('goggles.supported'), 'ok', IC.ok], bridge: [ggl.t('goggles.experimental'), 'exp', IC.exp],
     refused: [ggl.t('goggles.not_supported'), 'no', IC.no], unknown: [ggl.t('goggles.model_read_at_start'), '', IC.info]};
-  let api = null, cur = null, busy = false, moves = 0, wake = null, screensRead = false;
+  let api = null, cur = null, many = false, taken = false, busy = false, moves = 0, wake = null, screensRead = false;
 
   function icon(name){
     const s = document.createElementNS(SVG, 'svg'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
@@ -199,6 +229,8 @@
     const devs = r.devices || [];
     // the row in use: the chosen one, or the only one on USB (the program takes it)
     cur = devs.find(d => d.selected) || (devs.length === 1 ? devs[0] : null);
+    many = devs.length > 1; taken = r.taken === true;
+    $('gg-usbbox').hidden = r.usb_restore !== true;
     const body = $('gg-rows'); body.replaceChildren();
     devs.forEach(d => {
       const tr = document.createElement('tr');
@@ -263,6 +295,28 @@
     // 181-n3 (B-063): no firmware pick, no start; the pick goes to the backend gate before anything is sent
     $('gg-n3stream').disabled = !$('gg-n3streamack').checked || !$('gg-n3fw').value || !idle;
     $('gg-n3analog').disabled = !$('gg-n3analogack').checked || !$('gg-n3fw').value || !idle;   // 181-n3-onebutton
+    removal(idle);
+  }
+  // 1.10.3: the files are on a Goggles 3 only, so its button needs one in use and says what is missing. The USB driver is
+  // this PC's: its button needs no goggles here (the step itself says when it found none). Neither beside another use.
+  function removal(idle){
+    const g3 = !!(cur && cur.path === 'receiver');
+    $('gg-uninstall').disabled = !g3 || !idle || taken;
+    $('gg-usb').disabled = !idle || taken || (many && !cur);      // two pairs, none chosen: which one is not ours to guess
+    say('gg-unneed', g3 ? '' : cur ? ggl.t('goggles.uninstall_only_g3') : many ? ggl.t('goggles.click_a_row_to_choose_the') : ggl.t('goggles.uninstall_connect'));
+    say('gg-taken', taken ? ggl.t('goggles.removal_taken') : '');
+  }
+  // the question first, a no starts nothing; then the same start as every box here. The session card at the top of this
+  // screen takes over with its progress, and the end card there shows the result: scroll to it
+  function remove(btn, title, body, yes, prog, msg, call){
+    say(msg, '');
+    return ggl.ask(title, body, yes, 'goggles.cancel', 'check').then(sure => {
+      if (sure !== true) return;
+      const started = begin(btn, prog, ggl.t('shell.starting'), () => Promise.resolve(call((cur && cur.selected && cur.bus_name) || null))
+        .then(r => { if (r && r.ok) window.scrollTo(0, 0); return r; }), msg);
+      buttons();                       // the other removal waits too
+      return started;
+    });
   }
   function refresh(){ return api ? Promise.resolve(api.goggles.devices()).then(render, e => say('gg-listmsg', String(e), true)) : Promise.resolve(); }
   function choose(tr, name){
@@ -297,7 +351,7 @@
   ggl.on('state', ev => {
     const s = ev.state, p = ev.status || {};
     if (IDLE.indexOf(s) < 0) { moves++; if (wake) wake(); }
-    if (s === 'starting') { $('gg-end').hidden = true; say('gg-msg', ''); say('gg-n3msg', ''); say('gg-runmsg', ''); }
+    if (s === 'starting') { $('gg-end').hidden = true; say('gg-msg', ''); say('gg-n3msg', ''); say('gg-runmsg', ''); say('gg-unmsg', ''); say('gg-usbmsg', ''); }
     if (s === 'picture') $('gg-pictext').textContent = p.text || ggl.t('goggles.the_goggles_are_showing_your_screen');
     if (s === 'error' && !$('gg-end').hidden) $('gg-endnext').hidden = false;
     buttons();
@@ -359,6 +413,10 @@
     });
     $('gg-n3fwhelp').addEventListener('click', e => ggl.act(e.currentTarget, () => api.goggles.n3_firmware_help())
       .then(r => { if (r && !r.ok) say('gg-n3streammsg', (r.error && r.error.text) || ggl.t('goggles.nothing_was_started'), true); }, () => {}));
+    $('gg-uninstall').addEventListener('click', e => remove(e.currentTarget, 'goggles.uninstall_ask_title',
+      'goggles.uninstall_ask_body', 'goggles.uninstall_btn', 'gg-unprog', 'gg-unmsg', name => api.home.uninstall(name)));
+    $('gg-usb').addEventListener('click', e => remove(e.currentTarget, 'goggles.restore_ask_title',
+      'goggles.restore_ask_body', 'goggles.restore_btn', 'gg-usbprog', 'gg-usbmsg', name => api.home.restore_usb(name)));
     $('gg-cancel').addEventListener('click', e => stop(e.currentTarget));
     $('gg-stop').addEventListener('click', e => stop(e.currentTarget));
     // the table follows plugging and unplugging while this screen is open and no session runs (PnP list only)

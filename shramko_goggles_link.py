@@ -1016,6 +1016,17 @@ def absent_text(chosen):
     return 'INFO  goggles: not connected right now (connect them and run the program)'
 
 
+BIND_ELEVATED_FLAG = '--bind-winusb'
+RESTORE_ELEVATED_FLAG = '--restore-usb-elevated'
+# The hidden copies with administrator rights that this program starts itself, while the copy that asked waits for them
+# and holds the one-copy guard. They never take that guard and nobody can press a key in them.
+ELEVATED_COPY_FLAGS = (BIND_ELEVATED_FLAG, RESTORE_ELEVATED_FLAG)
+
+
+def is_elevated_copy(argv):
+    return argv[:1] in ([f] for f in ELEVATED_COPY_FLAGS)
+
+
 def bind_winusb_elevated(argv):
     """Entry point of the elevated copy: `--bind-winusb <instance id> <model> <result file>`."""
     inst, model, result = argv[0], argv[1], argv[2]
@@ -1049,7 +1060,7 @@ def setup_winusb(instance_id, model, why):
         os.remove(result)
     except OSError:
         pass
-    args = ['--bind-winusb', instance_id, model, result]
+    args = [BIND_ELEVATED_FLAG, instance_id, model, result]
     if winpnp.is_admin():
         code = bind_winusb_elevated(args[1:])
     else:
@@ -1094,6 +1105,34 @@ def elevation_message(code, what):
     return 'Windows could not start the step with administrator rights, so %s.' % what
 
 
+def restore_usb_elevated():
+    """Entry point of the elevated copy of --restore-usb (1.10.3; until then it was a plain --restore-usb, which met the
+    one-copy guard of the copy that waits for it and ended with rc 3: nothing was ever restored without administrator
+    rights). Same check for DJI Assistant 2 as before; without the rights it does nothing, it never asks Windows again."""
+    import winpnp
+    start_log()
+    if not winpnp.is_admin():
+        say('The step with administrator rights started without them: nothing was changed.')
+        return 1
+    try:
+        assistant_gate(None)
+        return restore_usb()
+    except AssistantOpen as e:           # opened while Windows asked: the copy that waits says so (it may be updating)
+        say(str(e))
+        return ASSISTANT_OPEN_RC
+    except Exception as e:  # noqa: BLE001 - hidden: an error that asks "try again?" would wait here with nobody to answer
+        say('Not changed: %s' % e)
+        return 1
+
+
+def elevated_restore_args():
+    """The command line of the elevated copy. Windows gives it a fresh environment, so the goggles this copy works with
+    (`--goggles`, the window's table) go along by name; without it, it would choose again and could take the other pair."""
+    import winpnp
+    chosen = winpnp.SELECT['bus_name'] or os.environ.get('SHRAMKO_GOGGLES')
+    return [RESTORE_ELEVATED_FLAG] + (['--goggles', chosen] if chosen else [])
+
+
 def restore_usb():
     """Undo setup_winusb: give the goggles' control interface back to Windows' normal driver choice.
 
@@ -1110,7 +1149,8 @@ def restore_usb():
         say(restore_found_line(n))
     if not winpnp.is_admin():
         say(ELEVATION_WAIT_LINE)
-        code = winpnp.run_elevated(['--restore-usb'])
+        after_lines = []
+        code = winpnp.run_elevated(elevated_restore_args())
         if not isinstance(code, str):
             # The elevated copy runs hidden and logs to its own file: read the drivers again (read only) so
             # this window says what each found instance has now. The exit code below stays the elevated one.
@@ -1119,20 +1159,24 @@ def restore_usb():
             except Exception as e:  # noqa: BLE001
                 log_only('restore-usb: reading the drivers after the elevated step failed: %s' % e)
             else:
-                for line in restore_after_lines(nodes, after):
+                after_lines = restore_after_lines(nodes, after)
+                for line in after_lines:
                     say(line)
+        if code == ASSISTANT_OPEN_RC:
+            raise AssistantOpen(ASSISTANT_OPEN_TEXT)
         if code == 0:
-            say('Done. DJI Assistant 2 can use the goggles again.')
+            say(RESTORE_NO_DRIVER if any(NO_DRIVER_NOW in line for line in after_lines) else
+                'Done. DJI Assistant 2 can use the goggles again.')
         elif isinstance(code, str):
             say(elevation_message(code, 'nothing was changed'))
         else:
             say('Not changed: the step failed (exit code %s).' % code)
         return 0 if code == 0 else 1
     for n in nodes:
-        r = subprocess.run(['pnputil', '/remove-device', n['id']], capture_output=True)
+        r = subprocess.run([winpnp.system_tool('pnputil.exe'), '/remove-device', n['id']], capture_output=True)
         say(restore_removed_line(n, r.returncode))
     time.sleep(1.5)
-    subprocess.run(['pnputil', '/scan-devices'], capture_output=True)
+    subprocess.run([winpnp.system_tool('pnputil.exe'), '/scan-devices'], capture_output=True)
     time.sleep(4)
     after = winpnp.list_goggles()
     left = [n for n in after if n['mi'] == 4 and (n['service'] or '').upper() == 'WINUSB']
@@ -1141,6 +1185,9 @@ def restore_usb():
     return 1 if left else 0
 
 
+NO_DRIVER_NOW = '(driver now: none)'       # restore_after_lines: Windows found no driver of DJI for this interface
+RESTORE_NO_DRIVER = ('Done, but Windows has no DJI driver for the goggles now. '
+                     'That driver comes with DJI Assistant 2.')
 RESTORE_HOW = 'found by the goggles\' USB id VID_2CA3&PID_0020, its interface number and the WinUSB driver'
 
 
@@ -2463,8 +2510,12 @@ def main(argv=None, hooks=None):
     if isinstance(getattr(_dg, 'SESSION', None), dict):
         _dg.SESSION['stop_doubt'] = ''
     argv = dropped_video(sys.argv[1:] if argv is None else list(argv))   # contract 15: a dropped video plays in 360
-    if argv[:1] == ['--bind-winusb']:    # the hidden elevated copy: result goes to its file, no console (as 1.5.0)
+    if argv[:1] == [BIND_ELEVATED_FLAG]:    # the hidden elevated copy: result goes to its file, no console (as 1.5.0)
         raise SystemExit(bind_winusb_elevated(argv[1:]))
+    if argv[:1] == [RESTORE_ELEVATED_FLAG] and (len(argv) == 1 or (len(argv) == 3 and argv[1] == '--goggles')):
+        if len(argv) == 3:               # the other one: before the guard, which the copy that waits for it holds
+            os.environ['SHRAMKO_GOGGLES'] = argv[2]
+        raise SystemExit(restore_usb_elevated())
     if hooks is None:                    # the command line; the window's own session passes its hooks
         if window_start(argv):           # train GUI decision 2: the window is the default start on Windows
             import gui
@@ -2544,10 +2595,8 @@ def main(argv=None, hooks=None):
     hand_over.forget()                   # F3: an answer counts for one session (the window runs several in one process)
     sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
     # every mode from here on talks to the goggles: a question only for a person at a console: the window asks
-    # before it starts a session, and the hidden elevated copy of --restore-usb has nobody in front of it
-    import winpnp
-    elevated_restore = '--restore-usb' in argv and os.name == 'nt' and winpnp.is_admin()
-    assistant_gate(None if hooks is not None or elevated_restore else console_person())
+    # before it starts a session (the hidden elevated copy of --restore-usb never comes here: restore_usb_elevated)
+    assistant_gate(None if hooks is not None else console_person())
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
         if hooks is None:
             raise SystemExit(n3_report_mode())
@@ -4446,13 +4495,13 @@ def _run_end(code):
     trouble = trouble_reasons(LOG['path']) if LOG['path'] and FB['state'] is not None else []
     if trouble and not code:
         feedback_end(code, trouble)
-    offer = (LOG['path'] and FB['state'] is not None and sys.argv[1:2] != ['--bind-winusb']
+    offer = (LOG['path'] and FB['state'] is not None and not is_elevated_copy(sys.argv[1:])
              and _stdin_is_console())
     if offer and (code or trouble) and code not in (SECOND_COPY_RC, ASSISTANT_OPEN_RC):
         goggles_end_state()          # d2: main thread, after main() returned, BEFORE _stop_bundled_adb (ADV-19 B3)
     _stop_bundled_adb()
     closed = False
-    if code == SECOND_COPY_RC and sys.argv[1:2] != ['--bind-winusb']:
+    if code == SECOND_COPY_RC and not is_elevated_copy(sys.argv[1:]):
         # contract 5: nothing went wrong here; no report hint, nothing to press; an own window closes by itself
         closed = True
         if _console_read():
@@ -4462,9 +4511,9 @@ def _run_end(code):
                 pass
     elif code == ASSISTANT_OPEN_RC:
         closed = True              # nothing to report; a person at the console reads the lines first
-        if _console_read():
+        if _console_read() and not is_elevated_copy(sys.argv[1:]):      # the hidden copy has nobody to press Enter
             _press_enter()
-    elif code and sys.argv[1:2] != ['--bind-winusb']:
+    elif code and not is_elevated_copy(sys.argv[1:]):
         if LOG['path']:
             say('\nA report of this run was saved here:\n  %s' % LOG['path'])
             if offer:
@@ -4476,7 +4525,7 @@ def _run_end(code):
         closed = True
     elif trouble and offer:
         closed = report_offer('trouble', OFFER_TROUBLE % ', '.join(trouble), 'stopped')    # (b)
-    if not closed and CONSOLE['state'] == 'allocated' and CONSOLE['stdout'] and sys.argv[1:2] != ['--bind-winusb']:
+    if not closed and CONSOLE['state'] == 'allocated' and CONSOLE['stdout'] and not is_elevated_copy(sys.argv[1:]):
         _press_enter()      # train GUI decision 2: a console this run allocated does not vanish before it is read
 
 

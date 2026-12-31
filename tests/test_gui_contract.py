@@ -17,8 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PLANNED = {
     'home': {'start': '(self, opts)', 'stop': '(self)', 'status': '(self)', 'stats': '(self)',
              'environment': '(self)', 'monitors': '(self)', 'get_settings': '(self)',
-             'set_settings': '(self, values)', 'about': '(self)', 'uninstall': '(self)',
-             'restore_usb': '(self)', 'open_logs': '(self)',
+             'set_settings': '(self, values)', 'about': '(self)',
+             'uninstall': '(self, goggles=None)', 'restore_usb': '(self, goggles=None)',        # 1.10.3: the table's choice
+             'open_logs': '(self)',
              'quality_plan': '(self, preset)',                                     # u161-quality B1 item 1 (lead 28)
              'close_assistant': '(self, end_background)',                          # 13.12: only after the person's yes
              'pause_analog': '(self, consent)'},                                   # 172-keep-screen: the yes to P1
