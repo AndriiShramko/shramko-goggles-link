@@ -133,7 +133,15 @@ def main(argv=None):
             except (ValueError, OSError):
                 pass
     if not a.no_load:
-        proc = subprocess.Popen(load_command(a.ffmpeg, device, a.seconds))
+        try:
+            proc = subprocess.Popen(load_command(a.ffmpeg, device, a.seconds))
+        except FileNotFoundError:
+            print(
+                'FFmpeg was not found: %s. Install it or use --ffmpeg PATH.'
+                % a.ffmpeg,
+                file=sys.stderr,
+            )
+            return 1
         _assign_to_job(jobh, proc)
         # hard limit even if the loop is stuck: budget + GRACE_S
         watchdog = threading.Timer(a.seconds + GRACE_S, stop_child, (proc,))
