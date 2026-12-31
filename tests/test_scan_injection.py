@@ -356,9 +356,10 @@ def test_a_file_that_cannot_be_read_as_text_is_hard(tmp_path):
 
 def test_what_can_act_in_an_excluded_folder_is_a_notice(tmp_path):
     odd = {b'docs/wip/CLAUDE.md': BAD, b'docs/wip/.claude/settings.json': BAD, b'docs/wip/link': ('120000', b'../../README.md'),
-           b'docs/wip/tool.bin': b'\0\1', b'docs/wip/run.ps1': BAD, b'docs/wip/run': ('100755', BAD),
-           b'docs/wip/.gitattributes': b'* -diff\n', b'tests/fixtures/scan/test_x.py': BAD}
-    repo = two_commits(tmp_path, {**R, b'docs/wip/run': BAD}, {**R, **odd, b'docs/wip/plan.md': BAD})
+           b'docs/wip/tool.bin': b'\0\1', b'docs/wip/run.ps1': BAD, b'docs/wip/run.md': ('100755', BAD),
+           b'docs/wip/.gitattributes': b'* -diff\n', b'tests/fixtures/scan/test_x.py': BAD, b'docs/wip/Makefile': BAD,
+           b'docs/wip/x.yml': BAD, b'docs/wip/.cursorrules': BAD, b'docs/wip/GEMINI.md': BAD, b'docs/wip/CLAUDE.local.md': BAD}
+    repo = two_commits(tmp_path, {**R, b'docs/wip/run.md': BAD}, {**R, **odd, b'docs/wip/plan.md': BAD, b'docs/wip/log.TXT': BAD})
     rc, hard, notes = found(repo)
     assert rc == 0 and not hard, hard
     assert sorted(n.split(':')[0][len('NOTICE '):].encode() for n in notes) == sorted(odd), notes
@@ -371,6 +372,34 @@ def test_files_that_steer_git_are_a_notice_and_a_link_named_like_a_steering_fold
     assert sorted(n.split(':')[0][len('NOTICE '):].encode() for n in notes) == sorted(odd), notes
 
 
+def test_every_new_or_changed_link_is_a_notice(tmp_path):
+    to = b'docs/wip/plan.md'
+    base = {**R, to: BAD, b'was.md': to, b'moved': ('120000', b'README.md'), b'gone': ('120000', to), b'same': ('120000', to)}
+    head = {**R, to: BAD, b'was.md': ('120000', to), b'moved': ('120000', to), b'same': ('120000', to), b'a/new': ('120000', to)}
+    rc, hard, notes = found(two_commits(tmp_path, base, head))
+    assert rc == 0 and not hard, hard
+    assert [n.split(':')[0] for n in notes] == ['NOTICE a/new', 'NOTICE moved', 'NOTICE was.md'], notes
+    assert all('symbolic link' in n for n in notes), notes
+
+
+def test_the_letter_case_of_a_name_hides_no_notice_and_skips_no_more(tmp_path):
+    odd = {b'claude.md': b'plain\n', b'a/.Claude/x.json': b'{}\n', b'a/.GitAttributes': b'*.md text\n', b'.GITMODULES': b'\n',
+           b'Scripts/Gates.py': b'print(0)\n', b'docs/wip/Claude.md': BAD, b'docs/wip/.Claude/x.md': BAD, b'Docs/Wip/x.py': BAD}
+    rc, hard, notes = found(two_commits(tmp_path, R, {**R, **odd, b'DOCS/wip/x.md': BAD}))
+    assert rc == 1 and [h.split(': ')[0] for h in hard] == ['HARD   DOCS/wip/x.md:1', 'HARD   Docs/Wip/x.py:1'], hard
+    assert sorted(n.split(':')[0][len('NOTICE '):].encode() for n in notes) == sorted(odd), notes
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='only Windows looks for a program in the current folder')
+def test_git_is_not_taken_from_the_folder_that_is_scanned(tmp_path):
+    repo = two_commits(tmp_path, R, {**R, b'a.md': BAD})
+    shutil.copyfile(os.path.join(os.environ['SystemRoot'], 'System32', 'hostname.exe'), os.path.join(repo, 'git.exe'))
+    env = {k: v for k, v in os.environ.items() if k.lower() != 'nodefaultcurrentdirectoryinexepath'}
+    r = subprocess.run([sys.executable, '-X', 'utf8', SCAN, '--diff', 'HEAD~1...HEAD'], check=False, cwd=repo, env=env,
+                       capture_output=True, text=True, encoding='utf-8')
+    assert r.returncode == 1 and 'HARD   a.md:1: agent-phrase' in r.stdout, (r.returncode, r.stdout, r.stderr)
+
+
 def test_a_range_that_compares_nothing_is_an_error(tmp_path):
     repo = two_commits(tmp_path, R, {**R, b'a.md': BAD})
     for rng in ('...HEAD', 'HEAD~1...', '..HEAD', '...', '', 'HEAD', 'HEAD...HEAD~1', 'nosuch...HEAD'):
@@ -380,7 +409,7 @@ def test_a_range_that_compares_nothing_is_an_error(tmp_path):
 
 
 def test_the_name_of_a_file_is_read_and_stays_on_one_line_of_the_log(tmp_path):
-    repo = two_commits(tmp_path, R, {**R, BAD.strip() + b'md': b'plain\n', b'docs/wip/' + BAD.strip(): b'plain\n',
+    repo = two_commits(tmp_path, R, {**R, BAD.strip() + b'md': b'plain\n', b'docs/wip/' + BAD.strip() + b'md': b'plain\n',
                                      b'.claude/x\n::error::y\rscan_injection: 0 hard': b'plain\n'})
     rc, out = run('--diff', 'HEAD~1...HEAD', cwd=repo)
     assert rc == 1 and len(lines(out, 'HARD')) == 2 and all(':0: agent-phrase' in h for h in lines(out, 'HARD')), out
@@ -411,22 +440,28 @@ def ci_step(name):
     return head, '\n'.join(ln[10:] for ln in body.splitlines() if ln.startswith(' ' * 10)) + '\n'
 
 
-def test_ci_judges_a_pull_request_with_the_scanner_of_its_base(tmp_path):
+def test_ci_judges_a_pull_request_with_the_scanner_of_main(tmp_path):
     bash = shutil.which('bash')
     if not bash or (os.name == 'nt' and os.path.normcase(bash).endswith(os.path.normcase(r'system32\bash.exe'))):
         pytest.skip('needs bash, on Windows that of Git (as in test_ci_dco.py)')
-    head, script = ci_step('G6 with the scanner of the base commit')
+    head, script = ci_step('G6 with the scanner of main')
     assert "if: github.event_name == 'pull_request'" in head and '${{' not in script
+    assert 'timeout-minutes: 5\n' in head and "NoDefaultCurrentDirectoryInExePath: '1'\n" in head, head
     with open(SCAN, 'rb') as f:
         ours = f.read()
     name = b'scripts/scan_injection.py'
     ci = {'GATE_BASE': 'HEAD~1', 'RUNNER_TEMP': str(tmp_path)}
     exe = os.path.dirname(sys.executable) + os.pathsep
-    for i, (base, change, want) in enumerate((({**R, name: ours}, {name: b'print(0)\n', b'a.md': BAD}, 1),
-                                              ({**R, name: ours}, {b'a.md': b'plain\n'}, 0),
-                                              (R, {name: ours, b'a.md': b'plain\n'}, 128))):
+    weak = {**R, name: b'print(0)\n'}                           # what the base branch and the pull request hold
+    for i, (main, change, want) in enumerate((({**R, name: ours}, {b'a.md': BAD}, 1), ({**R, name: ours}, {b'a.md': b'plain\n'}, 0),
+                                              (R, {name: ours, b'a.md': b'plain\n'}, 128), (None, {b'a.md': BAD}, 1))):
         (tmp_path / str(i)).mkdir()
-        repo = two_commits(tmp_path / str(i), base, {**base, **change})
+        repo = two_commits(tmp_path / str(i), weak, {**weak, **change})
+        if main is None:                                        # not fetched yet: the repository before this one has it
+            put(repo, 'remote', 'add', 'origin', str(tmp_path / '0' / 'r'))
+            put(str(tmp_path / '0' / 'r'), 'update-ref', 'refs/heads/main', 'refs/remotes/origin/main')
+        else:
+            put(repo, 'update-ref', 'refs/remotes/origin/main', put(repo, 'commit-tree', tree(repo, main), '-m', 'main'))
         r = subprocess.run([bash, '--noprofile', '--norc', '-eo', 'pipefail', '-c', script], cwd=repo, check=False,
                            capture_output=True, text=True, encoding='utf-8',
                            env={**os.environ, **ci, 'PATH': exe + os.environ['PATH']})
@@ -434,9 +469,9 @@ def test_ci_judges_a_pull_request_with_the_scanner_of_its_base(tmp_path):
         assert want != 1 or 'HARD   a.md:1: agent-phrase' in r.stdout, r.stdout
 
 
-def test_ci_runs_the_scanner_of_the_base_before_anything_of_the_pull_request():
+def test_ci_runs_the_scanner_of_main_before_anything_of_the_pull_request():
     with open(os.path.join(ROOT, '.github', 'workflows', 'ci.yml'), encoding='utf-8') as f:
         text = f.read()
-    at = [text.index(f'- name: {n}\n') for n in ('Base for G6', 'G6 with the scanner of the base commit', 'Tools')]
+    at = [text.index(f'- name: {n}\n') for n in ('Base for G6', 'G6 with the scanner of main', 'Tools')]
     assert at == sorted(at)
     assert not [ln for ln in text.splitlines() if ln.strip().startswith('pull_request_target')]

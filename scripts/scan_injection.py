@@ -7,9 +7,9 @@ Two output classes:
           bidirectional Unicode, pipe-to-shell installs (a download piped into sh), new or changed
           binary files, files that are not UTF-8, submodules. File names are read like lines.
           Any hard finding -> exit code 1.
-  NOTICE  edits to agent-steering files (CLAUDE.md, AGENTS.md, AGENT_SETUP.md, llms.txt,
-          .claude/, .github/), to git's own settings files (.gitattributes, .gitmodules, .lfsconfig)
-          and to this gate itself. Exit code stays 0; the lead signs these off by hand.
+  NOTICE  edits to agent-steering files (STEERING_NAMES and STEERING_DIRS below), to git's own settings
+          files (.gitattributes, .gitmodules, .lfsconfig) and to this gate itself, in any letter case;
+          new and changed symbolic links. Exit code stays 0; the lead signs these off by hand.
 
 A new or changed binary file is a notice instead of a hard finding only when the lead has looked at
 that very file: its path and SHA-256 stand in scripts/reviewed-binaries.txt. Other bytes under the
@@ -20,12 +20,12 @@ Usage:
   python -X utf8 scripts/scan_injection.py FILE [FILE ...]             # whole files
 
 In --diff mode only added lines are scanned, and the text under tests/fixtures/scan/ and docs/wip/
-is not (fixtures hold the bad samples on purpose; plan files quote phrases): there only steering
-files, symbolic links, binaries and executable code are named, as notices. Files given by name are
-always scanned in full. A range that cannot be read to the end is an error, never a pass.
+is not (fixtures hold the bad samples on purpose; plan files quote phrases): there every file that is
+not plain .md or .txt is named, as a notice. Files given by name are always scanned in full. A range
+that cannot be read to the end is an error, never a pass.
 Plain stdlib; never touches devices.
 
-CI judges a pull request with the scanner of its base commit (.github/workflows/ci.yml), which cannot
+CI judges a pull request with the scanner of main (.github/workflows/ci.yml), which cannot
 stop a pull request that edits ci.yml itself: that is why ci.yml, gates.py and this scanner are gate
 files that the lead reviews with main's copy run locally.
 """
@@ -33,19 +33,25 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+# On Windows a program is looked for in the current folder first: `git` is never taken from the tree that is scanned.
+os.environ['NoDefaultCurrentDirectoryInExePath'] = '1'
+
 SKIP_PREFIXES = ('tests/fixtures/scan/', 'docs/wip/')
 
-STEERING_NAMES = {'CLAUDE.md', 'AGENTS.md', 'AGENT_SETUP.md', 'llms.txt'}
+# In lower case: disks of Windows and macOS do not tell the case of a name apart.
+STEERING_NAMES = {'claude.md', 'claude.local.md', 'agents.md', 'agent_setup.md', 'gemini.md', 'llms.txt',
+                  '.cursorrules', '.mcp.json'}
 STEERING_DIRS = ('.claude/', '.github/')
 GIT_SETTINGS = {'.gitattributes', '.gitmodules', '.lfsconfig'}
 REVIEWED = 'scripts/reviewed-binaries.txt'
 GATE_FILES = {'scripts/scan_injection.py', 'scripts/gates.py', REVIEWED}
-CODE = ('.py', '.sh', '.ps1', '.bat', '.cmd', '.js', '.exe', '.dll')
+PLAIN = ('.md', '.txt')
 LINK, EXECUTABLE, SUBMODULE = '120000', '100755', '160000'      # git's file modes
 
 # Hidden and direction-changing code points: zero-width, bidi embeddings/overrides/isolates and the
@@ -77,12 +83,12 @@ _PIPE_SHELL = re.compile(
 
 
 def is_skipped(path: str) -> bool:
-    """`path` is a name as git gives it: there only '/' parts folders."""
+    """`path` is a name as git gives it: only '/' parts folders, and another letter case is another folder."""
     return path.startswith(SKIP_PREFIXES)
 
 
 def is_steering(path: str) -> bool:
-    p = path.replace('\\', '/')
+    p = path.replace('\\', '/').lower()
     if p.rsplit('/', 1)[-1] in STEERING_NAMES:
         return True
     return any(('/' + d) in f'/{p}/' for d in STEERING_DIRS)
@@ -92,9 +98,10 @@ def path_notice(path: str) -> str:
     """Why a change of this file always needs the lead's eyes, or ''."""
     if is_steering(path):
         return 'agent-steering file changed'
-    if path in GATE_FILES:
+    p = path.replace('\\', '/').lower()
+    if p in GATE_FILES:
         return 'gate file changed'
-    if path.replace('\\', '/').rsplit('/', 1)[-1] in GIT_SETTINGS:
+    if p.rsplit('/', 1)[-1] in GIT_SETTINGS:
         return 'git settings file changed'
     return ''
 
@@ -280,6 +287,8 @@ def scan_diff(rng: str, repo: str = '.'):
             hard.append((name.decode('utf-8', errors='backslashreplace'), 0, 'path', 'the name of the file is not UTF-8'))
             continue
         why = path_notice(path)
+        if mode == LINK:                        # never a removed one: its new mode is 000000
+            why = f'{why}, a symbolic link' if why else 'symbolic link added or changed'
         if why:
             notices.append((path, why))
         if status == 'D':
@@ -292,11 +301,12 @@ def scan_diff(rng: str, repo: str = '.'):
         bad = unreadable(data)
         if not bad and status == 'A' and counts.get(name) == b'-':
             bad = 'binary', 'binary file'       # .gitattributes calls it binary
-        if is_skipped(path):
-            what = ('symbolic link' if mode == LINK else bad[1] if bad else
-                    'executable code' if mode == EXECUTABLE or path.lower().endswith(CODE) else '')
+        if not why and path.lower().startswith(SKIP_PREFIXES):
+            what = (bad[1] if bad else 'executable file' if mode == EXECUTABLE else
+                    '' if path.lower().endswith(PLAIN) else 'file other than .md and .txt')
             if what:
                 notices.append((path, f'{what} in a folder whose text is not scanned'))
+        if is_skipped(path):
             continue
         if new == old:                          # only its mode changed
             continue
