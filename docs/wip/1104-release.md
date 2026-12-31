@@ -17,7 +17,7 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
 - [x] version 1.10.4: `__version__`, README, `docs/STATUS.md`, `llms.txt`; code comments that named 1.10.3 or 1.10.2 for work that goes
   out now (`AGENTS.md` names no version)
 - [x] `CONTRIBUTORS.md`: 13 new lines, `gui/ui/community/snapshot.json` built anew
-- [x] release notes [1104-notes.md](1104-notes.md), the page `docs/releases/1.10.4.md`, the update feed's next file `1104-latest.json`
+- [x] release notes [1104-notes.md](1104-notes.md), the page `docs/releases/1.10.4.md`, the update feed's next file `1104-latest.json.txt`
 - [ ] the lead: the two `LIVE-` lines of the notes; then push, pull request, installer
 
 ## Conflicts and how they were solved
@@ -48,7 +48,7 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
 
 - `docs/releases/1.10.4.md` is the text of `1104-notes.md` with one difference: in the place of the two `LIVE-` lines it links to the
   release page. A change in one of them goes into the other too.
-- `1104-latest.json` is the next `latest.json` of the branch `update-feed` (serial 35). It passed `tools/update_feed_check.py` against
+- `1104-latest.json.txt` is the next `latest.json` of the branch `update-feed` (serial 35). It passed `tools/update_feed_check.py` against
   serial 34. Set its date to the day of the release. The window has no other "what is new" text, and it shows these lines in
   English as they are: the feed has no languages.
 - Canaill51 is Core on the code ladder now, by the ladder's own rule (12 contributions to the code).
@@ -59,7 +59,9 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
 
 - N3, Start with a locked screen: the program now says why no encoder could take the screen, instead of starting blind. Up to 1.10.3
   it started with the first encoder that could encode a made-up picture, and no picture came (`orchestrator/n3_encode.py`
-  `detect()`, from Mative21's commits). The reason of each encoder is in the run log; nothing is started on the goggles.
+  `detect()`, from Mative21's commits). The reason of each encoder is in the run log. The chain asks for
+  the encoder after it has turned developer access on: run on the made goggles of `test_n3_screen_twin.py`, no receiver is copied and
+  the goggles' own screen is not stopped, but "Nothing was changed on the goggles" in the message is not quite exact.
 - Goggles 3 on NVIDIA with a 1920x1080 screen: right colours, from a second FFmpeg file. When Windows or a virus scanner does not let
   that file start, the published FFmpeg runs the same chain with the colours of 1.10.3, and the log says so. Not covered: a file
   that starts in the test and is refused later in the same session.
@@ -80,6 +82,8 @@ Chrome only, no real adb, 2 processes, goggles-bridge at its pinned commit. Logs
   timing, alone 3 of 3 green (`test_186_queue_freeze`, `test_bridge_b082_capture_restart`, `test_native_helper_lines`); `test_b135` (the
   merge: 15 languages, repaired); `test_window_texts_170` (ours: `train/1104` had not listed two N3 texts, repaired by
   `lane/1104-review-fixes`). `test_1103_stay_on` (the merge, 15 languages) was found and repaired while it ran.
+- At the version commit 55e5d008: the 59 test files that name the version, the contributors, the board, the texts, the feed or a changed
+  comment: 1663 passed, 44 skipped, 0 failed. G1, G3, G6 (0 hard), LINKS passed; ruff passed.
 - Not run: goggles, a real encoder on a graphics card, the installer build and with it the real second FFmpeg, the Swift app, the
   WebView2 window, the workflow change on GitHub. The Hindi texts are a machine translation that no speaker has read.
 
@@ -87,3 +91,5 @@ Chrome only, no real adb, 2 processes, goggles-bridge at its pinned commit. Logs
 
 Most turns went to waiting for two whole runs (42 and 40 minutes) and to following lanes that came in while they ran: one whole run after the
 last merge would have been enough. A language count written as a number cost a failure in two tests: count the files.
+Release texts: most turns went to proving sentences of the notes. The lane files say what changed and which test shows it, so they were
+the fastest source; two sentences of the lane files were not exact and needed the code or a run.

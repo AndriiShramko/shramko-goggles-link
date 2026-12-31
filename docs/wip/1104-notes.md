@@ -12,7 +12,7 @@ Repairs, mostly for things that owners told us about. 27 pull requests from 16 p
 ## DJI Goggles N3
 
 - The window follows the picture. Before, it could stay at "Looking for the goggles", step 1 of 5, while the picture was already there.
-- When no encoder of your PC can take the screen, for example because the screen is locked, Start stops, starts nothing on the goggles, and the log gives the reason for each one. Before, it could start and send no picture.
+- When no encoder of your PC can take the screen, for example because the screen is locked, Start stops before it touches the goggles' own screen, and the log gives the reason for each one. Before, it could start and send no picture.
 - Intel graphics where the direct way fails, such as HD Graphics 620: better colours and sharper text.
 
 ## DJI Goggles 2 and Integra
