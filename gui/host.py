@@ -576,19 +576,37 @@ class Program:
         self.done = threading.Event()
         self.closed = threading.Event()        # Desktop.closing() returned: the window may close now
         self._closing = threading.Lock()
+        self._asked = False                    # lane 1103: the close question stands (analog writes to the goggles)
 
     # S1: the window close. The first close starts the stop on a thread and keeps the window open (it shows
     # "Stopping..."), then closes it; Desktop.closing() runs Session.clean_stop('window') once.
     def on_closing(self):
         if self.closed.is_set():
             return True
+        if not self._closing.locked() and analog_writing():
+            # lane 1103: goggles that lose power now may never start again, so the window asks and says why
+            self._asked = True
+            self.bus.emit('close_ask', {})
+            return False
+        self._start_close()
+        return False
+
+    def _start_close(self):
         if self._closing.acquire(blocking=False):
             threading.Thread(target=self._close_after_stop, name='ggl-close', daemon=True).start()
-        return False
+
+    def close_answer(self, yes):
+        """The answer to `close_ask`. Yes: the usual close, which waits until the run has ended and never ends it."""
+        asked, self._asked = self._asked, False
+        if asked and yes is True:
+            self._start_close()
 
     def _close_after_stop(self):
         try:
-            self._exit_stop('window', self.desktop.closing)
+            try:
+                self._exit_stop('window', self.desktop.closing)
+            finally:
+                analog_over()               # whatever the stop raised: never closed over a write
         finally:
             self.closed.set()
             self.quit()
@@ -621,12 +639,16 @@ class Program:
             receive_closing(self.desktop)
 
     def on_gone(self, why):
-        """Fallback: the page was closed (beacon) or stopped polling: the same as the window close."""
-        self.on_closing()
+        """Fallback: the page was closed (beacon) or stopped polling: the same as the window close. Nobody is left to ask
+        (the page asks by itself, `beforeunload`); the exit waits for an analog run as always."""
+        self._start_close()
 
     def on_signal(self, signum, _frame=None):
         try:
-            self._exit_stop('signal')
+            try:
+                self._exit_stop('signal')
+            finally:
+                analog_over()
         finally:
             self.closed.set()
             self.quit()
@@ -716,6 +738,7 @@ def build(argv, guard=None, core=None):
                          update=update, analog=analog_panel(bus), receive=receive_api(session, bus), moves=moves,
                          argates=argates)
     program = Program(session, desktop, bus)
+    wire_analog_close(program)
     program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
     home._devices = lambda: program.devices   # U5: Home's Start reads this watch's listing (None: no listing)
     return program
@@ -766,6 +789,34 @@ def analog_closing():
         return analog.closing()
     except Exception:  # noqa: BLE001
         return False
+
+
+def analog_writing():
+    """Lane 1103: the analog package writes to the goggles' system memory now. Never raises."""
+    try:
+        from gui import analog
+        return analog.writing_now()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def analog_over():
+    """Lane 1103, the last step of every close of the window: it stays until no analog run writes and the minute after a
+    NOT SURE is over (gui/analog.py AnalogApi.wait_over). Never raises."""
+    try:
+        from gui import analog
+        analog.wait_over()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def wire_analog_close(program):
+    """The page's answer to `close_ask` (jsapi analog.close_window) goes to this window."""
+    try:
+        from gui import analog
+        analog.set_close_answer(program.close_answer)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class ShutdownBlock:

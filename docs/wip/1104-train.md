@@ -12,7 +12,7 @@ no squash. No version bump here. Not pushed. Nothing here was run on goggles.
 - [x] #528 `lane/1103-intel-size` 13b93a4e (B-139)
 - [x] #529 `lane/1103-wtfos-words` 2e97904b (B-135)
 - [x] #512 `lane/1103-tg050-status` b9fd394c
-- [ ] #519 `lane/1103-window-log` 839e2df8
+- [x] #519 `lane/1103-window-log` 839e2df8
 - [ ] #523 `lane/1103-remove-button` 6f87b3a7
 - [ ] `train/1102` 5a2630ba (B-132, B-133, B-134, browser time limit)
 - [ ] whole suite and gates against `origin/main`

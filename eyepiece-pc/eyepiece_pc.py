@@ -2812,9 +2812,10 @@ def flow_numbers(enc, drops, sent, dt, asked_fps, mbit):
 
 
 def flow_line(w):
-    return ('%s frame bytes avg %d max %d key %d budget %d | captured %.1f/%d fps sent %.1f | dropped late %d '
+    at = w.get('at')                # lane 1103: seconds since the run's first connection began (LoopTurns.at)
+    return ('%s%s frame bytes avg %d max %d key %d budget %d | captured %.1f/%d fps sent %.1f | dropped late %d '
             'chain %d over-cap %d first-key %d goggles %d | encoder skips not counted'
-            % (FLOW_PREFIX, w['avg'], w['max'], w['key'], w['budget'], w['frames'] / w['dt'], w['asked'],
+            % (FLOW_PREFIX, '' if at is None else ' at %.1f s |' % at, w['avg'], w['max'], w['key'], w['budget'], w['frames'] / w['dt'], w['asked'],
                w['sent'] / w['dt'], w['late'], w['chain'], w['cap'], w['first_key'], w['goggles']))
 
 
@@ -2848,6 +2849,55 @@ def low_rate_line(w, cause):
         LOW_RATE_PREFIX, round(reach), w['asked'], why)
 
 
+LOOP_GAP_S = 2.0            # the send loop turns twice a second by itself (FreshQueue.get(0.5)): more is a stall
+
+
+class LoopTurns:
+    """Lane 1103: "did the PC stall before the disconnect". The send loop's own times: `at()` for the counters line, and
+    one line for every time between two turns over LOOP_GAP_S. Two clock reads a turn, no thread. The line starts as
+    the low-rate line does, for the reasons in freeze_line: always in the log and so in the report, never progress for
+    the watchdog, nothing new in the window."""
+
+    def __init__(self, t0, clock=time.monotonic):
+        self.t0, self.clock = t0, clock
+        self.last = self.waits = clock()
+
+    def at(self, now):
+        return now - self.t0
+
+    def wait(self):
+        """Right before FreshQueue.get."""
+        self.waits = self.clock()
+
+    def turn(self):
+        """Right after it: the line for the gap since the turn before, or None."""
+        now = self.clock()
+        waiting = now - self.waits > LOOP_GAP_S and self.waits - self.last <= LOOP_GAP_S
+        if waiting:
+            self.last = self.waits      # the work before that wait is not the PC's silence
+        return self._line(now, waiting)
+
+    def end(self):
+        """The loop has ended: the line for a gap that no further turn can tell (a write that failed after it)."""
+        return self._line(self.clock(), False)
+
+    def skip(self):
+        """A restart of the encoder has its own lines: its time is no gap."""
+        self.last = self.clock()
+
+    def _line(self, now, waiting):
+        """`waiting`: the time went by in a wait that ends after half a second on a PC that runs, so it was the PC.
+        Else (or when the work before that wait was long too) it went by in the loop's work, most of all in the write to the goggles: goggles that take no data hold that
+        up on a PC that is well (the usual lost link), so the line names no side."""
+        last, self.last = self.last, now
+        if now - last <= LOOP_GAP_S:
+            return None
+        return '%s %s for %.1f s, from %.1f s to %.1f s%s.' % (
+            LOW_RATE_PREFIX, 'the PC did not answer' if waiting else 'the send loop stood still', now - last,
+            self.at(last), self.at(now),
+            '' if waiting else ', in a write to the goggles or in other work: the PC or the goggles can be the cause')
+
+
 class FlowWatch:
     """Per session: turns the cumulative counters into 3 s windows; window() -> the lines to log."""
 
@@ -2861,8 +2911,8 @@ class FlowWatch:
         prev, self.prev[name] = self.prev.get(name, 0), cur
         return cur - prev if cur >= prev else cur          # a new queue or connection starts from 0
 
-    def window(self, stats, fq, dt, fps, mbit, judge=True):
-        """judge=False (paused, picture not confirmed yet): the counters line only, no cause."""
+    def window(self, stats, fq, dt, fps, mbit, judge=True, at=None):
+        """judge=False (paused, picture not confirmed yet): the counters line only, no cause. `at`: LoopTurns.at()."""
         fc = stats.get('flow_counters')
         enc = fc.take() if fc is not None else dict(frames=0, bytes=0, max_bytes=0, key_bytes=0)
         drops = dict(late=self._delta('late', getattr(fq, 'late_dropped', 0)),
@@ -2872,7 +2922,7 @@ class FlowWatch:
                      first_key=self._delta('first', stats.get('before_first_key_dropped', 0)),
                      goggles=self._delta('goggles', stats.get('dropped', 0)))
         w = flow_numbers(enc, drops, self._delta('sent', stats.get('sent', 0)), dt, fps, mbit)
-        out = [flow_line(w)]
+        out = [flow_line(dict(w, at=at))]
         cause = flow_cause(w) if judge else None
         self.run = (cause, self.run[1] + 1 if cause and cause == self.run[0] else 1)
         now = self.clock()
@@ -3795,9 +3845,16 @@ def session(args, ffmpeg, capture, encoder, fps):
         last_pause_send = 0.0
         idle = getattr(args, 'idle_watch', None)
         idle_au = getattr(args, 'idle_frame', None)
+        if getattr(args, 'loop_t0', None) is None:
+            args.loop_t0 = t0            # one clock for the whole run: it goes on over restarts and reconnects
+        turns = LoopTurns(args.loop_t0)
         while not stop.is_set():
+            turns.wait()
             item = fq.get(0.5)
             park_if_stopping()           # fix D6: no restart reason, no line, no byte after dead-man
+            note = turns.turn()
+            if note:
+                args.on_stats(note)
             screen_hz = log_helper(holder.get('helper_lines'))
             if screen_hz is not None and not native_pan:
                 # "late" counts with the rate the helper itself names: this session read the mode only once, before
@@ -3891,6 +3948,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 proc, err_tail, fq = start_pipeline(fps)
                 counter = 'step_ups' if step_word == 'autotune step-up' else 'step_downs'
                 stats[counter] = stats.get(counter, 0) + 1
+                turns.skip()
                 continue
             if mode_watch is not None and mode_watch.changed():
                 args.on_stats('the monitor mode changed (now %dx%d at %d Hz), restarting the screen capture'
@@ -4025,7 +4083,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 args.on_stats(line)
                 # lane 182-b006: the counters line after the stats line (FLOW_PREFIX), and a cause line when it holds
                 for note in stats['flow_watch'].window(stats, fq, dt, fps, getattr(args, 'mbit', None),
-                                                       judge=confirmed and not held):
+                                                       judge=confirmed and not held, at=turns.at(now)):
                     args.on_stats(note)
                 stats['bytes'] = 0
                 last = now
@@ -4037,6 +4095,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         _CLEANUP.add(threading.get_ident())      # 182-stopreconnect: no window stop is raised from a line written here
         try:
             result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
+            stall = turns.end() if locals().get('turns') is not None else None      # the time is taken here, told below
             if result.get('reason') == 'restart' and locals().get('fq') is not None:
                 args.open_gap = fq.gap()            # the picture stands until the next session's key picture
             stop_player()
@@ -4063,6 +4122,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                 sock.close()
             except OSError:
                 pass
+            if stall:
+                args.on_stats(stall)
             log_helper(lines, stopped=True)      # last: everything above is done whatever the log does
         finally:
             _CLEANUP.discard(threading.get_ident())

@@ -73,8 +73,11 @@ EVENTS = {
     # lane 171-analog (issue #302 item 1): the Analog FPV panel's own status, pushed while a run is under way, so the
     # drawer needs no analog.status() polling (gui/analog.py AnalogApi._set/_progress/_on_event through host's Bus)
     'analog':      "the panel snapshot {'state': str, 'still_working': bool, 'step': dict|None, 'last_code': str|None, "
-                   "'last': dict|None, 'row': dict, 'news': dict|None, 'read': dict, 'goggles': str|None} "
+                   "'last': dict|None, 'row': dict, 'news': dict|None, 'read': dict, 'goggles': str|None, "
+                   "'stay_on': None|{'state': 'on'|'unsure', 'text': str|None, 'left_s': float|None}, 'charge_first': bool} "
                    "(gui/analog.py AnalogApi.snapshot; the drawer renders it with ggl.on('analog', …))",
+    # lane 1103: the window is to close while the analog package writes to the goggles' system memory
+    'close_ask':   "{}: ask the person; the answer goes to analog.close_window(yes)",
 }
 
 SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report', 'n3_stream',
@@ -519,6 +522,11 @@ class AnalogApi:
         raise NotImplementedError
 
     def snapshot(self):
+        raise NotImplementedError
+
+    def close_window(self, yes=False):
+        """The answer to `close_ask`. True: the window closes when the writing is over (nothing ends the run). Does nothing
+        when that question was not asked."""
         raise NotImplementedError
 
 

@@ -481,9 +481,10 @@ def test_the_panels_n3_package_comes_from_the_models_entry_and_leaves_the_panel_
 # ---- the Goggles 3 analog panel is unchanged ---------------------------------------------------------------
 # sha256 (first 16 hex) of the source of every Goggles 3 panel / runner step, taken on origin/train-181 (6335de35).
 # The one-button N3 only ADDS (AnalogApi.n3_package, GogglesApi.n3_analog): if any of these changes, this fails.
+# 1.10.3 (lane 1103-window-log): _spawn_checked, on purpose: no fact of a verb is written once the window closes.
 G3_PANEL_SOURCE = {
     'AnalogApi.start': 'da49db4cf66688fe', 'AnalogApi._act': '386cf0c5aa15dc21',
-    'AnalogApi._spawn_checked': 'bf86352ef676b108', 'AnalogApi._offer_for': 'a7b5ccbffcd4eec0',
+    'AnalogApi._spawn_checked': 'b69a17743004eb8c', 'AnalogApi._offer_for': 'a7b5ccbffcd4eec0',
     'AnalogApi.check': 'fbb1d7672a7494a1', 'AnalogApi._adb_devices': '2086e13143ff0bea',
     'AnalogApi.stop': 'f8c04f1befdac79b', 'Runner.params': 'fb3cde825840640a', 'Runner.cli_args': '33e0cfbd2177b053',
     'Runner.start': 'b5663d475e570e1a', 'window_api': 'd02eec4141c40930', '_model_run': '7e45d807dc6c945e',
