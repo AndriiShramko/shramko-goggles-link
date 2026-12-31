@@ -8,19 +8,22 @@ The goggles are a folder with data/, vendor/, proc/, sys/, system/; the text's a
 `./data/x`, the shell stands in the folder) and are put back in the answer. Commands only Android has (pidof, getprop,
 getenforce, df and mount of /vendor) and toybox' words for a missing or refused path are shell functions. Nothing else of the
 text is changed. No adb, no device."""
+import ast
+import builtins
+import importlib
 import os
 import re
 import subprocess
 from pathlib import Path
 
-from watchdog_harness import find_sh
+from watchdog_harness import REPO, find_sh  # noqa: F401 - REPO: the tests of the texts
 
 SH = find_sh()
 NO_SH = 'no POSIX shell on this computer (Git Bash on Windows, sh on Linux and Mac): the shell texts are not run'
 TOPS = 'data|vendor|proc|sys|system|cache'
 # an absolute path at the start of a word. Not inside a pattern (`*sh?/data/...`, `^/vendor/`, `"/(vendor|data)/"`): the made
 # files hold the goggles' own absolute paths, so a pattern matches them as it is
-_PATH = re.compile(r'(?<![\w.?*^}(|])/(?=(?:%s)(?:[/\s;")\']|$))' % TOPS)
+_PATH = re.compile(r'(?<![\w.?*^}(|"])/(?=(?:%s)(?:[/\s;")\']|$))' % TOPS)
 _BACK = re.compile(r'(?<![\w.])\./(?=(?:%s)\b)' % TOPS)
 BAD = re.compile(r'syntax error|unexpected|unterminated|command not found|: not found', re.I)
 
@@ -48,6 +51,7 @@ getprop() {
     if [ -n "$1" ]; then sed -n "s/^\[$1\]: \[\(.*\)\]$/\1/p" ./sim/props; else command cat ./sim/props; fi
 }
 getenforce() { command cat ./sim/getenforce; }
+readlink() { command cat "$1"; }
 mount() { echo "/dev/block/mmcblk0p15 on /vendor type ext4 (ro,seclabel,relatime)"; }
 df() {
     echo "Filesystem 1K-blocks Used Available Use% Mounted on"
@@ -156,3 +160,63 @@ def swallowed(text):
         out += [m.group(0) for m in re.finditer(r'\becho [\w=.@]+[ \t]+(?:echo|if|for|while|case)\b', flat)]
     return out
 
+
+# -- the texts themselves, out of the source ----------------------------------------------------------------------------
+SENDS = ('shell', 'one_shot', 'shot', 'exec_out')       # the calls whose first argument goes to the goggles' shell
+_TEXTY = re.compile(r'\$\(|; |&& |\|\| |\| |2>&1|2>/dev/null|^(?:cat|ls|rm|touch|getprop|sh|busybox|tail|kill|mount|stat|setprop) |^#!/')
+_COMMANDS = re.compile(r'\b(?:echo|cat|ls|rm|touch|getprop|setprop|sh|busybox|tail|kill|pkill|mount|stat|pidof|grep|dd|chmod)\b')
+_PROSE = re.compile(r'[a-z]{3,} (?:the|this|and|is|are|on|in) (?!-)')
+
+
+def _is_text(v):
+    return isinstance(v, str) and bool(_TEXTY.search(v) and _COMMANDS.search(v)) and (
+        v.startswith('#!') or not _PROSE.search(_QUOTED.sub('', v)))
+
+
+def constants(module):
+    """{name: text}: the shell texts a module holds in its own names, alone or in a list."""
+    out = {}
+    for k, v in vars(module).items():
+        if k.startswith('__'):
+            continue
+        many = isinstance(v, (tuple, list))
+        for i, x in enumerate(v if many else [v]):
+            x = getattr(x, 'cmd', x)
+            if _is_text(x):
+                out['%s[%d]' % (k, i) if many else k] = x
+    return out
+
+
+def inline(module, samples):
+    """({place: text}, [place]): the texts written where they are sent (a literal, an f-string, a join, or a local name set in
+    the same function), with `samples` for the local values; second, the calls that only hand on what they were given."""
+    tree = ast.parse(Path(module.__file__).read_text(encoding='utf-8'))
+    names = {**vars(builtins), **vars(module), **samples}
+    out, handed = {}, []
+    for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        for call in [n for n in ast.walk(fn) if isinstance(n, ast.Call) and n.args]:
+            name = getattr(call.func, 'attr', getattr(call.func, 'id', ''))
+            if name not in SENDS:
+                continue
+            where, arg = '%s:%s' % (fn.name, call.lineno), call.args[0]
+            exprs = [arg]
+            if isinstance(arg, ast.Name) and arg.id not in vars(module):
+                exprs = [a.value for a in ast.walk(fn) if isinstance(a, ast.Assign)
+                         and any(isinstance(t, ast.Name) and t.id == arg.id for t in a.targets)]
+            if not exprs or isinstance(arg, ast.Starred):
+                handed.append(where)
+            for i, e in enumerate(exprs):
+                try:
+                    text = eval(compile(ast.Expression(e), where, 'eval'), dict(names))      # noqa: S307 - our own source
+                except NameError as err:
+                    raise AssertionError('%s %s: a new local value in a shell text; give it a sample (%s)' % (
+                        module.__name__, where, err)) from None
+                if isinstance(text, str):
+                    out['%s#%d' % (where, i)] = text
+    return out, handed
+
+
+def texts_of(name, samples):
+    module = importlib.import_module(name)
+    found, handed = inline(module, samples)
+    return {**constants(module), **found}, handed

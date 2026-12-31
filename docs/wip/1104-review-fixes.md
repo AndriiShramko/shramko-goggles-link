@@ -5,7 +5,14 @@ Base: `train/1104` 8b83e6d6. Branch `lane/1104-review-fixes`. No goggles, no adb
 - [x] 1. TG_STATE: the `t5e` line had no `;`, so the goggles' shell swallowed the SELinux line and every start and removal beside
   an installed Analog FPV ended with B3. Repaired; `tests/test_1104_tg_state_shell.py` runs the real text in a real shell on made
   goggles (`tests/goggles_shell.py`) in the reviewer's five states: every line, the decision, the gate of start and removal.
-- [ ] 2. The same class in every other shell text.
+- [x] 2. The same class in every other shell text: none found. `tests/test_1104_goggles_shell_texts.py` takes the texts of 16
+  modules out of the source; each goes through `sh -n` and a look for a command that a closed quote swallows (`sh -n` calls the lost
+  `;` correct). The joined queries that only read run on the made goggles and their own parsers get every field: UI_AFTER, UI_STATE,
+  WD_PROC, BRIDGE_PID_CMD, ENDED_CMD, WD_CGROUP_CMD, WD_LOG_READ, LOADER_LOOK, the wait for the loader, the SELinux read,
+  HEALTH_CMD, LOOK, STATE_LOOK, the removal's read-back, the scan for other programs and the short look, share_switch READ. VENDOR_RW
+  and `tg_stop_cmd` had such tests. `service_mode.py` and `device_profiles.py` send no shell text of their own.
+  Only read by `sh -n`, not run: TMP_PROBE and TMP_MODE_READ (they make or remove a probe file), WD_STOP and every other text that
+  changes something. Not opened: `orchestrator/n3_screen.py`, `orchestrator/n3_transport.py`, so what they send is not checked.
 - [ ] 3. Stop during the removal beside Analog FPV: the honest end text.
 - [ ] 4. Both removal buttons act only on the pair the card names.
 - [ ] 5. `00-common.md` section 1 names the two state files the removal deletes.
