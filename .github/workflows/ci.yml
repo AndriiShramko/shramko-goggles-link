@@ -72,6 +72,27 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: '3.13'
+      - name: Base for G6
+        run: |
+          if [ -n "${{ github.base_ref }}" ]; then
+            echo "GATE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
+          else
+            echo "GATE_BASE=HEAD~1" >> "$GITHUB_ENV"
+          fi
+      # A pull request is judged by the scanner of main, whatever base branch it names, before anything of its own tree
+      # runs; scripts/gates.py below runs the tree's copy as well. No scanner in main: the step fails. -I: only the
+      # standard library. The variable: Windows does not look for programs in the checkout.
+      - name: G6 with the scanner of main
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 5
+        env:
+          NoDefaultCurrentDirectoryInExePath: '1'
+        run: |
+          main=refs/remotes/origin/main
+          git rev-parse -q --verify "$main^{commit}" >/dev/null || git fetch -q --no-tags origin "+refs/heads/main:$main"
+          git show "$main:scripts/scan_injection.py" -- > "$RUNNER_TEMP/scan_injection.py"
+          test -s "$RUNNER_TEMP/scan_injection.py"
+          python -I -X utf8 "$RUNNER_TEMP/scan_injection.py" --diff "$GATE_BASE...HEAD"
       - name: Tools
         run: python -m pip install --disable-pip-version-check pytest==8.3.5 ruff==0.17.6 pyusb==1.2.1
       # The five needs_upstream tests (tests/test_bridge_goggles2.py, tests/test_bridge_guard_stages.py) compare our
@@ -104,13 +125,6 @@ jobs:
             get_ffmpeg
           fi
           ffmpeg -version | head -1
-      - name: Base for G6
-        run: |
-          if [ -n "${{ github.base_ref }}" ]; then
-            echo "GATE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
-          else
-            echo "GATE_BASE=HEAD~1" >> "$GITHUB_ENV"
-          fi
       - name: Gates G1-G4, G6, links (G2 Linux only, G3 Windows only)
         timeout-minutes: ${{ matrix.os == 'windows-2022' && 85 || 55 }}
         run: |
