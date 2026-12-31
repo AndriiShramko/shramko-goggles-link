@@ -342,7 +342,8 @@ def view(data):
 
 def scrub_problem(text):
     """The problem line for the prompt: no e-mail, paths, links or serial-like ids, one line, PROBLEM_MAX chars."""
-    t = _CTRL.sub(' ', str(text or ''))
+    from gui.report import _fb
+    t = _fb().hide_homes(_CTRL.sub(' ', str(text or '')), 'C:/~')     # the report's rule first: a name with a space
     for rx, rep in _SCRUB:
         t = rx.sub(rep, t)
     t = ' '.join(t.split())[:PROBLEM_MAX].strip()

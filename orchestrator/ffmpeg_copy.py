@@ -116,8 +116,7 @@ def _make(ffmpeg, name):
 
 
 def _reason(why):
-    """`why` for the log, without a folder of this PC: the text of a time limit or of a refused file names the whole path, and
-    "Report a problem" does not take a short Windows name (C:\\Users\\ANNPYL~1) out of such a text."""
+    """`why` for the log, without a folder of this PC: the text of a time limit or of a refused file names the whole path."""
     if isinstance(why, subprocess.TimeoutExpired):
         return 'it did not answer in %g s' % why.timeout
     return getattr(why, 'strerror', None) or str(why)

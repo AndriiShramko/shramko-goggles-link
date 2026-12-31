@@ -276,7 +276,7 @@ def test_a_held_copy_costs_one_wait_and_not_the_chain(start_test):
 
 
 def test_no_reason_in_the_log_or_in_a_report_names_a_folder_of_the_person(monkeypatch, tmp_path):
-    """An invented person. A short Windows name (ANNPYL~1) is a piece of the name that the report's own rules do not know."""
+    """An invented person, with the short Windows name of the folder too (ANNPYL~1)."""
     for var in ('LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'HOME', 'TEMP', 'TMP'):
         monkeypatch.setenv(var, str(tmp_path))
     assert feedback.base_dir() == tmp_path / 'ShramkoGogglesLink'            # nothing here can reach this PC's own reports

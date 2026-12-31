@@ -86,6 +86,11 @@ Chrome only, no real adb, 2 processes, goggles-bridge at its pinned commit. Logs
   `lane/1104-review-fixes`). `test_1103_stay_on` (the merge, 15 languages) was found and repaired while it ran.
 - At the version commit 55e5d008: the 59 test files that name the version, the contributors, the board, the texts, the feed or a changed
   comment: 1663 passed, 44 skipped, 0 failed. G1, G3, G6 (0 hard), LINKS passed; ruff passed.
+- The path rule of reports (`feedback._HOME_RE`, `tests/test_1104_report_paths.py`): 88 of its 150 tests fail on 9ed5061d, all pass now;
+  70 files on feedback, reports and privacy: 2035 passed, 17 skipped, 0 failed; G1, G6 (0 hard), LINKS, ruff passed. Over the 357074
+  text lines of the repository old and new rule differ in 30, each a path with the folder after Users. Still without the rule:
+  `--selfcheck` in the console (it prints the paths of FFmpeg and adb) and "Copy log" in the Mac app (`MainView.swift`). A path with
+  doubled backslashes keeps the folders below the person's own readable, as before; one with single ones shortens them.
 - After the copy of FFmpeg moved from the installer to the PC (362ad641): 152 affected files, 3510 passed, 40 skipped, 0 failed; G1, G3,
   G6 (0 hard), LINKS, ruff passed; the no-copy chain ran on a real NVIDIA card against the tests' receiver.
 - Not run: goggles, a real encoder on other graphics cards, the installer build, the Swift app, the
@@ -99,3 +104,5 @@ Release texts: most turns went to proving sentences of the notes. The lane files
 the fastest source; two sentences of the lane files were not exact and needed the code or a run.
 The copy of FFmpeg made on the PC: most turns went to the texts (some 20 files named the second file) and to waiting for the negative
 control. One place for the text that the others link to would have been cheaper.
+The path rule of reports: comparing the old and the new rule over every text line of the repository took one run and answered "does it hide
+more than before" better than a list of examples.

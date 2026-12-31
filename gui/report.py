@@ -179,8 +179,10 @@ class ReportApi(js.ReportApi):
                 self._rep = None if status == 'sent' else rep
                 return js.ok(sent=status == 'sent', queued=status in ('queued', 'busy'), status=status,
                              id=res.report_id or None, text=res.text)
+            # the copied text goes into a public issue: there the path of the saved file passes the report's own rules
+            public = res.text.replace(res.path, _fb().sanitise(res.path, rep.ctx)) if res.path else res.text
             return js.ok(sent=False, queued=False, status=status, id=None, text=res.text,
-                         copy_text=res.text, issue_url=ISSUES, path=res.path)
+                         copy_text=public, issue_url=ISSUES, path=res.path)
 
     # -- offers (C3): where the console prints OFFER_* ------------------------------------------------------
     def _wrap_session_events(self):

@@ -853,7 +853,8 @@ class HomeApi(js.HomeApi):
     def environment(self):
         try:
             import shramko_goggles_link as sl
-            return js.ok(text=sl.environment_report())
+            import feedback
+            return js.ok(text=feedback.hide_homes(sl.environment_report()))     # the screen has a Copy button
         except Exception as e:  # noqa: BLE001
             return js.fail('failed', i18n.tr('py.home.diag_failed', 'The diagnostics could not be read: {error}', error=e))
 
