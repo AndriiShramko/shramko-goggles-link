@@ -93,6 +93,7 @@ hiddenimports += ['gui.moves']   # 1.10.0: Million Moves (the card on Home, its 
 hiddenimports += ['gui.argates']   # 1.10.3: AR gates (the card on Home, its screen)
 hiddenimports += ['gui.stats']   # 1.6.9: optional anonymous version statistics (started by gui.host)
 hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
+hiddenimports += ['gui.goggles_versions']    # 1.10.4: the About screen's versions; its data rides with gui/ui
 hiddenimports += ['gui.i18n']    # u161-i18n: the window's languages (a package; its tables are gui/ui/i18n/*.json)
 # --- lane 171-analog: the Analog FPV panel ---
 hiddenimports += ['gui._ed25519', 'gui.analog', 'gui.analog_channel', 'gui.analog_runner']
