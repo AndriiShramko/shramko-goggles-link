@@ -9,7 +9,7 @@ no squash. No version bump here. Not pushed. Nothing here was run on goggles.
 - [x] #524 `lane/1103-own-copy` 1e6237ac
 - [x] #525 `lane/1103-own-copy-guide` a6bbb653
 - [x] #526 `lane/1103-own-copy-agents` 968e91c1
-- [ ] #528 `lane/1103-intel-size` 13b93a4e (B-139)
+- [x] #528 `lane/1103-intel-size` 13b93a4e (B-139)
 - [ ] #529 `lane/1103-wtfos-words` 2e97904b (B-135)
 - [ ] #512 `lane/1103-tg050-status` b9fd394c
 - [ ] #519 `lane/1103-window-log` 839e2df8
