@@ -596,7 +596,7 @@ def test_a_window_opened_after_a_run_that_died_with_the_last_one(tmp_path, last,
 # -- the texts and the page ----------------------------------------------------------------------------------------------
 def test_every_language_has_its_own_texts():
     en = panel.EN
-    assert len(panel.LANGS) == 15
+    assert len(panel.LANGS) == 16
     for f in panel.LANGS:
         d = json.loads(f.read_text(encoding='utf-8'))
         assert all(d.get(k, '').strip() for k in KEYS), f.name
