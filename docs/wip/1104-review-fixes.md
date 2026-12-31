@@ -19,4 +19,13 @@ Base: `train/1104` 8b83e6d6. Branch `lane/1104-review-fixes`. No goggles, no adb
   is pressed; the window looks at USB first and starts nothing when that pair left; the copy with administrator rights gets the name
   of the pair that was found, and every read of `restore_usb()` is of that pair. One new sentence in 15 languages (machine
   translations): `py.texts.removal_gone`. `tests/test_1104_removal_pair.py`. Goggles without a USB name go as before.
-- [ ] 5. `00-common.md` section 1 names the two state files the removal deletes.
+- [x] 5. `00-common.md` section 1 names the two state files the removal deletes.
+
+`tests/test_window_texts_170.py::test_the_forms_are_these_keys` was red on 8b83e6d6 already: its list lacked the two N3 sentences of
+B-130. They are in it now, with the new one.
+
+## Cost notes
+
+Most turns went to waiting for the 221 test files that name these parts (19 minutes in two processes). One old fake of
+`winpnp.list_goggles` took no arguments; its test failed and left SHRAMKO_GOGGLES set, which made 214 more tests of the same process
+fail. Cheaper: run the tests that fake a changed function first, then the wide run.
