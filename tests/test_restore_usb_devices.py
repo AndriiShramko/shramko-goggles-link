@@ -25,6 +25,8 @@ sys.path.insert(0, str(ROOT))
 import shramko_goggles_link as sl  # noqa: E402
 import winpnp  # noqa: E402
 
+PNPUTIL = winpnp.system_tool('pnputil.exe')
+
 SERVICES = ('WINUSB', 'WinUsb', 'winusb', 'WINUSB ', 'libusb0_dji', 'libusb0_device', 'usbccgp', 'RNDIS', None, '')
 MIS = (None, 0, 1, 2, 3, 4, 5, 6, 7, 8)
 KEEP = {'list_goggles', 'is_admin', 'run_elevated'}
@@ -50,9 +52,9 @@ def oracle(before, after, admin, elevated_rc):
     if not nodes:
         return [], 0
     if not admin:
-        return [('elevated', ['--restore-usb'])], 0 if elevated_rc == 0 else 1
-    ev = [('run', ['pnputil', '/remove-device', n['id']]) for n in nodes]
-    ev += [('sleep', 1.5), ('run', ['pnputil', '/scan-devices']), ('sleep', 4)]
+        return [('elevated', ['--restore-usb-elevated'])], 0 if elevated_rc == 0 else 1
+    ev = [('run', [PNPUTIL, '/remove-device', n['id']]) for n in nodes]
+    ev += [('sleep', 1.5), ('run', [PNPUTIL, '/scan-devices']), ('sleep', 4)]
     left = [n for n in after if n['mi'] == 4 and (n['service'] or '').upper() == 'WINUSB']
     return ev, 1 if left else 0
 

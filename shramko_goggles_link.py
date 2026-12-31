@@ -35,7 +35,11 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
+# Always three numbers, in an early version and in a changed copy too (the build scripts read this line as it is); what
+# kind of build it is stands in __build__: '' = the official release, 'alpha.1' = our early version, 'my' = a copy its
+# owner changed. Both kinds keep getting the goggles-safety notices.
 __version__ = '1.10.3'
+__build__ = ''
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -749,7 +753,7 @@ def update_check_at_start(argv):
     if un is None:
         return
     try:
-        un.at_start(__version__, argv, PAGE, say, log_only)
+        un.at_start(running_version(), argv, PAGE, say, log_only)
     except Exception as e:  # noqa: BLE001
         log_only('update check: start hook failed: %r' % e)
 
@@ -835,9 +839,15 @@ def windows_release():
     return product + (', %s' % release if release else '') + (', build %s' % build if build else '')
 
 
+def running_version():
+    """'1.10.2', '1.11.0-alpha.1' or '1.10.2-my': the number and which build it is, for the update check, the log and
+    the report. Everything that compares or sends a plain number keeps using __version__."""
+    return __version__ + ('-' + __build__ if __build__ else '')
+
+
 def program_text():
     """The program name and version, as the --version text gives it. One source for --selfcheck and the log."""
-    return 'Shramko Goggles Link %s%s' % (__version__, ' (single file)' if getattr(sys, 'frozen', False) else '')
+    return 'Shramko Goggles Link %s%s' % (running_version(), ' (single file)' if getattr(sys, 'frozen', False) else '')
 
 
 def windows_text():
@@ -1006,6 +1016,17 @@ def absent_text(chosen):
     return 'INFO  goggles: not connected right now (connect them and run the program)'
 
 
+BIND_ELEVATED_FLAG = '--bind-winusb'
+RESTORE_ELEVATED_FLAG = '--restore-usb-elevated'
+# The hidden copies with administrator rights that this program starts itself, while the copy that asked waits for them
+# and holds the one-copy guard. They never take that guard and nobody can press a key in them.
+ELEVATED_COPY_FLAGS = (BIND_ELEVATED_FLAG, RESTORE_ELEVATED_FLAG)
+
+
+def is_elevated_copy(argv):
+    return argv[:1] in ([f] for f in ELEVATED_COPY_FLAGS)
+
+
 def bind_winusb_elevated(argv):
     """Entry point of the elevated copy: `--bind-winusb <instance id> <model> <result file>`."""
     inst, model, result = argv[0], argv[1], argv[2]
@@ -1039,7 +1060,7 @@ def setup_winusb(instance_id, model, why):
         os.remove(result)
     except OSError:
         pass
-    args = ['--bind-winusb', instance_id, model, result]
+    args = [BIND_ELEVATED_FLAG, instance_id, model, result]
     if winpnp.is_admin():
         code = bind_winusb_elevated(args[1:])
     else:
@@ -1084,6 +1105,34 @@ def elevation_message(code, what):
     return 'Windows could not start the step with administrator rights, so %s.' % what
 
 
+def restore_usb_elevated():
+    """Entry point of the elevated copy of --restore-usb (1.10.3; until then it was a plain --restore-usb, which met the
+    one-copy guard of the copy that waits for it and ended with rc 3: nothing was ever restored without administrator
+    rights). Same check for DJI Assistant 2 as before; without the rights it does nothing, it never asks Windows again."""
+    import winpnp
+    start_log()
+    if not winpnp.is_admin():
+        say('The step with administrator rights started without them: nothing was changed.')
+        return 1
+    try:
+        assistant_gate(None)
+        return restore_usb()
+    except AssistantOpen as e:           # opened while Windows asked: the copy that waits says so (it may be updating)
+        say(str(e))
+        return ASSISTANT_OPEN_RC
+    except Exception as e:  # noqa: BLE001 - hidden: an error that asks "try again?" would wait here with nobody to answer
+        say('Not changed: %s' % e)
+        return 1
+
+
+def elevated_restore_args():
+    """The command line of the elevated copy. Windows gives it a fresh environment, so the goggles this copy works with
+    (`--goggles`, the window's table) go along by name; without it, it would choose again and could take the other pair."""
+    import winpnp
+    chosen = winpnp.SELECT['bus_name'] or os.environ.get('SHRAMKO_GOGGLES')
+    return [RESTORE_ELEVATED_FLAG] + (['--goggles', chosen] if chosen else [])
+
+
 def restore_usb():
     """Undo setup_winusb: give the goggles' control interface back to Windows' normal driver choice.
 
@@ -1100,7 +1149,8 @@ def restore_usb():
         say(restore_found_line(n))
     if not winpnp.is_admin():
         say(ELEVATION_WAIT_LINE)
-        code = winpnp.run_elevated(['--restore-usb'])
+        after_lines = []
+        code = winpnp.run_elevated(elevated_restore_args())
         if not isinstance(code, str):
             # The elevated copy runs hidden and logs to its own file: read the drivers again (read only) so
             # this window says what each found instance has now. The exit code below stays the elevated one.
@@ -1109,20 +1159,24 @@ def restore_usb():
             except Exception as e:  # noqa: BLE001
                 log_only('restore-usb: reading the drivers after the elevated step failed: %s' % e)
             else:
-                for line in restore_after_lines(nodes, after):
+                after_lines = restore_after_lines(nodes, after)
+                for line in after_lines:
                     say(line)
+        if code == ASSISTANT_OPEN_RC:
+            raise AssistantOpen(ASSISTANT_OPEN_TEXT)
         if code == 0:
-            say('Done. DJI Assistant 2 can use the goggles again.')
+            say(RESTORE_NO_DRIVER if any(NO_DRIVER_NOW in line for line in after_lines) else
+                'Done. DJI Assistant 2 can use the goggles again.')
         elif isinstance(code, str):
             say(elevation_message(code, 'nothing was changed'))
         else:
             say('Not changed: the step failed (exit code %s).' % code)
         return 0 if code == 0 else 1
     for n in nodes:
-        r = subprocess.run(['pnputil', '/remove-device', n['id']], capture_output=True)
+        r = subprocess.run([winpnp.system_tool('pnputil.exe'), '/remove-device', n['id']], capture_output=True)
         say(restore_removed_line(n, r.returncode))
     time.sleep(1.5)
-    subprocess.run(['pnputil', '/scan-devices'], capture_output=True)
+    subprocess.run([winpnp.system_tool('pnputil.exe'), '/scan-devices'], capture_output=True)
     time.sleep(4)
     after = winpnp.list_goggles()
     left = [n for n in after if n['mi'] == 4 and (n['service'] or '').upper() == 'WINUSB']
@@ -1131,6 +1185,9 @@ def restore_usb():
     return 1 if left else 0
 
 
+NO_DRIVER_NOW = '(driver now: none)'       # restore_after_lines: Windows found no driver of DJI for this interface
+RESTORE_NO_DRIVER = ('Done, but Windows has no DJI driver for the goggles now. '
+                     'That driver comes with DJI Assistant 2.')
 RESTORE_HOW = 'found by the goggles\' USB id VID_2CA3&PID_0020, its interface number and the WinUSB driver'
 
 
@@ -2453,8 +2510,12 @@ def main(argv=None, hooks=None):
     if isinstance(getattr(_dg, 'SESSION', None), dict):
         _dg.SESSION['stop_doubt'] = ''
     argv = dropped_video(sys.argv[1:] if argv is None else list(argv))   # contract 15: a dropped video plays in 360
-    if argv[:1] == ['--bind-winusb']:    # the hidden elevated copy: result goes to its file, no console (as 1.5.0)
+    if argv[:1] == [BIND_ELEVATED_FLAG]:    # the hidden elevated copy: result goes to its file, no console (as 1.5.0)
         raise SystemExit(bind_winusb_elevated(argv[1:]))
+    if argv[:1] == [RESTORE_ELEVATED_FLAG] and (len(argv) == 1 or (len(argv) == 3 and argv[1] == '--goggles')):
+        if len(argv) == 3:               # the other one: before the guard, which the copy that waits for it holds
+            os.environ['SHRAMKO_GOGGLES'] = argv[2]
+        raise SystemExit(restore_usb_elevated())
     if hooks is None:                    # the command line; the window's own session passes its hooks
         if window_start(argv):           # train GUI decision 2: the window is the default start on Windows
             import gui
@@ -2534,10 +2595,8 @@ def main(argv=None, hooks=None):
     hand_over.forget()                   # F3: an answer counts for one session (the window runs several in one process)
     sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
     # every mode from here on talks to the goggles: a question only for a person at a console: the window asks
-    # before it starts a session, and the hidden elevated copy of --restore-usb has nobody in front of it
-    import winpnp
-    elevated_restore = '--restore-usb' in argv and os.name == 'nt' and winpnp.is_admin()
-    assistant_gate(None if hooks is not None or elevated_restore else console_person())
+    # before it starts a session (the hidden elevated copy of --restore-usb never comes here: restore_usb_elevated)
+    assistant_gate(None if hooks is not None else console_person())
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
         if hooks is None:
             raise SystemExit(n3_report_mode())
@@ -2656,7 +2715,7 @@ def main(argv=None, hooks=None):
     FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}
     global MODS_SEEN                     # a new one: a look of the run before that ends late writes into its own
-    MODS_SEEN = {'state': None, 'tries': 0, 'notes': ()}
+    MODS_SEEN = {'state': None, 'tries': 0, 'notes': (), 'wtfos': False}
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
                  % (probe[0], probe[1], os.environ.get(LATPROBE_SESSION_ENV) or '(none: %s not set)'
@@ -3016,11 +3075,21 @@ RECONNECT_WAIT_LINE = 'Connecting again in %d s (short connections in a row: %d 
 RETRY_PROMPT = 'Press R and then Enter to try again, or only Enter to go on: '
 # run(): the stop of LINK_DROP_TEXT is the one end the console offers to start again (the goggles were stopped first)
 LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped'
+# B-135 (reports A-20261227-0006, A-20261229-0004; one person, fw 01.00.1600): with wtfosG3 running on the goggles the
+# connection ended after 13 to 29 s every time. Why is not measured, and how it gets there is not known (no start command and
+# no folder of it on the goggles), so the words say "can". More tries only cost the person time: with it seen in this run
+# (wtfos_seen) the 2nd short connection in a row is the last one, by LINK_DROP_MAX's own path (the clean stop included).
+WTFOS_DROP_MAX = 2
+WTFOS_LINK_LOST_TEXT = ('wtfosG3 / ThirdParty is running on these goggles, and it can cut the connection, so this program '
+                        'stopped.\n  Close other programs for the goggles on this PC, also those next to the clock.\n'
+                        '  Then switch the goggles off and on and press Start.\n'
+                        '  If it comes back, remove wtfosG3 / ThirdParty from the goggles with its own uninstaller. '
+                        'Switching off only its Visor plugin is not enough.')
 # the receiver's own error lines ("dispout: push_frame vop#0: -1001"): only the code goes to the report
 DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)
 # what the report file says about this run's reconnects (feedback group 2, technical; no names, no paths)
 RECONNECT = {'count': 0, 'in_row': 0, 'last_code': None}
-MODS_SEEN = {'state': None, 'tries': 0, 'notes': ()}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
+MODS_SEEN = {'state': None, 'tries': 0, 'notes': (), 'wtfos': False}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
 # B-001 (lead): after a stream the goggles may stay on their home screen (stock USB mode) and reach_service_mode sent
 # 0x64 for ever. stream_rounds sets the limit 's' (deploy_goggles3.REACH_AGAIN_S) around the reach of a round after a
 # stream; None = no limit (every other caller, and the stop round after LINK_DROP_LAST).
@@ -3254,6 +3323,12 @@ def parked_sleep(park, seconds, hooks=None, step_s=PARK_STEP_S):
     park()
 
 
+def wtfos_seen(deploy):
+    """B-135: wtfosG3 was seen running on the goggles in this run, by deploy's look before the setup (SESSION; its new_run()
+    clears it) or by the look beside the picture (MODS_SEEN; main() makes a new one)."""
+    return bool(MODS_SEEN.get('wtfos') or getattr(deploy, 'SESSION', {}).get('wtfos_seen'))
+
+
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     """Deploy and stream until the user quits; redeploys after the goggles come back. `hooks` (the program
     window's, see Hooks) takes the park points; None = the console."""
@@ -3265,6 +3340,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     RECONNECT.update(count=0, in_row=0, last_code=None)    # B-001: this run's reconnects only
     held, seen = 0, {}                   # F7: ends in a row with the goggles' screen taken
     dropped, hinted = 0, False           # I1: short connections in a row (screen not held); the hint said once
+    ending = False                       # I1: LINK_DROP_LAST was said: the next round only reaches the goggles for the stop
     watch_screen(args, seen)
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     dlog = stamped(log_only)             # I1: a stamp before each setup step
@@ -3280,7 +3356,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
         # review-39 F1: the round after LINK_DROP_LAST only reaches the goggles for the stop it promised (I1): no limit,
         # as in 1.7.3, so main()'s stop_once finds them over ADB whenever they come back
-        limit = deploy_limit_s() if streamed and dropped < LINK_DROP_MAX else None
+        limit = deploy_limit_s() if streamed and not ending else None
         try:
             # review of b99dae91 item 3: the window's stop ends the service-mode wait at its next check (no time
             # limit there in the first round and after LINK_DROP_MAX); the console has no such event (None)
@@ -3305,9 +3381,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             parked_sleep(park, pause, hooks)
             continue
         park()                           # 182-stopreconnect: a Stop during the reach starts no install
-        if dropped >= LINK_DROP_MAX:     # I1: ADB is up again here, so main()'s stop_once reaches the goggles
+        if ending:                       # I1: ADB is up again here, so main()'s stop_once reaches the goggles
             log_only('short connections in a row: %d; no new install' % dropped)
-            raise Fatal(LINK_DROP_TEXT % dropped)
+            raise Fatal(WTFOS_LINK_LOST_TEXT if wtfos_seen(deploy) else LINK_DROP_TEXT % dropped)
         if rounds == 1:
             import device_profiles
             remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
@@ -3348,7 +3424,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                     continue
                 # I5: this round lost the goggles too; its error only says what they did not answer
                 log_only('the last setup round ended with: %s' % e)
-                raise Fatal('%s\n%s' % (SETUP_LINK_LOST_TEXT, SETUP_LOST_LINE % lost)) from e
+                words = WTFOS_LINK_LOST_TEXT if wtfos_seen(deploy) else SETUP_LINK_LOST_TEXT     # B-135
+                raise Fatal('%s\n%s' % (words, SETUP_LOST_LINE % lost)) from e
             import foreign_mods          # lane 190: the setup failed, so another program's mod is worth naming (5 s at most)
             foreign_mods.now(adb, say, log_only, MODS_SEEN)
             again = ('' if str(e) == getattr(deploy, 'GOGGLES_SILENT_TEXT', None) else  # C5: says the power cycle
@@ -3394,14 +3471,24 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             if not was_held:             # I1: F7's ends have their own count; a long connection starts it again
                 dropped = dropped + 1 if seconds < LINK_DROP_S else 0
             RECONNECT.update(in_row=dropped, last_code=drop_code(seen, e))
+            wtfos = wtfos_seen(deploy)   # B-135: asked once per end, so the hint and the limit are of one mind
             if dropped >= LINK_DROP_HINT_AT and not hinted:
                 hinted = True
                 # B-001: another program's mod on the goggles is the likelier cause than the cable, so it is said last;
                 # the window shows it on the waiting card (home.html home-wait-foreign, from the first note's event)
-                say(LINK_DROP_HINT)
-                for text in MODS_SEEN.get('notes') or ():
+                # B-135: wtfosG3 first, and then no word about the cable
+                notes = list(MODS_SEEN.get('notes') or ())
+                if wtfos:
+                    import foreign_mods
+                    first = foreign_mods.wtfos_note()
+                    notes = [first] + [t for t in notes if t != first]
+                else:
+                    say(LINK_DROP_HINT)
+                for text in filter(None, notes):
                     say(text)
-            if dropped >= LINK_DROP_MAX:     # no reconnect: the next round only reaches the goggles for the stop
+            # no reconnect: the next round only reaches the goggles for the stop
+            if not was_held and dropped >= (WTFOS_DROP_MAX if wtfos else LINK_DROP_MAX):
+                ending = True
                 log_only('short connections in a row: %d; last code: %s; no reconnect'
                          % (dropped, RECONNECT['last_code'] or 'none'))
                 say(LINK_DROP_LAST)
@@ -4408,13 +4495,13 @@ def _run_end(code):
     trouble = trouble_reasons(LOG['path']) if LOG['path'] and FB['state'] is not None else []
     if trouble and not code:
         feedback_end(code, trouble)
-    offer = (LOG['path'] and FB['state'] is not None and sys.argv[1:2] != ['--bind-winusb']
+    offer = (LOG['path'] and FB['state'] is not None and not is_elevated_copy(sys.argv[1:])
              and _stdin_is_console())
     if offer and (code or trouble) and code not in (SECOND_COPY_RC, ASSISTANT_OPEN_RC):
         goggles_end_state()          # d2: main thread, after main() returned, BEFORE _stop_bundled_adb (ADV-19 B3)
     _stop_bundled_adb()
     closed = False
-    if code == SECOND_COPY_RC and sys.argv[1:2] != ['--bind-winusb']:
+    if code == SECOND_COPY_RC and not is_elevated_copy(sys.argv[1:]):
         # contract 5: nothing went wrong here; no report hint, nothing to press; an own window closes by itself
         closed = True
         if _console_read():
@@ -4424,9 +4511,9 @@ def _run_end(code):
                 pass
     elif code == ASSISTANT_OPEN_RC:
         closed = True              # nothing to report; a person at the console reads the lines first
-        if _console_read():
+        if _console_read() and not is_elevated_copy(sys.argv[1:]):      # the hidden copy has nobody to press Enter
             _press_enter()
-    elif code and sys.argv[1:2] != ['--bind-winusb']:
+    elif code and not is_elevated_copy(sys.argv[1:]):
         if LOG['path']:
             say('\nA report of this run was saved here:\n  %s' % LOG['path'])
             if offer:
@@ -4438,7 +4525,7 @@ def _run_end(code):
         closed = True
     elif trouble and offer:
         closed = report_offer('trouble', OFFER_TROUBLE % ', '.join(trouble), 'stopped')    # (b)
-    if not closed and CONSOLE['state'] == 'allocated' and CONSOLE['stdout'] and sys.argv[1:2] != ['--bind-winusb']:
+    if not closed and CONSOLE['state'] == 'allocated' and CONSOLE['stdout'] and not is_elevated_copy(sys.argv[1:]):
         _press_enter()      # train GUI decision 2: a console this run allocated does not vanish before it is read
 
 

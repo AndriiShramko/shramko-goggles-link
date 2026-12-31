@@ -423,7 +423,7 @@ After an error, after a run with trouble, when you press R, and at the next star
 | DJI Goggles Integra | **Supported** (1.6.1) | run on our own Integra with the built installer; no head tracking; open *More > DJI Virtual Flight* on the goggles first |
 | DJI Goggles 2 | Experimental | starts only from the Goggles screen after a risk box (or `--experimental-bridge`); try it and tell us; firmware 01.13.00.00 was seen, no claim for others |
 | DJI Goggles N3 | Experimental (1.7.2+) | in the window after you accept its warning; community testers got a picture on some firmware; try it and tell us |
-| Android NDK r26+ | Build only | only if you build the on-goggles receiver from source (see Quick start) |
+| Android NDK r26d | No | only for somebody who changes the files on the goggles themselves; the ready files are in `goggles-mods/dist/`. To run or change the program on the PC see [what you need](docs/your-own-copy.md#what-you-need) |
 
 ## Quick start
 
@@ -431,16 +431,17 @@ The easiest way is the **one-click installer** from the [download page](https://
 
 **How to start:** download the installer, install, double-click the program. A window opens (no console) and guides you: plug the goggles in, press Start. While it connects it shows the step and the seconds; Stop ends with "Stopped. The goggles are back to their own state." when the program could confirm it; if it could not, it says so and asks you to switch the goggles off and on. If you want the console, run it with `--cli` or with any option.
 
-To build and run from source instead:
+**Something is broken, or you want it different?** Your own AI agent can repair the program on your PC, without a build and without waiting for us: give it [docs/your-own-copy.md](docs/your-own-copy.md).
+
+To run it from source instead (Git, Python 3.11 or newer, FFmpeg and adb: [the list with versions](docs/your-own-copy.md#what-you-need)):
 
 ```bash
 # 1. Clone
 git clone https://github.com/AndriiShramko/shramko-goggles-link
 cd shramko-goggles-link
 
-# 2. Build the on-goggles receiver from source (needs Android NDK r26+)
-#    (first fetch pinned upstream sources: scripts/fetch_upstreams.ps1)
-bash goggles-mods/build.sh
+# 2. The Python packages, one line: docs/your-own-copy.md, "Take it and start it"
+#    (nothing to build: the files for the goggles are in goggles-mods/dist)
 
 # 3. Plug your DJI Goggles 3 in over USB and run the launcher
 python shramko_goggles_link.py
@@ -484,6 +485,7 @@ Shramko Goggles Link is the companion to **ShramkoGSFPV**, our free, open-source
 
 ## For developers and AI agents
 
+- [docs/your-own-copy.md](docs/your-own-copy.md) — repair or change the program on your own PC with your AI agent; [docs/known-faults.md](docs/known-faults.md) — what you see, why, and where it is in the code.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the two paths, the goggles protocol, the diagram.
 - [docs/STATUS.md](docs/STATUS.md) — what works, what does not, the next step.
 - [docs/warnings.md](docs/warnings.md) — how it works and safety: what the program does on the goggles, what stays and how to remove it, verified firmware, warranty, the terms of use.

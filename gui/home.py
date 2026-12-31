@@ -990,11 +990,19 @@ class HomeApi(js.HomeApi):
             text = ''
         return js.ok(version=self._version, text=text or '', contributors=[], links={})
 
-    def uninstall(self):
-        return self._session.run_session('uninstall', ['--uninstall'])
+    def _removal(self, kind, flag, goggles):
+        """1.10.3: a removal session on the goggles chosen in the Goggles table (`--goggles`, as Start does it)."""
+        try:
+            chosen = start_options({'goggles': goggles})
+        except ValueError as e:
+            return js.fail('invalid', str(e))
+        return self._session.run_session(kind, [flag] + chosen)
 
-    def restore_usb(self):
-        return self._session.run_session('restore_usb', ['--restore-usb'])
+    def uninstall(self, goggles=None):
+        return self._removal('uninstall', '--uninstall', goggles)
+
+    def restore_usb(self, goggles=None):
+        return self._removal('restore_usb', '--restore-usb', goggles)
 
     def close_assistant(self, end_background):
         """Only after the person's yes in the window's DJI Assistant 2 question. `end_background` True only after the

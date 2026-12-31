@@ -339,6 +339,19 @@ def _chosen(dev, bus_name, port):
     return not port or port.strip().lower() == dev['port'].lower()
 
 
+def system_tool(name):
+    """A tool of Windows by its full path. A bare name is looked for in the program's own folder first: a file of that
+    name beside a program in Downloads would run instead, here with administrator rights. The folder comes from Windows
+    itself, not from a variable of the person's environment."""
+    try:
+        buf = C.create_unicode_buffer(260)
+        if 0 < C.windll.kernel32.GetSystemDirectoryW(buf, 260) < 260:       # more: the buffer was too small, it is empty
+            return os.path.join(buf.value, name)
+    except (AttributeError, OSError):       # not Windows (tests, the Mac): no such folder
+        pass
+    return os.path.join(r'C:\Windows\System32', name)
+
+
 def pick_device(nodes=None, bus_name=None, port=None):
     """The DJI device this program works with, or None.
 
@@ -611,7 +624,7 @@ def bind_winusb(instance_id, model='WinUsb Device', guid=SHRAMKO_GUID, log=print
             time.sleep(0.5)
             r2 = cm.CM_Enable_DevNode(dd.DevInst, 0)
             if r1 or r2:
-                subprocess.run(['pnputil', '/restart-device', instance_id], capture_output=True)
+                subprocess.run([system_tool('pnputil.exe'), '/restart-device', instance_id], capture_output=True)
             log('device restarted (%d/%d)' % (r1, r2))
         return True
     finally:

@@ -36,6 +36,7 @@ def test_each_form_is_the_launchers_sentence():
     assert sl.REPORT_LINE == '  ' + texts.REPORT_LINE and sl.REPORT_FW_LINE == '  ' + texts.REPORT_FW_LINE
     assert sl.LINK_DROP_HINT == texts.LINK_DROP_HINT and sl.LINK_DROP_LAST == texts.LINK_DROP_LAST
     assert sl.LINK_DROP_TEXT % 5 == texts.LINK_DROP_TEXT.format(n=5)
+    assert sl.WTFOS_LINK_LOST_TEXT == texts.WTFOS_LINK_LOST_TEXT
     src = (ROOT / 'shramko_goggles_link.py').read_text(encoding='utf-8')
     assert "'%s %%s\\n" % texts.SETUP_FAILED in src and "'  %s\\n'" % texts.SETUP_AGAIN in src
 
@@ -59,12 +60,14 @@ FORM_KEYS = {'py.texts.adb_not_listed': (), 'py.texts.setup_failed': (), 'py.tex
              'py.texts.setup_link_lost': (), 'py.texts.setup_lost_line': ('n',), 'py.texts.report_fw_line': (),
              'py.texts.report_line': (), 'py.texts.link_drop_hint': (), 'py.texts.link_drop_stop': ('n',),
              'py.texts.link_drop_last': (), 'py.texts.service_mode_stop': ('n',),     # review-39 F1
+             'py.texts.wtfos_link_lost': (),                                           # B-135
              'py.texts.no_answer': (), 'py.texts.still_starting': (),                  # B-084 (1.8.5)
              'py.texts.session_held_end': (),                                          # train 1.8.6
              'py.texts.no_usb_driver': (), 'py.texts.nothing_changed': (), 'py.texts.usb_back_late': (),   # B-009
              'py.texts.silent_block': (), 'py.texts.adb_lost_setup': ('where', 'words'),
              'py.texts.loader_failed': (), 'py.texts.nvenc_old_card': ('card', 'installed', 'need'),
-             'py.texts.no_nvidia_amd_model': ('cards', 'code', 'model'), 'py.texts.only_identity': ()}
+             'py.texts.no_nvidia_amd_model': ('cards', 'code', 'model'), 'py.texts.only_identity': (),
+             'py.texts.uninstall_left': (), 'py.texts.restore_failed': ('n',)}          # 1.10.3 (1103-remove-button)
 
 
 def test_the_end_after_a_refused_session_is_in_every_language():
@@ -98,6 +101,8 @@ def test_the_five_drops_stop_and_the_setup_lost_stop_are_whole(xx):
     assert texts.localize(sl.LINK_DROP_TEXT % 5) == xx('py.texts.link_drop_stop', n='5')
     text = '%s\n%s' % (sl.SETUP_LINK_LOST_TEXT, sl.SETUP_LOST_LINE % 2)
     assert texts.localize(text) == xx('py.texts.setup_link_lost') + '\n  ' + xx('py.texts.setup_lost_line', n='2')
+    text = '%s\n%s' % (sl.WTFOS_LINK_LOST_TEXT, sl.SETUP_LOST_LINE % 2)
+    assert texts.localize(text) == xx('py.texts.wtfos_link_lost') + '\n  ' + xx('py.texts.setup_lost_line', n='2')
 
 
 def test_a_failed_setup_keeps_the_facts_and_words_of_adb_in_english(xx):

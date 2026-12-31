@@ -84,10 +84,17 @@ LINKS = {                             # fixed links of the Join block and the au
 BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
 RECV_DOORS = ('recv_plan', 'recv_prompt', 'recv_issue')
 BUILDING_DOORS = ('vista_repo', 'recv_issue', 'phone_page', 'n3_firmware')   # the Being built now list (data-built)
-PROMPT = ("Help me improve the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. First read "
-          "AGENTS.md (section 'Helping a first-time contributor') and follow it. My program version: {version}. What "
-          "I want to fix or add: {problem}. Explain every step in plain words, never touch my goggles, and help me "
-          "open a pull request.")
+# Two ways since 1.10.4: a repair on the person's own PC needs no pull request (docs/your-own-copy.md, on main: the
+# tag of an older version does not have the page yet). English in every language of the window: an agent reads it.
+PROMPT = ("Help me with the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. My program "
+          "version: {version}. What I want to fix or add: {problem}. First read AGENTS.md on the main branch. Then ask me "
+          "which one I want, if I have not said it:\n"
+          "1. Repair it for me, on my own PC. Follow docs/your-own-copy.md. Only the files and commands of the official "
+          "version go to my goggles, and I press Start myself.\n"
+          "2. Send the change to the project. Follow the section 'Helping a first-time contributor' of AGENTS.md, never "
+          "touch my goggles, and help me open a pull request.\n"
+          "The first does not need the second. Explain every step in plain words, and tell me honestly when it does not "
+          "work.")
 NO_PROBLEM = 'describe it here'
 PROBLEM_MAX = 300
 # the problem line is the person's own words or a window error: nothing personal leaves in a copied prompt

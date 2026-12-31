@@ -38,6 +38,9 @@ JITTER_MAX_S = 30            # the thread first sleeps a random 0-30 s
 MAX_ETAG_CHARS = 200
 
 VERSION_RE = re.compile(r'[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}')     # used with fullmatch (no "\n" tail)
+# the version that runs may carry its build after the number: 1.11.0-alpha.1, 1.10.2-my. The feed's own numbers never do.
+RUNNING_RE = re.compile(r'v?([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(?:[-+._ ](.*))?', re.DOTALL)
+EARLY = ('alpha', 'beta', 'rc')
 HELP_ID_RE = re.compile(r'[A-Za-z0-9._-]{1,40}')
 BANNED_IN_TEXT = ('://', 'www.', '@')
 
@@ -64,10 +67,21 @@ def version_tuple(text):
     return tuple(int(p) for p in text.split('.'))
 
 
+def running_tuple(text):
+    """(three numbers, is it an early build) of the version that runs, with or without a build behind the number; else
+    (None, False). 1.10.3: until then a copy named 1.11.0-alpha.1 or 1.10.2-my got no notice at all, not even a
+    goggles-safety one."""
+    m = RUNNING_RE.fullmatch(text) if isinstance(text, str) else None
+    if m is None:
+        return None, False
+    return version_tuple(m.group(1)), (m.group(2) or '').lower().startswith(EARLY)
+
+
 def is_newer(candidate, current):
-    """True only when both are valid versions and candidate > current (tuple compare)."""
-    a, b = version_tuple(candidate), version_tuple(current)
-    return a is not None and b is not None and a > b
+    """True only when candidate is a valid version above `current`, the version that runs (tuple compare). The release
+    is newer than an early build of the same number; a changed copy of a release is as new as that release."""
+    a, (b, early) = version_tuple(candidate), running_tuple(current)
+    return a is not None and b is not None and (a > b or (a == b and early))
 
 
 # --- feed validation (client rule 6: all or nothing) ------------------------------------------------------
@@ -397,7 +411,7 @@ def decide(feed, state, version, os_name, page=DEFAULT_PAGE, now=None):
     """Lines to show at this start from the cached feed (client rules 7-9). Records what it returns in
     `state` (the caller saves it). Never shows anything when `latest` <= the running version, except the
     one-time 'Updated to' line when they are equal."""
-    if not feed or version_tuple(version) is None:
+    if not feed or running_tuple(version)[0] is None:
         return []
     now = time.time() if now is None else now
     today = time.strftime('%Y-%m-%d', time.localtime(now))

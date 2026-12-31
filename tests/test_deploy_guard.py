@@ -402,6 +402,7 @@ def test_uninstall_exact_command_list(monkeypatch):
         TMP_RM_NOT_WD, 'sync',                                          # the watchdog's files stay meanwhile
         'mount -o remount,ro /vendor', 'mount',                         # ro and its check
         dg.receiver_files.LOOK,                                         # what is left, while still permissive
+        dg.receiver_files.STATE_LOOK,                                   # B-133: no state files in /data: no rm there
         'getprop ro.product.device',                                    # stop_receiver: the watchdog finishes
         wd_state, dg.WD_STOP_REQUEST, wd_state,
         dg.WD_STOP,                                                     # ... is ended
@@ -606,6 +607,19 @@ def test_deploy_bridge_not_listening_stops_receiver_and_restores():
     assert watchdog_restored(adb)
     assert any(c.startswith('busybox pkill -9 eyepiece_bridge') and 'fb_stop' in c for c in adb.calls)
     assert not dg.SESSION['receiver_started']
+
+
+@pytest.mark.parametrize('step', ['stop_by_watchdog', 'stop_watchdog', 'restore_stock_ui', 'restore_enforcing'])
+def test_a_stop_cut_by_the_person_is_never_called_clean(monkeypatch, step):
+    # 1.10.3, review of the removal button: Cancel during uninstall's own checked stop ended "back to their own state"
+    adb = armed()
+
+    def cut(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(dg, step, cut)
+    with pytest.raises(KeyboardInterrupt):
+        dg.stop_receiver(adb, log=lambda s: None)
+    assert 'cut short' in dg.SESSION['stop_doubt']
 
 
 def test_uninstall_failure_after_write_restores_enforcing():

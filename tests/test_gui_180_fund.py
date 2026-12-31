@@ -331,6 +331,9 @@ def edge(tmp_path, fund, shot=None, png=None, size=(1280, 860)):
 # What the window asked of Python at its start before 1.8.0 (measured on train-180 b29d1f9 with this harness);
 # lead 39 (F4): 1.8.0 adds none; community.fund is asked on the Community screen (or a Support button), like the feed.
 START_BEFORE = {'home.get_settings', 'home.status', 'update.state', 'goggles.devices'}
+# 1.10.3, lane window-log: one more, on purpose. A run of the analog package that another window left may still need the
+# goggles on, so the window asks at once. It reads this program's memory and the run's log on this PC: no adb, no USB.
+START_1103 = {'analog.snapshot'}
 
 
 def _need_edge():
@@ -350,7 +353,8 @@ def test_in_the_window_a_valid_answer_shows_the_line_and_both_buttons_open_suppo
                                     'elements': 0}, out
     assert out['support'] == ['header', 'community'] and out['barMsg'] == '' and out['windowStayed'], out
     start = [c for c in out['start'] if not c.endswith('?')]
-    assert set(start) == START_BEFORE, start                       # lead 39 (F4): the start asks nothing new
+    assert set(start) == START_BEFORE | START_1103, start           # lead 39 (F4): the start asks nothing else
+    assert start.count('analog.snapshot') == 1, start
     assert not [c for c in start if c.startswith('community.')], start
     assert out['after'].count('community.fund') == 1, out['after']   # Community asks once; Support asks no more
 

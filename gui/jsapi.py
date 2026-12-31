@@ -49,14 +49,14 @@ EVENTS = {
                    "refusal, 'analog_pause' = ask P1, Continue = home.pause_analog(True) restarts that start)}",
     # u164-q Q2 (lead 33): once per 360 session when its page keeps drawing slowly (gui/stream.Events.slow_draw_line)
     'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh'|'nvenc_driver'|'mode_change'|'game_load'|'processor'|"
-                   "'encoder_stall'|'nvenc_old_card'|'low_fps'|'bridge_processor'|'foreign_mod', 'n': int, 'gpu': str|None, "
+                   "'encoder_stall'|'nvenc_old_card'|'low_fps'|'capture_low'|'bridge_processor'|'foreign_mod', 'n': int, 'gpu': str|None, "
                    "'text': str}  (English "
-                   "text; game_load adds 'fps': int, low_fps 'fps': int and 'cause': 'link', "
+                   "text; game_load adds 'fps': int, low_fps 'fps': int and 'cause': 'link', capture_low 'fps' and 'of': int, "
                    "nvenc_old_card 'card': str, bridge_processor 'advice': None|'driver'|'amd'|'busy'|'again' and 'need': int|None "
                    "(the NVIDIA driver), foreign_mod 'mods': [{'mod', 'name', 'state': 'installed'|'running', 'how': [{'kind': "
                    "'button'|'file'|'page'|'own', 'program', 'button'}]}]; the 360 screen shows video360.slow_draw / "
                    "video360.slow_draw_nogpu, Home home.nvenc_driver / home.mode_change / home.game_load / "
-                   "home.processor / home.encoder_stall / home.nvenc_old_card / home.low_fps_link / "
+                   "home.processor / home.encoder_stall / home.nvenc_old_card / home.low_fps_link / home.capture_low / "
                    "home.bridge_processor / home.foreign_mod, home.foreign_running)",
     # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
     'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
@@ -73,8 +73,11 @@ EVENTS = {
     # lane 171-analog (issue #302 item 1): the Analog FPV panel's own status, pushed while a run is under way, so the
     # drawer needs no analog.status() polling (gui/analog.py AnalogApi._set/_progress/_on_event through host's Bus)
     'analog':      "the panel snapshot {'state': str, 'still_working': bool, 'step': dict|None, 'last_code': str|None, "
-                   "'last': dict|None, 'row': dict, 'news': dict|None, 'read': dict, 'goggles': str|None} "
+                   "'last': dict|None, 'row': dict, 'news': dict|None, 'read': dict, 'goggles': str|None, "
+                   "'stay_on': None|{'state': 'on'|'unsure', 'text': str|None, 'left_s': float|None}, 'charge_first': bool} "
                    "(gui/analog.py AnalogApi.snapshot; the drawer renders it with ggl.on('analog', …))",
+    # lane 1103: the window is to close while the analog package writes to the goggles' system memory
+    'close_ask':   "{}: ask the person; the answer goes to analog.close_window(yes)",
 }
 
 SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report', 'n3_stream',
@@ -213,12 +216,14 @@ class HomeApi:
         """ok(version=str, text=str, contributors=[str], links={...}) — notices.ABOUT, CONTRIBUTORS.md."""
         raise NotImplementedError
 
-    def uninstall(self):
-        """Remove the receiver button. -> Session.run_session('uninstall', ['--uninstall'])."""
+    def uninstall(self, goggles=None):
+        """Remove from the goggles (the Goggles screen's button). -> Session.run_session('uninstall', ['--uninstall']),
+        with ['--goggles', name] when a device is chosen in the table. The page asks before it calls this."""
         raise NotImplementedError
 
-    def restore_usb(self):
-        """Restore the USB driver. -> Session.run_session('restore_usb', ['--restore-usb'])."""
+    def restore_usb(self, goggles=None):
+        """Give the USB driver back to DJI (the Goggles screen's button, Windows only). -> Session.run_session(
+        'restore_usb', ['--restore-usb']), with ['--goggles', name] as uninstall. The page asks first."""
         raise NotImplementedError
 
     def open_logs(self):
@@ -231,7 +236,9 @@ class GogglesApi:
 
     def devices(self):
         """ok(devices=[{'bus_name': str, 'model': str, 'code': str|None, 'path': 'receiver'|'bridge'|'refused',
-        'supported': bool, 'experimental': bool, 'state': str}]) — winpnp.list_goggles + device_profiles; read-only."""
+        'supported': bool, 'experimental': bool, 'state': str}]) — winpnp.list_goggles + device_profiles; read-only.
+        1.10.3, for the card "Remove this program": taken=bool (the Analog FPV panel or the Goggles -> PC tab uses the
+        goggles), usb_restore=bool (this system has a USB driver change to undo: Windows)."""
         raise NotImplementedError
 
     def select(self, bus_name):
@@ -519,6 +526,11 @@ class AnalogApi:
         raise NotImplementedError
 
     def snapshot(self):
+        raise NotImplementedError
+
+    def close_window(self, yes=False):
+        """The answer to `close_ask`. True: the window closes when the writing is over (nothing ends the run). Does nothing
+        when that question was not asked."""
         raise NotImplementedError
 
 

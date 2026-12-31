@@ -189,6 +189,39 @@ def test_deep_nesting_and_non_object():
     assert un.parse_feed(None, state()) is None
 
 
+@pytest.mark.parametrize('running, latest, newer', [
+    ('1.11.0-alpha.1', '1.11.1', True), ('1.11.0-alpha.1', '1.11.0', True), ('1.11.0-alpha.1', '1.10.9', False),
+    ('1.10.2-my', '1.10.3', True), ('1.10.2-my', '1.10.2', False), ('v1.10.2 (my copy)', '1.10.3', True),
+    ('1.10.2', '1.10.2', False), ('1.10.23', '1.10.3', False), ('my copy', '1.10.3', False), (None, '1.10.3', False)])
+def test_an_early_version_and_a_changed_copy_hear_of_a_release(running, latest, newer):
+    assert un.is_newer(latest, running) is newer
+
+
+SAFETY = {'schema': 1, 'serial': 9, 'latest': '1.11.1', 'safety': True, 'fixed': ['one line'], 'rollout_percent': 100}
+
+
+@pytest.mark.parametrize('running', ['1.10.2-my', '1.11.0-alpha.1', '1.10.2'])
+def test_the_safety_notice_reaches_every_kind_of_build(running):
+    lines = un.decide(un.validate_feed(SAFETY), state(), running, 'Windows')
+    assert lines and 'goggles-safety' in lines[0] and running in lines[0]
+
+
+def test_the_feed_itself_never_names_an_early_version():
+    assert un.validate_feed(SAFETY) and un.validate_feed(dict(SAFETY, latest='1.11.1-alpha.1')) is None
+
+
+def test_the_launcher_says_which_build_it_is(monkeypatch):
+    import re
+    import shramko_goggles_link as sl
+    assert un.version_tuple(sl.__version__) and re.fullmatch(r'(alpha\.[0-9]+|my)?', sl.__build__)
+    seen = []
+    monkeypatch.setattr(un, 'at_start', lambda version, *a: seen.append(version))
+    for build, want in (('', sl.__version__), ('my', sl.__version__ + '-my'), ('alpha.2', sl.__version__ + '-alpha.2')):
+        monkeypatch.setattr(sl, '__build__', build)
+        sl.update_check_at_start([])
+        assert seen[-1] == want and sl.program_text().split(' (')[0] == 'Shramko Goggles Link ' + want
+
+
 def test_version_compare():
     assert un.is_newer('1.10.0', '1.9.9') and un.is_newer('2.0.0', '1.99.99')
     assert not un.is_newer('1.3.1', '1.3.1') and not un.is_newer('1.3.0', '1.3.1')

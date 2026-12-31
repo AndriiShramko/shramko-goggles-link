@@ -535,7 +535,7 @@ def test_the_relay_acks_a_unit_before_it_writes_it_and_writes_stdout_out_per_uni
 
 def test_the_build_is_dynamic_android24_and_checks_the_pin():
     text = BUILD_SH.read_text(encoding='utf-8')
-    assert 'android-ndk-r26d' in text and 'aarch64-linux-android24-clang' in text
+    assert 'Android NDK r26d' in text and 'aarch64-linux-android24-clang' in text
     assert re.search(r'"\$CLANG" -O2 -s ', text) and not re.search(r'\s-static\b', text.replace('-static builds', ''))
     assert 'RELAY_SHA256' in text and 'gui/recv/source.py' in text
     assert re.fullmatch(r'[0-9a-f]{64}', src.RELAY_SHA256)

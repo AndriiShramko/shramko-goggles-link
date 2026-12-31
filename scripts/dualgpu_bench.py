@@ -155,7 +155,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('out')
     ap.add_argument('--seconds', type=int, default=90)
-    ap.add_argument('--ffmpeg', default='C:/dev/_tools/ffmpeg-1.2.0/ffmpeg.exe')
+    ap.add_argument('--ffmpeg', default=os.environ.get('SHRAMKO_FFMPEG') or 'ffmpeg')
     ap.add_argument('--load-ffmpeg', default=os.environ.get('GPULOAD_FFMPEG', ''))
     ap.add_argument('--only', default='')
     ap.add_argument('--cool-c', type=int, default=75)

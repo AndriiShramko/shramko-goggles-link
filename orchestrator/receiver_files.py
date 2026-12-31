@@ -41,6 +41,14 @@ LOOK = (f'if [ -d {DIR} ]; then echo dir=1; else echo dir=0; fi; '
         'echo "sha $f $(sha256sum $f 2>/dev/null | cut -d " " -f 1)"; done; '
         f'find {DIR} ! -type d 2>/dev/null | sed "s/^/file /"; '
         f'find {DIR} -type d 2>/dev/null | sed "s/^/folder /"; echo look=done')
+# B-133, outside the folder: what the loader writes at every start of the goggles' screen program (natartos_loader.c:
+# STATUS_PATH, BOOTCOUNT_PATH). natartos' own loader writes the same two, so they go only when nothing in DIR is foreign.
+# /data/.natartos_disabled is not ours: the loader only reads it, a person or natartos puts it there.
+STATE = ('/data/.natartos_status', '/data/.natartos_bootcount')
+# Read-only: which of them are there. The end mark comes only when /data could be listed: a refusal is no answer.
+STATE_LOOK = (f'ls -a /data >/dev/null 2>&1 && {{ for f in {" ".join(STATE)}; do [ -e $f ] && echo $f; done; '
+              'echo state=done; }')
+STATE_REMOVE = f'rm -f {" ".join(STATE)}; sync'
 # natartos ships files of these two names too; ours take their place at every deploy
 REPLACED = (DIR + '/mods/hook_overlay.so', DIR + '/mods/hook_menu.so')
 
@@ -80,6 +88,11 @@ class Look:
         """True when something in the folder is not ours to remove, so the folder stays."""
         return bool(self.others or self.unknown or self.shared)
 
+    @property
+    def foreign(self):
+        """True when something in the folder is not this program's, an empty folder of another program included."""
+        return self.stays or bool(self.folders)
+
     def left(self):
         """After the removal: our files that are still there. A folder alone is no file of ours: stays_line names it."""
         return self.remove
@@ -91,6 +104,8 @@ def parse(text):
     there = [ln for ln in lines if ln in ('dir=1', 'dir=0')]
     if 'look=done' not in lines or not there:
         return None
+    if there[0] == 'dir=1' and 'folder ' + DIR not in lines:
+        return None                                     # find lists the folder itself: without it nothing was listed
     sha, found, folders = {}, [], []
     for ln in lines:
         kind, _, rest = ln.partition(' ')
@@ -118,6 +133,21 @@ def remove_command(look):
     dirs = DIRS[:2] if look.others else DIRS
     rm = f'rm -f {" ".join(look.remove)}; ' if look.remove else ''
     return f'{rm}rmdir {" ".join(dirs)} 2>/dev/null; sync'
+
+
+def state_there(text):
+    """The answer to STATE_LOOK as the list of the state files that exist, or None when /data was not listed."""
+    lines = [ln.strip() for ln in text.splitlines()] if isinstance(text, str) else []
+    return [p for p in STATE if p in lines] if lines[-1:] == ['state=done'] else None
+
+
+def state_line(there):
+    """The one line about state files left on purpose; `there` None: the goggles did not say what is there."""
+    if there is None:
+        return (f'The state files {" and ".join(STATE)} were not touched: the goggles did not answer the check that '
+                'shows whether they may be removed.')
+    return (f'{" and ".join(there)} stay{"s" if len(there) == 1 else ""} too: natartos writes files of the same names, '
+            f'and not everything in {DIR} is from this program.')
 
 
 def _names(paths):

@@ -16,7 +16,7 @@
 # Android NDK r26b (26.1.10909125) for Windows, from Google:
 #   https://dl.google.com/android/repository/android-ndk-r26b-windows.zip
 #   SHA-1 17453c61a59e848cffb8634f2c7b322417f1732e, SHA-256 a478d43d4a45d0d345cda6be50d79642b92fb175868d9dc0dfc86181d80f691e
-export NDKBIN=/c/dev/_tools/android-ndk-r26b/toolchains/llvm/prebuilt/windows-x86_64/bin
+export NDKBIN="<NDK r26b>/toolchains/llvm/prebuilt/windows-x86_64/bin"   # where you unpacked it
 bash goggles-mods/dist-n3-video0/build.sh
 ```
 

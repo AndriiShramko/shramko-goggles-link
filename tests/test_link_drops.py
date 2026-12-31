@@ -42,7 +42,7 @@ def test_five_short_connections_stop_after_the_sixth_reach_and_before_a_sixth_in
 
 
 def test_the_other_program_on_the_goggles_is_named_after_the_cable_hint(counted, monkeypatch):
-    note = 'wtfosG3 / ThirdParty is running on these goggles. ...'
+    note = 'OpenG3 is installed on these goggles. ...'      # wtfosG3 has its own order: tests/test_b135_wtfos_link_lost.py
     monkeypatch.setattr(sl, 'MODS_SEEN', {'state': None, 'tries': 0, 'notes': ['of the run before']})
 
     def found(args, clock):                  # the look beside the picture found it (foreign_mods.now)

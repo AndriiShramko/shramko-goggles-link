@@ -83,9 +83,8 @@ Per compilare ed eseguire dal codice sorgente:
 git clone https://github.com/AndriiShramko/shramko-goggles-link
 cd shramko-goggles-link
 
-# 2. Compila il ricevitore sui visori dal codice sorgente (serve Android NDK r26+)
-#    (prima recupera le upstream fissate: scripts/fetch_upstreams.ps1)
-bash goggles-mods/build.sh
+# 2. Python, FFmpeg, adb: docs/your-own-copy.md, "What you need"
+python -m pip install pyusb==1.2.1 pywebview==6.2.1
 
 # 3. Collega i tuoi DJI Goggles 3 via USB ed esegui il launcher
 python shramko_goggles_link.py

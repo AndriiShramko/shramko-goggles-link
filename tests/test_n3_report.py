@@ -161,7 +161,7 @@ def test_consent_comes_before_the_first_adb_command_and_no_means_nothing(tmp_pat
     made = []
     r = _run(ask='', tmp_path=tmp_path, made=made)
     assert r.said[0] == nr.CONSENT and r.asked == [nr.ASK]
-    assert 'writes nothing' in nr.CONSENT.replace('Nothing is written', 'writes nothing') and 'not supported' in nr.CONSENT
+    assert 'writes nothing' in nr.CONSENT.replace('Nothing is written', 'writes nothing') and 'experimental' in nr.CONSENT and 'not supported' not in nr.CONSENT
     assert r.said[-1] == nr.STOPPED and made == [] and r.adb.listed == 0 and r.rc == 0
 
 
