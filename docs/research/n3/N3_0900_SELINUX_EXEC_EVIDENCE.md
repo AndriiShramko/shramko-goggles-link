@@ -1,5 +1,8 @@
 # N3 firmware `01.00.0900`: live SELinux evidence for the receiver `Permission denied` (issue #441)
 
+> This is a record of version 1.8.6. Since then the PC screen on the N3 is in beta on firmware `01.00.0900`:
+> see [docs/n3-firmware.md](../../n3-firmware.md).
+
 Community hardware report, 2026-12-24. It continues the investigation opened in
 [#441](https://github.com/AndriiShramko/shramko-goggles-link/issues/441) (part of
 [#112](https://github.com/AndriiShramko/shramko-goggles-link/issues/112)) beyond the
