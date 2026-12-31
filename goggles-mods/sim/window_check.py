@@ -49,6 +49,10 @@ def main(argv=None):
     p.add_argument('--refresh-us', type=int, default=10000)
     p.add_argument('--win', default='1920x1080', help='panel window size (bridge -s)')
     args = p.parse_args(argv)
+    # A refresh takes the next RefreshUs on: at zero or less every refresh would be the
+    # first one, and the run would never end.
+    if args.refresh_us <= 0:
+        p.error('--refresh-us must be greater than 0')
     ww, wh = (int(v) for v in args.win.lower().split('x'))
     d = json.load(open(args.dump))
     ppd = d['ppd']
