@@ -33,9 +33,12 @@ on:
   push:
     branches: [main]
   pull_request:
+    # edited: a pull request whose base branch is changed is checked again, its last result was for the old base
+    types: [opened, synchronize, reopened, edited]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # An edit of the title or text alone has a group of its own: in the common one it would cancel the run that checks the code
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-text' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -43,6 +46,8 @@ permissions:
 
 jobs:
   gates:
+    # Not after an edit of the title or text alone. The dco job does run then: skipped, it would cover its own failed result
+    if: github.event.action != 'edited' || github.event.changes.base
     strategy:
       fail-fast: false
       matrix:

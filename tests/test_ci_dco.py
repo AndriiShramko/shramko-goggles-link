@@ -60,12 +60,54 @@ def test_the_job_runs_on_pull_requests_from_forks_only_and_reads_only():
 def test_one_run_per_head_push_on_main_only():
     """Lead 39: a newer run of the same pull request or branch cancels the older one; `push` runs on main only (each
     other branch of ours has a pull request whose run checks the same head)."""
-    text = _ci()
-    assert re.search(r'^on:\n  push:\n    branches: \[main\]\n  pull_request:\n\n', text, re.M)
+    text = re.sub(r'^ +#.*\n', '', _ci(), flags=re.M)
+    assert ('\non:\n  push:\n    branches: [main]\n'
+            '  pull_request:\n    types: [opened, synchronize, reopened, edited]\n\n') in text
     # lead 39 (F7): only pull request runs are cancelled; a run of a push to main always finishes
-    assert ('\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n'
-            "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n") in text
+    assert re.search(r'^concurrency:\n  group: .*\n'
+                     r"  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n", text, re.M)
     assert 'cancel-in-progress: true' not in text
+
+
+def _value(expression, github):
+    """One expression of the workflow over a made-up `github` context: && || ! == != and paths, a missing one is None."""
+    def path(m):
+        at = github
+        for part in m.group(1).split('.'):
+            at = at.get(part) if isinstance(at, dict) else None
+        return ' %r ' % (at,)
+    code = re.sub(r'\bgithub\.([\w.]+)', path, expression)
+    code = re.sub(r'!(?!=)', ' not ', code.replace('&&', ' and ').replace('||', ' or '))
+    return eval(code, {'__builtins__': {}})       # noqa: S307 - our own file, no names
+
+
+def _event(action=None, **changes):
+    if action is None:
+        return {'workflow': 'ci', 'ref': 'refs/heads/main', 'event': {}}
+    event = {'action': action, 'pull_request': {'number': 7}}
+    return {'workflow': 'ci', 'ref': 'refs/pull/7/merge', 'event': {**event, **({'changes': changes} if action == 'edited' else {})}}
+
+
+BASE = {'ref': {'from': 'train/1'}, 'sha': {'from': 'a' * 40}}
+TITLE = {'from': 'old title'}
+
+
+@pytest.mark.parametrize('github, runs, group', [
+    (_event(), True, 'ci-refs/heads/main'),                                 # a push to main
+    (_event('opened'), True, 'ci-7'),
+    (_event('synchronize'), True, 'ci-7'),
+    (_event('reopened'), True, 'ci-7'),
+    (_event('edited', base=BASE), True, 'ci-7'),                            # checked again, the run for the old base ends
+    (_event('edited', base=BASE, title=TITLE), True, 'ci-7'),
+    (_event('edited', title=TITLE), False, 'ci-7-text'),                    # no suite, and the running one goes on
+    (_event('edited', body=TITLE), False, 'ci-7-text'),
+])
+def test_a_changed_base_is_checked_again_and_a_changed_text_is_not(github, runs, group):
+    text = _ci()
+    condition = next(ln for ln in _job(text, 'gates') if ln.startswith('    if: ')).split('if: ', 1)[1]
+    assert bool(_value(condition, github)) is runs
+    line = re.search(r'^concurrency:\n(?: +#.*\n)*  group: (.*)\n', text, re.M).group(1)
+    assert re.sub(r'\$\{\{(.*?)\}\}', lambda m: str(_value(m.group(1).strip(), github)), line) == group
 
 
 def test_every_action_of_the_gates_job_is_pinned_by_a_commit_sha_with_its_tag():
