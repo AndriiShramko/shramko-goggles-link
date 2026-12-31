@@ -45,13 +45,33 @@ macOS 14 or later (the ready-made app for Apple chips: macOS 15 or later), the D
 2. The app is signed ad hoc, not notarized by Apple, so macOS refuses the first start. Open **System Settings → Privacy &
    Security**, scroll to **Security** and click **Open Anyway**; the button is there for about an hour after the refused
    start ([Apple's description](https://support.apple.com/guide/mac-help/mh40616/mac)). *Not verified by us on a Mac.*
-3. Quit DJI Assistant 2. Plug in the cable, **then** switch the goggles on.
-4. Confirm the notes, allow **Screen Recording**, click **Connect**. The setup takes about 20 seconds; leave the goggles'
+3. On the goggles, once, with the cable unplugged: turn on **OTG Wired Connection to Computer** (*Settings → About*, near the
+   end of the list), or **Wireless Streaming** with the goggles joined to a Wi-Fi network. With both off the goggles are on
+   USB and never answer the Mac (found by an owner in
+   [#154](https://github.com/AndriiShramko/shramko-goggles-link/issues/154); not checked on our own goggles).
+4. Quit DJI Assistant 2. Plug in the cable, **then** switch the goggles on.
+5. Confirm the notes, allow **Screen Recording**, click **Connect**. The setup takes about 20 seconds; leave the goggles'
    buttons alone meanwhile. The source **Test picture** needs no permission and is good for a first try.
-5. **Stop**, and wait 5–15 seconds until the goggles show the DJI view. When in doubt, switch them off and on again.
+6. **Stop**, and wait 5–15 seconds until the goggles show the DJI view. When in doubt, switch them off and on again.
 
 After an update macOS asks for Screen Recording again: an ad hoc signature is a new program to it. If the switch in System
 Settings is on and the app still says it is not allowed, remove its entry there and add it again.
+
+DJI Goggles N3 get the picture from Windows today; the way from a Mac is still being worked on
+([#7](https://github.com/AndriiShramko/shramko-goggles-link/issues/7)). The app says so when an N3 is connected.
+
+## Remove our files from the goggles
+
+1. Press **Stop** if a picture runs, on the tab "Goggles → Mac" too: the menu item starts nothing while something runs.
+   Quit DJI Assistant 2.
+2. Plug the goggles into the Mac, then switch them on.
+3. Click the **…** button of the window, choose **Remove receiver from the goggles…** and confirm with **Remove**.
+   (Grey? The card "System check" names the part that is missing.)
+4. Wait for **Receiver removed**. Leave the cable in until then; this step cannot be stopped half way.
+5. Switch the goggles off and on. That ends service mode.
+
+If the app says **Removal not completed**, switch the goggles off and on and do it again. It removes the files of this
+program (`/vendor/natartos`, by name and hash, and its own in `/data`) and nothing of other programs.
 
 ## Build
 
