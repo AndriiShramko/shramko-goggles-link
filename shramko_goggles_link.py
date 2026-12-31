@@ -2837,7 +2837,7 @@ def tinkerglass_rounds(argv, args, eyepiece_pc):
             if found:
                 try:            # one device only (rule 3): the one in tinkerglass' USB mode, or the one --goggles names
                     device = tinkerglass_mode.choose()
-                except tg_usb.TwoTinkerglass as e:
+                except (tg_usb.TwoTinkerglass, tg_usb.NewerTinkerglass) as e:
                     log_only('tinkerglass: %s' % e)
                     raise Fatal(str(e)) from None
                 except OSError as e:          # the named goggles are not in that mode, or they just left
@@ -2871,6 +2871,8 @@ def tinkerglass_rounds(argv, args, eyepiece_pc):
                 eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
                 return
             except eyepiece_pc.ReceiverRefused as e:
+                if tg_usb.NEWER_PART in str(e):      # nothing to fix in its web app: the sentence says what works
+                    raise Fatal(str(e)) from e
                 raise Fatal('%s\n%s' % (e, tinkerglass_mode.REFUSED_HINT)) from e
             except eyepiece_pc.GogglesLost as e:
                 if goggles_link.back_pressed():

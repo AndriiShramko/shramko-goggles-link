@@ -157,7 +157,8 @@ class FakeControlPipe:
     """core.link on control 1, in memory: Hello -> Welcome, Launch, Status, ReadFile."""
 
     def __init__(self, launch_code=0, files=None, tgd='{"battery":{"soc":64,"charging":false,"temp_c10":310}}',
-                 junk_first=False, apps=()):
+                 junk_first=False, apps=(), protocol=1):
+        self.protocol = protocol     # 2: tinkerglass' main (225afd69): its own number, then it closes
         self.launch_code, self.files, self.tgd = launch_code, dict(files or {}), tgd
         self.apps = list(apps)       # (entry, pid) of Status.apps; pid 0: not running
         self.out = []
@@ -176,8 +177,11 @@ class FakeControlPipe:
             if 1 in m:
                 h = tg.fields(tg.last(m, 1, b''))
                 self.requests.append(('hello', tg.last(h, 1), tg.text(h, 3)))
-                w = tg.Msg().uint(1, 1).string(2, '0.9.0-test').uint(3, 1)
-                w.raw(4, tg.varint(1) + tg.varint(2) + tg.varint(4))          # packed capabilities
+                w = tg.Msg().uint(1, self.protocol).string(2, '0.9.0-test')
+                if self.protocol > 1:                                         # fields 3 and 4 are gone there
+                    self.out.append(self._server(tg.Msg().message(1, w)))
+                    return
+                w.uint(3, 1).raw(4, tg.varint(1) + tg.varint(2) + tg.varint(4))          # packed capabilities
                 self.out.append(self._server(tg.Msg().message(1, w)))
             elif 2 in m:
                 r = tg.fields(tg.last(m, 2, b''))

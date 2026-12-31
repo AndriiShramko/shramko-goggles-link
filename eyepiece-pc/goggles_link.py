@@ -149,6 +149,8 @@ class ControlClient:
                     raise TinkerglassError('the goggles took the hello on control 1 but did not answer: are the '
                                            'tinkerglass mods running?')
                 if m[0] == 'welcome':
+                    if (m[1]['protocol'] or 0) > tg.PROTOCOL_V1:    # its main answers with its own number and hangs up
+                        raise tg_usb.NewerTinkerglass(m[1]['version'])
                     self.welcome = m[1]
                     _STATE['welcome'] = m[1]
                     return
@@ -431,7 +433,7 @@ def open_tinkerglass(log=print, codec=tg.CODEC_H264):
                 raise
             log('tinkerglass: PC Display bridge started on the goggles (pid %s%s)'
                 % (r.get('pid') or '?', '' if r.get('ready') else ', not reported ready'))
-        except tg_usb.TwoTinkerglass as e:      # one device only: never a guess, and a retry cannot change it
+        except (tg_usb.TwoTinkerglass, tg_usb.NewerTinkerglass) as e:   # a retry cannot change either: one device
             raise TinkerglassError(str(e), permanent=True) from None
     link = None
     try:
