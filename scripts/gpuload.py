@@ -118,6 +118,9 @@ def main(argv=None):
     ap.add_argument('--no-load', action='store_true')
     ap.add_argument('--stop-at-c', type=int, default=0)
     a = ap.parse_args(argv)
+    if a.seconds <= 0:
+        print('seconds must be > 0', file=sys.stderr)
+        return 2
     exe = shutil.which('nvidia-smi')
     first = smi(exe) if exe else None
     if first is None:

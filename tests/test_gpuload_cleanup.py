@@ -14,6 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import gpuload  # noqa: E402
 
+def test_rejects_non_positive_seconds(capsys):
+    assert gpuload.main(['0', '--ffmpeg', 'x']) == 2
+    assert 'seconds must be > 0' in capsys.readouterr().err
+    assert gpuload.main(['-5', '--ffmpeg', 'x']) == 2
+    assert 'seconds must be > 0' in capsys.readouterr().err
+
+
 CHILD = ("import os,sys,time;open(sys.argv[1],'w').write(str(os.getpid()));time.sleep(120)")
 
 
