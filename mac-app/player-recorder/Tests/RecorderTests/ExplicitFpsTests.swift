@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-D focused regression coverage for the required explicit `--fps`.
+// Focused regression coverage for the required explicit `--fps`.
 // The recorder CLI must reject an absent or invalid rate before it opens the
 // input or creates any recording output, and must accept valid explicit
 // integer and fractional rates. Each case drives the built `gl-record`

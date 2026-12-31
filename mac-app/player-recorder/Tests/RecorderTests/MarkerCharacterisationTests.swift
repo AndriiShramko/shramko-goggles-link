@@ -1,12 +1,12 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Marker characterisation and structural read-back controls for MAC264-D, run
+// Marker characterisation and structural read-back controls for the recorder, run
 // before structural success is trusted anywhere else: the AVAssetReader compressed
 // walk must classify every buffer the reader hands out (media samples versus
 // zero-sample marker buffers), count media samples, bytes, sync flags and exact
 // presentation times, and reach .completed in both containers. The findings this
-// file pins were first observed by the offline scratch probe in
-// results/marker-characterisation.log (labelled: offline, simulated).
+// file pins were first observed by an offline scratch probe
+// (labelled: offline, simulated).
 import AVFoundation
 import CoreMedia
 import Foundation
@@ -17,7 +17,7 @@ import GogglesLinkPlayback
 final class MarkerCharacterisationTests: XCTestCase {
 
     /// Records `data` at `rate` into `dir`/`name` and returns the recorder plus the
-    /// reference identity A's session produced for the same bytes.
+    /// reference identity the receive session produced for the same bytes.
     private func record(
         _ data: Data, rate: String, into dir: URL, name: String,
         options: StreamRecorder.Options = StreamRecorder.Options()

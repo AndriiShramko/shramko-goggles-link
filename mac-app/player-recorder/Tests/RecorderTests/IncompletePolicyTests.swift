@@ -1,12 +1,12 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// The confirmed incomplete-file policy (D4, owner-confirmed 14 December 2026) as
-// executable controls for MAC264-D: a clean selected interval publishes the
+// The incomplete-file policy of the recorder as
+// executable controls: a clean selected interval publishes the
 // requested name; a validated, nonempty, contiguous prefix after a detected loss
 // or irrecoverable event is kept at an exclusive sibling
 // `stem.incomplete-ID.ext` and never under the requested name — even with an
 // authorised overwrite; anything else fails with nothing left behind. No inferred
-// salvage, no gap filling, no multi-part recovery (MAC264-D2 is not released).
+// salvage, no gap filling, no multi-part recovery.
 import AVFoundation
 import CoreMedia
 import Foundation

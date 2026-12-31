@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// gl-player (MAC264-C): the issue #264 playback command. It plays an Annex-B H.264 stream
+// gl-player: the issue #264 playback command. It plays an Annex-B H.264 stream
 // from a file or a pipe through the Mac's own decoder, with the explicit rate the caller
 // states, at the stream's own pace, and no recorder (recording is a separate part).
 //
@@ -257,7 +257,7 @@ func runPlayback(_ arguments: Arguments) -> Int32 {
             if waitingForSync, let first = samples.first, first.isSync {
                 let cumulative: Int
                 if !outcomes.isWaitingForSync {
-                    // The batch ended active: A's cumulative count is exactly the recovery point.
+                    // The batch ended active: the receiver's cumulative count is the recovery point.
                     cumulative = outcomes.withheldPictures
                 } else {
                     // Recovery followed by a new loss in one batch: the hole before the

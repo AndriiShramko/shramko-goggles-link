@@ -1,7 +1,7 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Parser checks for MAC264-A: the R7 A1–A9, E14, E15 and R5-F1 controls reused as
-// real XCTest cases, plus the bounds MAC264-A adds over R7 (open-AU bytes and slice
+// Parser checks for the receive library: the controls of the earlier candidate (PR #327)
+// reused as real XCTest cases, plus the bounds added over it (open-AU bytes and slice
 // count, parameter-store budget). Hand-built byte streams only; no encoder.
 import Foundation
 import XCTest
@@ -10,7 +10,7 @@ import XCTest
 final class ParserTests: XCTestCase {
     private typealias Streams = TestStreams
 
-    // R7 A1: a plain stream without access unit delimiters must split pictures on
+    // A plain stream without access unit delimiters must split pictures on
     // the slice headers alone, carrying parameter sets into the first picture.
     func testA1NormalStreamSplitsWithoutAUDs() {
         let sps = Streams.sps()
@@ -29,7 +29,7 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(parser.parameterSets.ppsByID[0], Data(pps.dropFirst(4)))
     }
 
-    // R7 A2: several slices belong to one picture (the goggles' encoder sends those).
+    // Several slices belong to one picture (the goggles' encoder sends those).
     func testA2LaterSliceStaysInItsPicture() {
         let parser = AnnexBParser()
         let units = parser.feed(
@@ -41,7 +41,7 @@ final class ParserTests: XCTestCase {
         XCTAssertTrue(units[0].isIDR)
     }
 
-    // R7 A3: access unit delimiters end pictures and are not part of them.
+    // Access unit delimiters end pictures and are not part of them.
     func testA3AUDEndsPictures() {
         let parser = AnnexBParser()
         let units = parser.feed(
@@ -52,7 +52,7 @@ final class ParserTests: XCTestCase {
         XCTAssertFalse(units.contains { $0.nalUnits.contains { $0.isAccessUnitDelimiter } })
     }
 
-    // R7 A4: a mid-GOP join yields pictures; the parser returns them for the
+    // A mid-GOP join yields pictures; the parser returns them for the
     // pipeline to judge (eligibility rejects them later — see ReceiveIntegrationTests).
     func testA4MidGOPJoinYieldsPictures() {
         let parser = AnnexBParser()
@@ -65,7 +65,7 @@ final class ParserTests: XCTestCase {
         XCTAssertTrue(parser.parameterSets.isComplete)
     }
 
-    // R7 A5: leading garbage and zero padding are skipped, counted, and do not
+    // Leading garbage and zero padding are skipped, counted, and do not
     // change the pictures themselves.
     func testA5GarbageAndPaddingAreCountedNotEmitted() {
         let stream = Streams.sps() + Streams.pps() + Streams.idrSlice()
@@ -82,7 +82,7 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(dirtyUnits, cleanUnits)
     }
 
-    // R7 A6: a missing piece loses pictures but never breaks the parser.
+    // A missing piece loses pictures but never breaks the parser.
     func testA6MissingPieceLosesPicturesButParses() {
         var stream = Streams.sps() + Streams.pps() + Streams.idrSlice()
             + (0..<4).map { Streams.pSlice(frameNum: $0 + 1) }.reduce(Data(), +)
@@ -95,7 +95,7 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(parser.stats.picturesEmitted, units.count)
     }
 
-    // R7 A7: a tail cut inside a NAL unit is withheld, never a half picture.
+    // A tail cut inside a NAL unit is withheld, never a half picture.
     func testA7TruncatedTailIsWithheld() {
         let parser = AnnexBParser()
         let units = parser.feed(Streams.sps() + Streams.pps() + Streams.idrSlice()
@@ -106,7 +106,7 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(parser.stats.truncatedTailBytes, 1)
     }
 
-    // R7 A8: a garbage flood cannot grow the parser's pending buffer without bound.
+    // A garbage flood cannot grow the parser's pending buffer without bound.
     func testA8GarbageFloodStaysBounded() {
         let cap = 4096
         let parser = AnnexBParser(maxPendingBytes: cap)
@@ -119,12 +119,12 @@ final class ParserTests: XCTestCase {
         XCTAssertGreaterThan(parser.stats.overflowDroppedBytes, 0)
         XCTAssertLessThanOrEqual(parser.stats.pendingHighWaterBytes,
                                  cap + (1 << 20) + 8)
-        // MAC264-A: the high-water mark after shedding never exceeds the cap itself.
+        // The high-water mark after shedding never exceeds the cap itself.
         XCTAssertLessThanOrEqual(parser.stats.pendingHighWaterBytes, cap)
         _ = parser.flush()
     }
 
-    // R7 A9: chunking must not matter — byte-at-a-time feeding gives the same units.
+    // Chunking must not matter — byte-at-a-time feeding gives the same units.
     func testA9ChunkingDoesNotMatter() {
         let stream = Streams.sps() + Streams.pps() + Streams.sei + Streams.idrSlice()
             + Streams.pSlice(frameNum: 1, firstMB: 64) + Streams.pSlice(frameNum: 1)
@@ -142,7 +142,7 @@ final class ParserTests: XCTestCase {
                        "the IDR picture, the first_mb-0 restart, and the tail slice")
     }
 
-    // R7 E14: metadata without a picture cannot accumulate without bound.
+    // Metadata without a picture cannot accumulate without bound.
     func testE14LeadInRetentionStaysBounded() {
         let bounded = AnnexBParser(maxPendingBytes: 8 << 20, maxLeadInBytes: 4096)
         for _ in 0..<5000 {
@@ -151,12 +151,12 @@ final class ParserTests: XCTestCase {
         _ = bounded.feed(TestStreams.nal(7, refIDC: 3, [0x67, 0x42])) + bounded.flush()
         XCTAssertGreaterThan(bounded.stats.leadInOverflowDroppedUnits, 0)
         XCTAssertGreaterThan(bounded.stats.leadInShedBytes, 0)
-        // R2-F2: the cap is hard — no slack for a single oversized unit.
+        // The cap is hard — no slack for a single oversized unit.
         XCTAssertLessThanOrEqual(bounded.stats.leadInHighWaterBytes, 4096)
         XCTAssertLessThanOrEqual(bounded.retainedBytes, 4096)
     }
 
-    // R7 E15: the truncation contract — a >=2-byte tail is emitted as-is, a
+    // The truncation contract — a >=2-byte tail is emitted as-is, a
     // one-byte tail is withheld and counted.
     func testE15TruncationContract() {
         let cutDeep = AnnexBParser()
@@ -168,7 +168,7 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(oneByte.stats.truncatedTailBytes, 1)
     }
 
-    // MARK: R5-F1 unsigned Exp-Golomb
+    // MARK: unsigned Exp-Golomb
 
     private func ueBytes(_ value: Int) -> [UInt8] {
         var bits: [Int] = []
@@ -195,7 +195,7 @@ final class ParserTests: XCTestCase {
         return out
     }
 
-    /// The predecessor's accumulation, verbatim, so the regression proves it detects
+    /// The earlier accumulation, verbatim, so the regression proves it detects
     /// the defect it was written for (39 of 40 codeNums 0..39 mismatched).
     private func legacyExpGolomb(_ bytes: [UInt8], bitOffset: Int) -> Int? {
         var position = bitOffset
@@ -267,7 +267,7 @@ final class ParserTests: XCTestCase {
         XCTAssertNotNil(sets.latestPPS)
     }
 
-    // MARK: MAC264-A bounds over R7
+    // MARK: bounds added over the earlier candidate
 
     // The open access unit is bounded in bytes: exceeding it abandons the group,
     // counts the bytes, and never opens a unit above the cap.
@@ -336,7 +336,7 @@ final class ParserTests: XCTestCase {
         }
         let units = parser.flush()
         XCTAssertTrue(units.isEmpty)
-        // R2-F2: the lead-in cap holds with no slack.
+        // The lead-in cap holds with no slack.
         XCTAssertLessThanOrEqual(parser.stats.leadInHighWaterBytes, 1024)
         XCTAssertLessThanOrEqual(parser.retainedBytes, 1024)
     }

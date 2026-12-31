@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Discontinuity checks for MAC264-A (acceptance item 3): valid wrap, observed
+// Discontinuity checks for the receive library: valid wrap, observed
 // discontinuity with need-for-sync, IDR reset, a loss of exactly the full modulus
 // at 16/32/256 (invisible to the check — stated as a limitation, never as a
 // missing-frame count), field streams, non-reference pictures and permitted gaps.

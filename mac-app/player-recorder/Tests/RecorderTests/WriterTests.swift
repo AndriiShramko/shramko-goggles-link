@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Writer controls for MAC264-D: clean passthrough recording with full offered-
+// Writer controls for the recorder: clean passthrough recording with full offered-
 // sample reconciliation, the explicit bounds (count, bytes, bounded backpressure
 // wait), the per-batch wait budget, transient and
 // permanent append rejection, the forced build failure, a delayed finish, a
@@ -333,7 +333,7 @@ final class WriterTests: XCTestCase {
         }
     }
 
-    /// The same stream and the same slow-but-progressing writer as test A, but the whole file
+    /// The same stream and the same slow-but-progressing writer as above, but the whole file
     /// arrives in ONE `feed`: 178 pictures against one 6 s batch budget while the two holds
     /// alone take 7 s. The budget expires mid-batch with the queue full, the next offer drops
     /// through the normal overflow bucket and latches. This is the documented behaviour of

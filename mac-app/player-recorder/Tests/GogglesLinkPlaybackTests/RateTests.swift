@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Rate and duration checks for MAC264-A: exact rational parsing (integer, exact
+// Rate and duration checks for the receive library: exact rational parsing (integer, exact
 // decimal, fraction) in 1–240 inclusive, rejection with a reason for every bad
 // input, checked CMTime construction, and the exact whole-slot comparison. No
 // floating-point value appears anywhere in these expectations.
@@ -79,8 +79,8 @@ final class RateTests: XCTestCase {
     }
 
     func testOutOfRangeRateIsRejected() {
-        // The A range is 1–240 inclusive; R7's CLI accepted any v > 0, so "0.5"
-        // was valid there and is rejected here (changed expectation, documented).
+        // The accepted range is 1–240 inclusive; the earlier candidate's CLI accepted any v > 0,
+        // so "0.5" was valid there and is rejected here (changed expectation, documented).
         for text in ["0", "0.0", "0.5", "1/2", "241", "240.001"] {
             guard case .failure(let reason) = VideoRate.parse(text) else {
                 XCTFail("\"\(text)\" must be rejected")

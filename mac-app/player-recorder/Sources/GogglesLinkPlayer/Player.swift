@@ -1,15 +1,15 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// MAC264-C: the player of issue #264. It decodes on the reader's thread (bounded by the
+// The player of issue #264. It decodes on the reader's thread (bounded by the
 // decoder's callback timeout, so the UI thread never waits on a decoder) and does display
 // work only on the display scheduler's thread, scheduling pictures on a separate monotonic
-// host clock while A's explicit rate stays the stream clock. The display queue is bounded
+// host clock while the caller's explicit rate stays the stream clock. The display queue is bounded
 // by count, bytes and age and sheds its oldest picture first; every decoded picture is
 // accounted for exactly once; an enqueued picture is never reported as presented.
 //
-// Adapted from the R7 candidate (PR #327, reference only): the retimed live scheduling and
+// Adapted from an earlier candidate (PR #327, reference only): the retimed live scheduling and
 // the layer-readiness backpressure; the budget, the generation tag and the accounting are
-// new for MAC264-C.
+// new here.
 import AVFoundation
 import CoreMedia
 import Foundation
@@ -119,7 +119,7 @@ public final class StreamPlayer: @unchecked Sendable {
         public var syncWindowExhausted = false
         public var syncWindowReason: String?
         public var syncWaitPictures = 0
-        /// Pictures the receiver has withheld since the current wait began (A's own exclusion
+        /// Pictures the receiver has withheld since the current wait began (its own exclusion
         /// count); the sync window is measured against it as well as against decoder waits.
         public var receiverHeldPictures = 0
         public var decoder = H264SampleDecoder.Snapshot()
@@ -144,7 +144,7 @@ public final class StreamPlayer: @unchecked Sendable {
     private var displayGeneration: UInt64 = 0
     private var stopped = false
     private var syncWaitStartPTS: CMTime?
-    /// A's `preSyncPicturesExcluded` when the receiver's current wait began; nil outside a wait.
+    /// The receiver's `preSyncPicturesExcluded` when its current wait began; nil outside a wait.
     private var receiverHoldBaseline: Int?
     /// Last sample picture id seen here, so a loss and its IDR recovery inside one receiver
     /// batch still leave the visible hole A documents and flush the old generation.
@@ -201,7 +201,7 @@ public final class StreamPlayer: @unchecked Sendable {
         if let previousPictureID {
             observedGap = max(0, sample.pictureID - previousPictureID - 1)
         } else if sample.isSync {
-            // The lead-in before the origin IDR is part of A's withheld pictures too.
+            // The lead-in before the origin IDR is part of the receiver's withheld pictures too.
             observedGap = max(0, sample.pictureID)
         } else {
             observedGap = 0
@@ -260,7 +260,8 @@ public final class StreamPlayer: @unchecked Sendable {
 
     /// A receiver batch can contain both the withheld pictures of a known loss and the IDR
     /// that ends it. Begin the same wait `noteSyncRequired` would begin, measured against
-    /// the hole left in A's picture ids, then let the validated IDR decode the new session.
+    /// the hole left in the receiver's picture ids, then let the validated IDR decode the new
+    /// session.
     private func beginObservedLoss(pictures: Int, frameDuration: CMTime,
                                    reason: String) -> Bool {
         let seconds = Double(pictures) * max(0, CMTimeGetSeconds(frameDuration))
@@ -282,8 +283,8 @@ public final class StreamPlayer: @unchecked Sendable {
     }
 
     /// The receiver is withholding pictures for want of a validated IDR (a known loss, or the
-    /// stream has not produced one yet). `heldPictures` is A's cumulative count of withheld
-    /// pictures (`leadInPicturesExcluded + preSyncPicturesExcluded`); the window counts from
+    /// stream has not produced one yet). `heldPictures` is the receiver's cumulative count of
+    /// withheld pictures (`leadInPicturesExcluded + preSyncPicturesExcluded`); the window counts from
     /// the first call of the wait, so a caller starts a join wait with 0. The first call of a
     /// wait drops the decoder session and the display generation; every call advances the sync
     /// window, so a wait that never ends is a required-window failure even though no sample
