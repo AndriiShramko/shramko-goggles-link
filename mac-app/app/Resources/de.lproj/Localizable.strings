@@ -40,6 +40,8 @@
 "Open “System check” and install libusb." = "Öffne „Systemcheck“ und installiere libusb.";
 "This is not a DJI Goggles 3" = "Das ist keine DJI Goggles 3";
 "Only the DJI Goggles 3 is supported. Nothing was changed on the connected device." = "Unterstützt wird nur die DJI Goggles 3. Am angeschlossenen Gerät wurde nichts verändert.";
+"DJI Goggles N3 get the picture from Windows today" = "Die DJI Goggles N3 bekommt das Bild heute von Windows";
+"The way from a Mac is still being worked on. Follow it, or help with it, in issue 7 of the project: github.com/AndriiShramko/shramko-goggles-link/issues/7. Nothing was changed on the goggles." = "Am Weg vom Mac aus wird noch gearbeitet. Verfolgen oder mithelfen kannst du in Issue 7 des Projekts: github.com/AndriiShramko/shramko-goggles-link/issues/7. An der Brille wurde nichts verändert.";
 "Several goggles connected" = "Mehrere Brillen angeschlossen";
 "Please connect only one DJI Goggles 3." = "Bitte nur eine DJI Goggles 3 anschließen.";
 "Service mode not reached" = "Servicemodus nicht erreicht";

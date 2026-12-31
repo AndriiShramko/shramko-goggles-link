@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 for p in (ROOT / 'orchestrator', ROOT / 'eyepiece-pc'):
     sys.path.insert(0, str(p))
 
+import device_profiles  # noqa: E402
 import goggles_usb  # noqa: E402
 import deploy_goggles3 as deploy  # noqa: E402
 import instance_guard  # noqa: E402
@@ -80,6 +81,9 @@ def wait_for_goggles(timeout_s=120):
     while time.monotonic() - t0 < timeout_s:
         try:
             return goggles_usb.Goggles.open()
+        except goggles_usb.NotGoggles3 as e:       # B-096: known by its USB name; it was a Python traceback here
+            raise SystemExit(device_profiles.N3_MAC_TEXT if e.code == 'zv300' else
+                             '%s. Nothing was sent to it.' % e) from None
         except goggles_usb.NotConnected:
             if not told:
                 say('Waiting for the goggles on USB... (switch them on AFTER plugging the cable in)')

@@ -23,7 +23,9 @@ class UsbBusy(RuntimeError):
 
 
 class NotGoggles3(RuntimeError):
-    pass
+    def __init__(self, name, code=None):
+        super().__init__(name)
+        self.code = code
 
 
 class TwoGoggles(RuntimeError):
@@ -164,7 +166,7 @@ def make_deps(open_results=(), run_results=(), deploy_results=(), session=None, 
                               in_picture_retry=lambda: False)
     guard = SimpleNamespace(present=lambda goggles, log=None: tinkerglass, GUARD_TEXT='These goggles run tinkerglass')
     deps = gl_session.Deps(goggles_usb=goggles_usb, deploy=deploy, eyepiece_pc=eyepiece_pc, deadman=deadman,
-                           device_profiles=SimpleNamespace(TwoGoggles=TwoGoggles), service_mode=service_mode,
+                           device_profiles=SimpleNamespace(TwoGoggles=TwoGoggles, N3_MAC_TEXT='N3: Windows today'), service_mode=service_mode,
                            tinkerglass_guard=guard, sleep=slept.append, clock=lambda: sum(slept),
                            shield=lambda: calls.append('shield'))
     return deps, calls, slept

@@ -55,6 +55,10 @@ def supported_sentence(template, joiner=' and '):
 # Console refusal text, kept as in 1.4.0 on purpose (n3-a review 22; tests/test_n3_report.py pins it for the N3). The window's
 # first screen uses supported_sentence() instead; a bridge code (zv900/zv901) never gets this line, see refuse_service_mode.
 SUPPORTED_TEXT = 'This version works with DJI Goggles 3 (zv902) only.'
+# B-096: an N3 on a Mac (the N3 path uses Windows' USB driver). The Mac app has its own words for the code N3_MAC_CODE
+N3_MAC_CODE = 'n3_on_mac'
+N3_MAC_TEXT = ('DJI Goggles N3 get the picture from Windows today. The way from a Mac is still being worked on: follow it, or '
+               'help with it, at %s\nNothing was changed on the goggles.' % ISSUE_N3)
 
 # The experimental Goggles 2 / Integra path (orchestrator/bridge_goggles2.py). Only with this launcher flag
 # does a 'bridge' profile get anything beyond the identity request; zv900 / zv901 stay supported=False and

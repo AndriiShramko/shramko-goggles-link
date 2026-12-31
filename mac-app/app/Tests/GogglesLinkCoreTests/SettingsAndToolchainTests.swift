@@ -160,7 +160,7 @@ struct GuidanceTests {
     }
 
     @Test("Jeder Fehlercode des Backends hat eine eigene Hilfe",
-          arguments: ["second_copy", "adb_missing", "ffmpeg_missing", "libusb_missing", "not_goggles3",
+          arguments: ["second_copy", "adb_missing", "ffmpeg_missing", "libusb_missing", "not_goggles3", "n3_on_mac",
                       "two_goggles", "service_mode_failed", "adb_never_online", "deploy_safety_stop",
                       "deploy_failed", "deploy_refused", "encode_failed", "picture_stopped", "goggles_lost",
                       "tinkerglass", "usb_busy", "goggles_silent", "bad_options", "uninstall_failed"])
