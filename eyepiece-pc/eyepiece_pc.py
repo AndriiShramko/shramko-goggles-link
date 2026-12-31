@@ -56,6 +56,7 @@ WEB360_VIEW_MIN, WEB360_VIEW_MAX, WEB360_VIEW_DEFAULT = 20.0, 120.0, 70.0
 WEB360_FACTORY = None   # web360: None = web360.session.Web360Session; tests put a fake class here
 PREDICT360_MAX_MS = 200
 PREDICT360_DEFAULT_MS = 50.0           # --predict360-ms auto before the session has a measured latency
+import ffmpeg_copy  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
@@ -908,7 +909,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         colour = BT709_TAGS
     elif gpu_path and native and encoder in GPU_NATIVE and zoom <= 1.0:
         # stage L0b: the screen already has the stream's size (see GPU_NATIVE): no filter after the grabber
-        # but the stamp; the D3D11 texture goes to the encoder as it is (no hwdownload, no scale)
+        # but the stamp; the D3D11 texture goes to the encoder as it is (no hwdownload, no scale).
+        # NVENC converts the RGB itself, with the matrix FFmpeg names: our copy names BT.709 (B-142, ffmpeg_copy)
+        cmd[0] = ffmpeg_copy.with_bt709(ffmpeg) or ffmpeg
         cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%snull[v]'
                              % (display, fps, stamp), '-map', '[v]']
     elif gpu_path and encoder in GPU_SCALE and (zoom <= 1.0 or encoder == 'h264_qsv'):
@@ -1316,7 +1319,7 @@ def nvenc_refs_retry(cmd, result):
     passing result when it is inside the proven envelope (one_reference_frame; NVENC_REFS0 tells encoder_command),
     else `result` unchanged: the fallback is as before. Any other result is returned unchanged without a second run; a
     refused ffmpeg is not tried again in this process."""
-    ffmpeg = cmd[0]
+    ffmpeg = ffmpeg_copy.MADE_FROM.get(cmd[0], cmd[0])     # B-142: the answer holds for both files, encoder_command asks by this one
     if (result.returncode == 0 or 'h264_nvenc' not in cmd or '-refs' not in cmd or ffmpeg in NVENC_REFS0
             or cmd[cmd.index('-refs') + 1] != '1'
             or NVENC_REFS_ERROR not in (result.stderr or b'').decode('utf-8', 'replace')):
@@ -3602,6 +3605,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         print(version_line)
     buffer_said = [None]
     rate_said = [None]
+    colour_said = [None]
 
     def native_opts():
         """Keywords of native_sender.native_command for this session (capture 'native')."""
@@ -3681,6 +3685,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                       portal.input_args() if portal is not None else ())
         if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
             cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
+        if not is_native:               # B-142: which FFmpeg and which matrix this start uses, said when it changes
+            colour_line = ffmpeg_copy.log_line(cmd, goggles3=True)
+            if colour_line != colour_said[0]:
+                colour_said[0] = colour_line
+                args.on_stats(colour_line)
         pace = 0
         if capture == 'ddagrab' and player is None and portal is None:
             # lane 187: ffmpeg's own pace gave 71 pictures at 100 asked (capture_pace); this process says when to grab

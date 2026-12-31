@@ -29,7 +29,7 @@ with open(os.path.join(INFO_DIR, 'build_info.txt'), 'w', encoding='utf-8') as _f
     _f.write(f'{PKG} {CORE} {COMMIT}\n')
 
 # In-repo modules mac/goggles_link_mac.py reaches, some imported inside functions.
-hiddenimports = ['goggles_link_mac', '_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'deadman',
+hiddenimports = ['goggles_link_mac', '_paths', 'ffmpeg_copy', 'goggles_usb', 'deploy_goggles3', 'duml', 'deadman',
                  'device_profiles', 'notices', 'winpnp', 'eyepiece_pc', 'ep_protocol', 'annexb', 'flvdemux',
                  'latency', 'health', 'capture_base', 'capture_win', 'settings', 'autotune', 'gpu_probe',
                  'vr360', 'vr360.backend', 'pkgmeta', 'foreign_mods', 'receiver_files']

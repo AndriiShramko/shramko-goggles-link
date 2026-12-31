@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 
+import ffmpeg_copy
 import n3_screen
 
 SENDER_REL = 'windows-native/openn3display/n3_dxgi_nvenc.exe'
@@ -142,6 +143,7 @@ def detect(find_ffmpeg, only='', first=True, skip=(), log=lambda _t: None, monit
         ok, said = probe_screen(ffmpeg, mode, monitor[1], device_args=device_args)
         if ok:
             log('[n3] encoder test: %s works' % mode)
+            log('[n3] %s' % ffmpeg_copy.log_line(n3_screen.build_ffmpeg_cmd(ffmpeg, mode)))
             got.append(mode)
             if first:
                 break

@@ -24,6 +24,12 @@ _pin = importlib.util.module_from_spec(_pin_spec)
 _pin_spec.loader.exec_module(_pin)
 FFMPEG = _pin.ffmpeg_to_bundle(ROOT)
 _pin.require_pinned(FFMPEG)
+# Our copy of that same file, one constant changed: NVENC converts RGB with BT.709 (B-142; packaging/ffmpeg_bt709.py).
+# Made anew at every build; the build stops unless both files have the SHA-256 of ffmpeg-SOURCE.txt.
+_bt_spec = importlib.util.spec_from_file_location('ffmpeg_bt709', os.path.join(ROOT, 'packaging', 'ffmpeg_bt709.py'))
+_bt = importlib.util.module_from_spec(_bt_spec)
+_bt_spec.loader.exec_module(_bt)
+FFMPEG_BT709 = _bt.build_copy(FFMPEG, ROOT)
 # And it stops unless this is Python 3.13 (it goes into the installer; packaging/python_pin.py says why).
 _py_spec = importlib.util.spec_from_file_location('python_pin', os.path.join(ROOT, 'packaging', 'python_pin.py'))
 _py_pin = importlib.util.module_from_spec(_py_spec)
@@ -44,7 +50,7 @@ VERSION_FILE = os.path.join(ROOT, 'installer-out', 'version_info.generated.txt')
 with open(VERSION_FILE, 'w', encoding='utf-8') as _f:
     _f.write(_info)
 
-hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_pc', 'ep_protocol', 'annexb',
+hiddenimports = ['_paths', 'ffmpeg_copy', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_pc', 'ep_protocol', 'annexb',
                  'winpnp', 'winreg', 'deadman', 'update_notice']
 # Imported inside functions (T1/T2): without them the built file says "autotune not available" and the
 # one-copy guard, notices and device profiles depend on PyInstaller's guess. tests/test_spec_hiddenimports.py
@@ -183,6 +189,7 @@ a = Analysis(
             os.path.join(ROOT, 'tools', 'latprobe')],
     binaries=[
         (FFMPEG, '.'),
+        (FFMPEG_BT709, 'bt709'),        # bt709/ffmpeg.exe: orchestrator/ffmpeg_copy.py says which chain starts it
         (os.path.join(ADB_DIR, 'adb.exe'), '.'),
         (os.path.join(ADB_DIR, 'AdbWinApi.dll'), '.'),
         (os.path.join(ADB_DIR, 'AdbWinUsbApi.dll'), '.'),

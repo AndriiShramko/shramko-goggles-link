@@ -2,10 +2,10 @@
 
 NVIDIA's driver converts RGB with the matrix the stream names; FFmpeg always names BT.601 for RGB. packaging/
 ffmpeg_bt709.py makes a copy of the pinned FFmpeg that names BT.709, tools/colour-tests/round_trip.py proves the colours.
+Which chain starts the copy, the build and the licence notice: tests/test_1104_ffmpeg_copy.py.
 
 The parts with real FFmpeg and NVENC run only where SHRAMKO_BT709_FFMPEG names the changed copy (a PC with an NVIDIA card).
 """
-import hashlib
 import importlib.util
 import os
 import sys
@@ -27,14 +27,9 @@ def _load(name, path):
 
 bt709 = _load('ffmpeg_bt709_under_test', ROOT / 'packaging' / 'ffmpeg_bt709.py')
 rt = _load('round_trip_under_test', ROOT / 'tools' / 'colour-tests' / 'round_trip.py')
-import ffmpeg_pin  # noqa: E402
 
 BODY = b'MZ' + bytes(range(256)) * 4 + bt709.OLD + bytes(reversed(range(256))) * 4
 AT = BODY.index(bt709.OLD)
-
-
-def _sha(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def _planes(matrix):
@@ -71,25 +66,6 @@ def test_the_copy_differs_in_one_byte_and_that_byte_is_the_matrix():
 def test_a_file_without_that_constant_there_is_refused(data, at):
     with pytest.raises(SystemExit, match='nothing was written'):
         bt709.changed(data, at)
-
-
-def test_only_the_pinned_file_is_taken_and_only_the_known_result_is_written(tmp_path):
-    src, dst = tmp_path / 'ffmpeg.exe', tmp_path / 'out.exe'
-    src.write_bytes(BODY)
-    good = _sha(bt709.changed(BODY, AT))
-    with pytest.raises(SystemExit, match='not the pinned build'):
-        bt709.make(str(src), str(dst))
-    with pytest.raises(SystemExit, match='nothing was written'):
-        bt709.make(str(src), str(dst), pinned=_sha(BODY), result='0' * 64, offset=AT)
-    assert not dst.exists()
-    assert bt709.make(str(src), str(dst), pinned=_sha(BODY), result=good, offset=AT) == good
-    assert _sha(dst.read_bytes()) == good and _sha(src.read_bytes()) == _sha(BODY)
-    with pytest.raises(FileExistsError):
-        bt709.make(str(src), str(dst), pinned=_sha(BODY), result=good, offset=AT)
-
-
-def test_it_starts_from_the_build_the_installer_ships_and_the_installer_still_ships_that_one():
-    assert bt709.PINNED_SHA256 == ffmpeg_pin.expected_sha256()
 
 
 # ---- the round trip ---------------------------------------------------------------------------------------------------

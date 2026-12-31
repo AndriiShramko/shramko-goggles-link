@@ -60,6 +60,7 @@ import _paths
 import device_profiles
 import duml
 import bridge_intel
+import ffmpeg_copy
 import integra_native
 
 HERE = Path(__file__).resolve().parent
@@ -3351,6 +3352,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
 
     def start_encoder(cmd, *a, **kw):     # the engine starts every ffmpeg through this: the edited command runs
         cmd = bridge_command(cmd, settings, mode, bool(native and native.ok))
+        log_only('bridge path: %s' % ffmpeg_copy.log_line(cmd))   # B-142: for the person's report
         import capture_pace               # lane 187: only a chain that try_even_capture tried is paced
         cmd, pace = capture_pace.session_command(cmd, probe=False)
         if pace:

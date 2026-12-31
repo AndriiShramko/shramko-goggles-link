@@ -896,6 +896,10 @@ def selfcheck(bridge=False):
         have = [e for e in eyepiece_pc.ENCODERS if e in enc]
         if 'libx264' in have:
             print('PASS  ffmpeg: %s (encoders: %s)' % (ff, ', '.join(have)))
+            import ffmpeg_copy
+            colours = ffmpeg_copy.check_line(ff)                 # B-142: which copy, which colour matrix
+            if colours:
+                print('INFO  %s' % colours)
         else:
             ok = False
             print('FAIL  ffmpeg: %s has no software encoder (found: %s)' % (ff, ', '.join(have)))

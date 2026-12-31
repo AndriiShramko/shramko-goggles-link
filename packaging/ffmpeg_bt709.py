@@ -1,34 +1,45 @@
-"""Make the pinned FFmpeg let NVENC convert RGB with BT.709 (B-142, issue #199). NOT part of the build yet.
+"""Make our copy of the pinned FFmpeg that converts RGB with BT.709 on NVIDIA (B-142, issue #199).
 
 On a 1920x1080 screen the program hands ddagrab's RGB texture straight to h264_nvenc, and the card itself converts it to
 4:2:0. NVIDIA's driver takes the matrix of that conversion from the stream's colour description (measured with driver
 616.92: matrix 1 gives BT.709, 5 or 6 BT.601, no description BT.709). FFmpeg writes 5 there for every packed RGB input
-(libavcodec/nvenc.c, n9.1, line 1170, `vui->colourMatrix = to_nv_color_matrix(AVCOL_SPC_BT470BG)`) and has no option for
-it. Goggles 3 show every stream as BT.709, so greens came out dark and strong red clipped.
+(libavcodec/nvenc.c, n9.1, line 1170) and has no option for it. Goggles 3 show every stream as BT.709, so greens came out
+dark and strong red clipped.
 
-This writes a copy of the pinned ffmpeg.exe in which that one constant is 1 (BT.709) for H.264: one byte. It is the same
-as changing AVCOL_SPC_BT470BG to AVCOL_SPC_BT709 in that line. The program's command line and its delay stay the same.
+The copy is the pinned ffmpeg.exe with that one constant 1 (BT.709) for H.264: one byte. packaging/ffmpeg_bt709.patch is the
+same change in FFmpeg's source. Which commands start the copy: orchestrator/ffmpeg_copy.py.
 
-    python packaging/ffmpeg_bt709.py <pinned ffmpeg.exe> <new ffmpeg.exe>
+    python packaging/ffmpeg_bt709.py                       # from SHRAMKO_FFMPEG or the default path of ffmpeg_pin.py
+    python packaging/ffmpeg_bt709.py <pinned ffmpeg.exe>
 
-Refused: any other source file than the pinned one, other bytes at that place, a result with another SHA-256 than
-RESULT_SHA256, a target that exists. To ship the copy, the lead changes the pin and the licence notice
-(docs/wip/1104-colour.md, "To ship it").
+It writes installer-out/ffmpeg-bt709/ffmpeg.exe, new each time. packaging/ShramkoGogglesLink-Setup.spec calls build_copy()
+at every build, so the installer never carries a copy that lay around. It stops, and writes nothing, unless the source and
+the result have the two SHA-256 of packaging/licenses/ffmpeg-SOURCE.txt.
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import hashlib
+import importlib.util
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ffmpeg_pin  # noqa: E402
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 
-PINNED_SHA256 = 'ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07'    # gyan.dev 9.1 essentials
-RESULT_SHA256 = '94a4a0af4d85a9c92d4c853e08ecde0b4d66b2c18dabb57d9ba6f4e60e6be497'
-OFFSET = 0x54e56b8
-OLD = bytes.fromhex('c7863012000005000000')      # mov dword [rsi+0x1230], 5  (NV_ENC h264VUIParameters.colourMatrix)
-NEW = bytes.fromhex('c7863012000001000000')      # mov dword [rsi+0x1230], 1
+
+def _load(name, *where):
+    """A module by its file: the spec runs this without these folders on sys.path."""
+    spec = importlib.util.spec_from_file_location(name, os.path.join(*where))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ffmpeg_pin = _load('ffmpeg_pin', HERE, 'ffmpeg_pin.py')
+if os.path.join(ROOT, 'orchestrator') not in sys.path:
+    sys.path.append(os.path.join(ROOT, 'orchestrator'))      # ffmpeg_copy imports _paths
+ffmpeg_copy = _load('ffmpeg_copy', ROOT, 'orchestrator', 'ffmpeg_copy.py')
+OFFSET, OLD, NEW = ffmpeg_copy.OFFSET, ffmpeg_copy.PUBLISHED, ffmpeg_copy.CHANGED
 
 
 def changed(data, offset=OFFSET):
@@ -38,36 +49,38 @@ def changed(data, offset=OFFSET):
     return data[:offset] + NEW + data[offset + len(NEW):]
 
 
-def make(source, target, pinned=PINNED_SHA256, result=RESULT_SHA256, offset=OFFSET):
-    """Write the changed copy of `source` to `target`; returns its SHA-256."""
-    got = ffmpeg_pin.sha256_of(source)
-    if got != pinned:
-        raise SystemExit('ffmpeg bt709: %s is not the pinned build\n  found    SHA-256 %s\n  expected SHA-256 %s'
-                         % (source, got, pinned))
+def build_copy(source, root=ROOT, source_txt=None, offset=OFFSET):
+    """Write the changed copy of the pinned `source` to its one place under `root` and return that path."""
+    want = ffmpeg_pin.expected_bt709_sha256(source_txt)
+    pinned = ffmpeg_pin.require_pinned(source, source_txt)
     with open(source, 'rb') as f:
-        data = changed(f.read(), offset)
-    digest = hashlib.sha256(data).hexdigest()
-    if digest != result:
-        raise SystemExit('ffmpeg bt709: the result has SHA-256 %s, expected %s; nothing was written' % (digest, result))
-    with open(target, 'xb') as f:
+        data = f.read()
+    if hashlib.sha256(data).hexdigest() != pinned:
+        raise SystemExit('ffmpeg bt709: %s changed while it was read; nothing was written' % source)
+    data = changed(data, offset)
+    got = hashlib.sha256(data).hexdigest()
+    if got != want:
+        raise SystemExit('ffmpeg bt709: the result has SHA-256 %s, expected %s (%s line of ffmpeg-SOURCE.txt); '
+                         'nothing was written' % (got, want, ffmpeg_pin.BT709_PREFIX))
+    target = os.path.join(root, *ffmpeg_copy.FROM_SOURCE.split('/'))
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    part = target + '.part'
+    with open(part, 'wb') as f:
         f.write(data)
-    return digest
+    os.replace(part, target)
+    if ffmpeg_pin.sha256_of(target) != want:       # what lies on the disk is what goes into the installer
+        raise SystemExit('ffmpeg bt709: %s is not what was written; do not build with it' % target)
+    return target
 
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2:
-        print(__doc__.split('\n\n')[3].strip(), file=sys.stderr)
-        return 2
     try:
-        digest = make(*args)
-    except FileExistsError:
-        print('ffmpeg bt709: %s exists; nothing was written' % args[1], file=sys.stderr)
-        return 2
+        target = build_copy(os.path.abspath(args[0]) if args else ffmpeg_pin.ffmpeg_to_bundle())
     except (OSError, SystemExit) as e:
         print(e.code if isinstance(e, SystemExit) else 'ffmpeg bt709: %s' % e, file=sys.stderr)
         return 2
-    print('ffmpeg bt709: wrote %s (SHA-256 %s)' % (args[1], digest))
+    print('ffmpeg bt709: wrote %s (SHA-256 %s)' % (target, ffmpeg_pin.expected_bt709_sha256()))
     return 0
 
 
