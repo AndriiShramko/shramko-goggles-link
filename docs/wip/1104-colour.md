@@ -178,6 +178,10 @@ goggles-bridge). G1, G3, G6 (0 hard, 7 notices), LINKS passed; ruff passed. The 
 Pieces taken out one at a time in a copy of the tree (16 of them: the call before the picture, both hashes, the rename, the time
 limit, the look at the room, each of the four repairs, the spec and others): each one failed at least one of the new tests.
 
+After the review's repair, at e0171cf0: the 62 files that name the copy, `capture_pace`, the report or the notes: 1763 passed, 2 skipped,
+0 failed; the three new tests fail on 5f086d88; G1, G6 (0 hard, 7 notices), LINKS, ruff passed. A held program with the real limit: 8.0 s.
+The log then says "exit code 1" or "no pictures within 8 s", whichever is noticed first.
+
 The whole suite in parts at 7c06e303 (the first form, both files in the installer) (2 processes, Chrome in place of Edge, no real adb, pinned goggles-bridge, without
 `tests/test_gui_i18n.py`): 589 files, 10919 passed, 132 skipped, 2 failed, 40 minutes.
 
@@ -209,3 +213,5 @@ that for any command line.
 Third stage (the copy made on the PC): the numbers of the packed program came late; timing the steps first showed that a scanner
 reads the file again at each opening, which cost a second round. The suite took 40 minutes and found one thing the nearest files did not: run every file that
 starts `eyepiece_pc.session` before the suite.
+Fourth stage (repair after the review): short, because the patch came tried. A test with a program that holds after `-version` in the
+third stage would have saved it.
