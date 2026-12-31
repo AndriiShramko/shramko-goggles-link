@@ -55,7 +55,7 @@ def test_english_says_start_does_the_network_step_after_each_power_on():
 
 @pytest.mark.parametrize('lang', LANGS)
 def test_every_language_names_start_and_the_new_address_after_each_power_on(lang):
-    assert len(LANGS) == 15
+    assert len(LANGS) == 16
     table = _table(lang)
     start = table['shell.rx_start']
     note, msg = table['shell.rx_admin_note'], table['shell.rx_msg_needs_setup']
@@ -100,16 +100,17 @@ RULED_OUT = {
     'it': ('non ancora', 'solo '), 'nl': ('nog niet', 'alleen'), 'pl': ('jeszcze nie', 'tylko'),
     'pt-BR': ('ainda não', 'só '), 'ru': ('пока нет', 'только'), 'tr': ('henüz yok', 'yalnızca'),
     'uk': ('поки ні', 'лише'), 'zh-Hans': ('暂时无法', '只'),
+    'hi': ('अभी नहीं', 'सिर्फ़', 'केवल'),
 }
 CHECKING = {
     'en': 'checked', 'es': 'comprobado', 'cs': 'ověřeno', 'de': 'geprüft', 'fr': 'vérifié', 'hu': 'ellenőrizve',
     'id': 'diperiksa', 'it': 'verificato', 'nl': 'gecontroleerd', 'pl': 'sprawdzone', 'pt-BR': 'verificado',
-    'ru': 'проверено', 'tr': 'kontrol edildi', 'uk': 'перевірено', 'zh-Hans': '已于',
+    'ru': 'проверено', 'tr': 'kontrol edildi', 'uk': 'перевірено', 'zh-Hans': '已于', 'hi': 'जाँचा गया',
 }
 #: "we are checking" of the row before 18.12 is gone in every language
 STILL_CHECKING = ('we are checking', 'ověřujeme', 'prüfen das', 'vérifions', 'ellenőrizzük', 'sedang kami',
                   'verificando', 'controleren', 'sprawdzamy', 'estamos', 'проверяем', 'ediyoruz', 'перевіряємо',
-                  '正在')
+                  '正在', 'जाँच कर रहे')
 
 
 @pytest.mark.parametrize('lang', LANGS)
