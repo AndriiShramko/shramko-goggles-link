@@ -69,7 +69,7 @@ TG_STATE = ' '.join((
     'C=$D/data/analog/analog.conf; if [ ! -e $C ]; then echo t5d_rc=absent;',
     'elif sed "s/^/t5d./" $C 2>/dev/null; then echo; echo t5d_rc=0; else echo; echo t5d_rc=unread; fi;',
     # T5e: analog 0.9.0 keeps this boot's id here while the O4 radio is in the analog state (entry.c g_radio)
-    'echo "t5e=$(head -n 1 $D/data/analog/radio 2>/dev/null)"',
+    'echo "t5e=$(head -n 1 $D/data/analog/radio 2>/dev/null)";',
     'echo "sel=$(getenforce 2>&1)"; echo "enf=$(cat /sys/fs/selinux/enforce 2>&1)";',
     'echo "p_boot=$(getprop init.svc.tinkerglass_boot)"; echo "p_tg=$(getprop init.svc.tinkerglass)";',
     'echo "p_ui=$(getprop init.svc.dji_glasses)"; echo "p_sdrs=$(getprop init.svc.dji_sdrs_agent)";',
