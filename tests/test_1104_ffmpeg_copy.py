@@ -275,11 +275,27 @@ def test_the_goggles_3_session_logs_it_once(monkeypatch):
     assert [ln for ln in lines if ln.startswith('colours: ')] == ['colours: not named by the program; FFmpeg: another build']
 
 
-def test_the_bridge_session_logs_it_at_each_start(tmp_path, monkeypatch):
-    r = integra.simulate(bridge, tmp_path, monkeypatch)
-    said = [ln for ln in r.logged if ln.startswith('bridge path: colours: ')]
-    assert r.started and len(said) == len(r.started)
-    assert all('; FFmpeg: another build' in ln for ln in said)
+@pytest.mark.parametrize('starts', [1, 2])
+def test_the_bridge_session_logs_it_at_each_start(packaged, tmp_path, monkeypatch, starts):
+    import test_bridge_identity_first as first
+    monkeypatch.delenv('GOGGLES_FFMPEG', raising=False)
+    real_up, started = first.f1.fake_up, []
+
+    def fake_up(run, built):
+        def engine(en):
+            run(en)
+            for _ in range(starts):
+                cmd = up.engine.encoder_command(en.settings)
+                started.append([str(packaged.stock)] + list(cmd[1:]))
+                en.kw['process_factory'](started[-1])
+        up = real_up(engine, built)
+        return up
+    monkeypatch.setattr(first.f1, 'fake_up', fake_up)
+    rig = first.Rig(monkeypatch, tmp_path / 'logs')
+    rig.run('E3T ZV901 AC SIM', real=True)
+    said = [ln for ln in rig.logged if ln.startswith('bridge path: colours: ')]
+    assert len(started) == starts and said == ['bridge path: ' + fc.log_line(started[0])] * starts
+    assert 'FFmpeg: 9.1 as published' in said[0] and 'BT.601' in said[0]
 
 
 def test_the_n3_encoder_test_logs_it(monkeypatch):
