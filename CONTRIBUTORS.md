@@ -110,6 +110,20 @@ By each person's own merged code contributions (the lines under "Code on main"):
 - [@Mative21](https://github.com/Mative21) — If stopping an N3 stream fails too, you still see the error that ended it first: the cleanup error is logged on its own line and no longer replaces it (PR #421; in 1.8.4). <!-- 2026-12-21 code -->
 - [@Mative21](https://github.com/Mative21) — PCs without an NVIDIA card can try the experimental N3 stream too: the opt-in `--n3-encoder` takes `qsv-zc` (Intel) or `amf-d3d11` (AMD), NVIDIA stays the default (PR #422; in 1.8.4). <!-- 2026-12-21 code -->
 - [@suhanoves](https://github.com/suhanoves) — The Mac app shows one Dock icon while it captures instead of two: the `gl-capture` helper no longer takes an icon of its own (PR #409; in 1.8.4). <!-- 2026-12-21 code -->
+- [SanishDalvi](https://github.com/SanishDalvi) — The viewer for a phone says at once that its port is taken, instead of an error nobody can read: `clients/web/serve.py` names the port and `--port` (PR #469, #465). <!-- 2026-12-31 code -->
+- [mcasanovafan](https://github.com/mcasanovafan) — A delay recording that was cut off still gives its numbers: `tools/latprobe/analyze.py` leaves out the incomplete last line and says so (PR #477, #467). <!-- 2026-12-31 code -->
+- [mcasanovafan](https://github.com/mcasanovafan) — The colour tests say plainly that FFmpeg is missing: one clear line from `tools/colour-tests/` (PR #475, #468). <!-- 2026-12-31 code -->
+- [DevByPurva](https://github.com/DevByPurva) — Copy in Diagnostics no longer wipes what you had copied before: with nothing to copy the button leaves the clipboard alone (PR #482, #453). <!-- 2026-12-31 code -->
+- [musaaak](https://github.com/musaaak) — A wrong `--horizons` gets a clear answer in the head tracking judge: `tools/latprobe/pose_judge.py` (PR #487, #484). <!-- 2026-12-31 code -->
+- [musaaak](https://github.com/musaaak) — The graphics card load tool says in one line that FFmpeg is missing: `scripts/gpuload.py` (PR #488, #485). <!-- 2026-12-31 code -->
+- [Kanzlemar](https://github.com/Kanzlemar) — Caught the case of an FFmpeg file that is there but cannot start: its message in `scripts/gpuload.py` (from PR #489, #485). <!-- 2026-12-31 code -->
+- [ysfce](https://github.com/ysfce) — A video check whose command cannot start says so in one line: `scripts/pipeline_probe.py` (PR #490, #486). <!-- 2026-12-31 code -->
+- [jay23606](https://github.com/jay23606) — A phone opened too early now finds the picture by itself: the viewer page tries again until the video plays, `clients/web/index.html` (PR #491, #466). <!-- 2026-12-31 code -->
+- [CogitoErgoSum01](https://github.com/CogitoErgoSum01) — A film log that is missing or broken gives one clear line: `tools/latcam/film_read.py` with its tests (PR #499, #497). <!-- 2026-12-31 code -->
+- [SaltGardenia](https://github.com/SaltGardenia) — The simulator window check no longer hangs on a refresh time of zero: `window_check.py` refuses `--refresh-us` from zero down (PR #546, #541). <!-- 2026-12-31 code -->
+- [omerdeb](https://github.com/omerdeb) — The delay meter cannot lose the place of its marks in silence: a test holds the centre of every cell (PR #518, #515). <!-- 2026-12-31 code -->
+- [omerdeb](https://github.com/omerdeb) — The receiver race report tells you how to run it when you give it no folder: a usage line in `tsan_sum.py` (PR #517, #514). <!-- 2026-12-31 code -->
+- [binaryguru101](https://github.com/binaryguru101) — The simulated video for tests keeps its exact format: a test of the synthetic pictures, `tests/test_synthetic_au.py` (PR #521, #516). <!-- 2026-12-31 code -->
 - [@alvarogarmu](https://github.com/alvarogarmu) — Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit and encodes it with libx264, and opened this path to DJI Goggles Integra (raw NV12, a hard VBV ceiling): `mac/mac_capture.swift` and `mac/goggles_link_bridge_mac.py` (PR #306). <!-- 2026-12-14 code -->
 
 ## Translations
@@ -198,6 +212,7 @@ By each person's own merged code contributions (the lines under "Code on main"):
 - [@mathiasaudibert](https://github.com/mathiasaudibert) — Found the moment a Mac loses sight of the goggles: all three USB interfaces are there with Goggles 3 off and gone when they run, firmware 01.00.1600 (#252). <!-- 2026-12-09 bug_report -->
 - [@hamids-ai-automations](https://github.com/hamids-ai-automations) — Noticed that a check we ask people to run does not exist on older Windows 10: `pnputil /enum-devices` in #103, with commands that work there too. <!-- 2026-12-09 help -->
 - [@Zethrus](https://github.com/Zethrus) — Ran the third N3 test build as administrator to rule that out for us: firmware 01.00.06.00 (#113). <!-- 2026-12-10 goggles_test -->
+- [Niyati659](https://github.com/Niyati659) — A step-by-step guide to turning the view in a simulator with your head: `docs/head-tracking.md`, through opentrack, honest about what was not tried live (PR #510, #26). <!-- 2026-12-31 help -->
 - [@ayoobekerja8-sys](https://github.com/ayoobekerja8-sys) — Beginners have a step-by-step guide to 360 video in DJI Goggles 3: `docs/guides/360-video.md`, asked for in #241 (PR #411; in 1.8.4). <!-- 2026-12-21 help -->
 
 ## On the way
