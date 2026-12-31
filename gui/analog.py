@@ -350,7 +350,8 @@ def lock_owner(path):
     """The pid that holds the CLI's lock, None when there is no lock, -1 when it cannot be read (counted as held).
     menu-cli/1 v0.5.1 (analog_cli.py take_lock) makes the lock a FOLDER with an `owner` line ('analog <v> <verb>,
     pid N, <time>'); the CLI takes over the folder of a dead owner, so only a live pid holds it. A plain file (an
-    older package or a run by hand) has the pid as its first line. Read only: the panel never creates or removes it."""
+    older package or a run by hand) has the pid as its first line. Read only here; the gate clears a marker of a run that
+    is over first (analog_runner.sweep_lock, B-124), never a live one."""
     p = Path(path)
     try:
         if p.is_dir():
@@ -568,8 +569,13 @@ def model_kept_on(shell, view=None):
     except Exception:  # noqa: BLE001 - an adb that fails answers nothing
         return []
     m = models.get(product) if product else None
+    # B-127 (1.10.1): a folder under /data/local/tmp is a staging folder that goes on a reboot, not a kept install, and
+    # the N3 one (odji) is OpenN3Display's own. An N3 owner for whom OpenN3Display works has it, so counting it here
+    # refused the very goggles 1.10.1 is meant to reach ("Analog FPV (Keep) is installed"). A really running Analog is
+    # still caught by n3_screen's check_analog (its status file keeps changing); a kept install lives in /vendor.
     paths = sorted({ch._bare(w)[0] for fw in (m or {}).get('firmwares', {}).values() for v in fw['versions']
-                    for w in v['writes'] if ch.model_write_allowed(w, product)})
+                    for w in v['writes'] if ch.model_write_allowed(w, product)
+                    and not any(ch._under(ch._bare(w)[0], d) for d in ch.MODEL_TMP_ALLOWED_DIRS)})
     if not paths:
         return []
     try:
@@ -1164,6 +1170,7 @@ class AnalogApi:
         except Exception:  # noqa: BLE001 - the process list cannot be read: not a reason to go on blind
             g['dji_assistant'] = True
             return 'dji_assistant'
+        ar.sweep_lock(self._runner.lock_path, self._pid_alive)      # B-124: a marker of a run that is over never blocks the buttons
         pid = lock_owner(self._runner.lock_path)
         if pid is not None and (pid < 0 or self._pid_alive(pid)):
             g['lock_held'] = True

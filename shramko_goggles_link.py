@@ -35,7 +35,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
-__version__ = '1.9.0'
+__version__ = '1.10.3'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -715,7 +715,8 @@ def usage():
             '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
             '                            goggles over the stock USB link; Ctrl+C stops it, the goggles go back\n'
             '                            to their stock screen and the root command channel is closed\n'
-            '                            optional --n3-encoder=NAME: qsv-zc (Intel), amf-d3d11 (AMD); default NVIDIA\n'
+            '                            optional --n3-encoder=NAME: dxgi-nvenc (NVIDIA), qsv-zc (Intel), amf-d3d11 (AMD), x264 (the\n'
+            '                            processor); without it the best one that works on this PC\n'
             '  --experimental-n3-sweep   N3: probe the fw 11/13 activation wall (body=d6) by sending a short,\n'
             '                            read-only list of command strings and logging how each is answered\n'
             '  --about, --version, --help\n'
@@ -1495,7 +1496,8 @@ def refuse_service_mode(info, bridge_run=False):
                     f'{bridge_way_lines(bridge_run)}\n'
                     f'  Progress: {device_profiles.ROADMAP}')     # review 3 m2: the path is said once, above
     if info.get('refused') or not prof.service_mode_allowed:
-        raise Fatal(f'{prof.name} found on USB. It is not supported yet, so this program left it as it is:\n'
+        state = 'It has a start of its own (below), so' if prof.code == 'zv300' else 'It is not supported yet, so'
+        raise Fatal(f'{prof.name} found on USB. {state} this program left it as it is:\n'
                     f'  no service mode, nothing changed on the device. {device_profiles.SUPPORTED_TEXT}\n'
                     f'  {prof.why}' + n3_beta_tail(prof.code))
 
@@ -1778,25 +1780,81 @@ def bridge_import_stop():
         raise Fatal(BRIDGE_UNAVAILABLE_TEXT) from None
 
 
-def bridge_setup_driver(dev):
+# B-009: before a driver setup Windows gets the time reach_service_mode gives it (a DJI driver this PC has is attached some
+# seconds after the first plug-in and must win), longer while it has not finished looking (every code but 28, "no driver
+# found"); after the setup the interface gets BRIDGE_BACK_ROUNDS seconds to come back.
+BRIDGE_SETTLE_ROUNDS, BRIDGE_PENDING_ROUNDS, BRIDGE_SETTLE_S = 4, 20, 1.5
+BRIDGE_BACK_ROUNDS = 20
+NO_DRIVER_FOUND = (0, 28)      # Device Manager codes of an interface Windows is done with
+
+
+def bridge_setup_driver(dev, chosen=False, choice=''):
     """One-button law for the Integra / Goggles 2 path: if the goggles' control interface (MI_04) has no
-    driver yet, bind Microsoft's own WinUSB (one Windows permission prompt), exactly as the Goggles 3 path
-    does. A driver the person set up themselves - DJI's own, or any other - is never replaced. Returns the
-    device entry to use (re-read after a bind, so the run opens through the driver that is there now)."""
+    driver at all, bind Microsoft's own WinUSB (one Windows permission prompt), exactly as the Goggles 3 path
+    does. A driver that is there - DJI's own, or any other, working or not - is never replaced. Returns the
+    device entry to use (re-read after a bind, so the run opens through the driver that is there now).
+
+    B-009: goggles whose USB name says no model (e3t: an Integra, a Goggles 2 or a Goggles 3) cannot be asked who they
+    are without a driver. They get one only when the person chose this path (`chosen`); the first packet is still
+    the identity request, and goggles that answer as a Goggles 3 are handed over (hand_over.py), whose path uses the same
+    WinUSB on the same interface. `choice`: bridge_goggles2.goggles_choice. With several DJI devices on USB nothing is
+    set up unless it names exactly this one; run_bridge then says which question is open."""
     import bridge_goggles2 as bridge
+    import device_profiles
     import winpnp
-    if not dev.get('code'):
-        # A device whose USB name does not name the model (e3t: a Goggles 3 or an Integra) is never given a
-        # driver before it is asked who it is (hand_over, device-safety rule 2). Only a confirmed Integra /
-        # Goggles 2 gets WinUSB bound here.
-        return dev
     node = bridge.control_node(dev)
-    if node is None or bridge.driver_state(node) != 'none' or not node.get('id'):
+    if not bridge.no_driver(node) or not node.get('id'):
         return dev
+    if not dev.get('code') and not (chosen and device_profiles.named_e3t(dev)):
+        return dev
+    settled = _bridge_settled(bridge, winpnp, dev, node, choice)
+    if settled is not None:
+        return settled
     log_only('bridge path: the control interface has no driver; setting up WinUSB (one-button)')
-    setup_winusb(node['id'], 'WinUsb Device', 'bridge control interface (no driver)')
-    picked = winpnp.pick_device(winpnp.usb_nodes(), dev.get('bus_name') or None, dev.get('port') or None)
-    return picked or dev
+    done = setup_winusb(node['id'], 'WinUsb Device', 'bridge control interface (no driver)')
+    for n in range(BRIDGE_BACK_ROUNDS if done else 1):
+        if n:
+            time.sleep(1.0)
+        picked = winpnp.pick_device(winpnp.usb_nodes(), dev.get('bus_name') or None, dev.get('port') or None)
+        if picked and _bridge_link_there(winpnp, bridge.control_node(picked)):
+            return picked
+    log_only('bridge path: %s' % ('the control interface did not come back after the setup' if done
+                                  else 'no driver was set up'))
+    raise Fatal(bridge.USB_BACK_LATE_TEXT if done else
+                '%s\n  %s' % (bridge.NO_USB_DRIVER_TEXT, bridge.NOTHING_CHANGED_TEXT))
+
+
+def _bridge_settled(bridge, winpnp, dev, node, choice):
+    """None when Windows is done with `node` (MI_04 of `dev`) and it still has no driver. Otherwise the device entry to go
+    on with and no driver is set up: Windows attached one by itself, the goggles left, or the device rule refuses."""
+    bus, port, want = dev.get('bus_name') or '', dev.get('port') or '', node['id'].upper()
+    for n in range(1, BRIDGE_PENDING_ROUNDS + 1):
+        nodes = winpnp.usb_nodes()
+        try:
+            if bridge.check_one_device(lambda: winpnp.dji_devices(nodes), bus, port, choice) is False:
+                return dev
+        except bridge.DeviceRefused:       # run_bridge checks the same before it opens anything, and says it
+            return dev
+        now = next((x for x in nodes if x['id'].upper() == want), None)
+        if now is None:
+            return dev
+        if not bridge.no_driver(now):
+            log_only('bridge path: Windows attached the driver %s by itself' % now['service'])
+            return winpnp.pick_device(nodes, bus or None, port or None) or dev
+        if n >= BRIDGE_SETTLE_ROUNDS and now.get('problem') in NO_DRIVER_FOUND:
+            break
+        if n == 6:
+            say('Windows is still setting up the goggles\' USB connection. Waiting...')
+        time.sleep(BRIDGE_SETTLE_S)
+    return None
+
+
+def _bridge_link_there(winpnp, node):
+    """True when MI_04 has a working driver and, on WinUSB, Windows shows the interface the link opens."""
+    service = ((node or {}).get('service') or '').strip().lower()
+    if not service or node.get('problem'):
+        return False
+    return service != 'winusb' or any(winpnp.interface_path(g, node['id']) for g in winpnp.interface_guids(node['id']))
 
 
 def bridge_path(argv):
@@ -1807,7 +1865,8 @@ def bridge_path(argv):
     classify): the caller continues with the 1.3.1 path, which stays as it is. False as well for a device whose
     name says no model and that answered "E3T ZV902" (1.6.7 F3): hand_over keeps it, and that path asks it again
     before anything else. Without the flag this is never
-    called. The bridge path never binds a driver and sends only heartbeat, identity, simulator mode, video.
+    called. The bridge path sets up a driver only where MI_04 has none (bridge_setup_driver) and sends only heartbeat,
+    identity, simulator mode, video.
     A running DJI Assistant 2 stops the run before anything more is sent (assistant_gate); a busy claim stops it too
     (D17)."""
     bridge_import_stop()                 # module missing or broken: the "not available" text at once
@@ -1840,7 +1899,9 @@ def bridge_path(argv):
             remember_device(device_profiles.lookup(dev['code']).name)       # contract 6, hook 2
         raise Fatal(not_goggles3_text(dev['bus_name'], dev['code'], bridge_run_of(argv)))
     assistant_gate()           # opened while this waited for the goggles: nothing more is sent to them
-    dev = bridge_setup_driver(dev)   # one-button: bind WinUSB on MI_04 if it has no driver (never replaces one)
+    # one-button: bind WinUSB on MI_04 if it has no driver (never replaces one); the flag that leads here is the
+    # person's choice of this path (B-009)
+    dev = bridge_setup_driver(dev, chosen=True, choice=bridge.goggles_choice(argv))
     ffmpeg = None
     try:
         import eyepiece_pc
@@ -2350,15 +2411,17 @@ def window_start(argv):
 def take_analog_lock():
     """171 coexist rule L: the picture run and --uninstall take lock L (the analog CLI's own lock) before their first
     adb or DUML action, never --scan-report, --selfcheck or --restore-usb (the analog CLI runs `--cli --scan-report`
-    while it holds the lock). Re-entrant for this process' own owner line. A live other owner, an unreadable owner
-    or a line that does not match: Fatal with the refusal's text (B6a/B6g/B6); nothing was sent to the goggles."""
+    while it holds the lock). Re-entrant for this process' own owner line. A live other owner, or a line that cannot
+    be read since the PC was started: Fatal with the refusal's text (B6a/B6g/B6); nothing was sent to the goggles.
+    B-124: a marker a run left behind (crash, ended, power cut) is cleared here and never refuses."""
     import tg_coexist
     try:
-        tg_coexist.LOCK.take(__version__)
+        held = tg_coexist.LOCK.take(__version__)
     except tg_coexist.TgRefused as e:
         log_only('analog lock: refused (%s), no adb command, no DUML packet' % e.code)
         raise Fatal(str(e)) from None
-    log_only('analog lock: held by this run')
+    log_only('analog lock: held by this run' if held else
+             'analog lock: a marker of a run that is over cannot be moved or written; going on without it')
 
 
 def _frees_analog_lock(main_fn):
@@ -2592,7 +2655,8 @@ def main(argv=None, hooks=None):
     args.play360_info = play360_info     # contract 15: the sender does not probe the file again
     FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}
-    MODS_SEEN.update(state=None, tries=0)
+    global MODS_SEEN                     # a new one: a look of the run before that ends late writes into its own
+    MODS_SEEN = {'state': None, 'tries': 0, 'notes': ()}
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
                  % (probe[0], probe[1], os.environ.get(LATPROBE_SESSION_ENV) or '(none: %s not set)'
@@ -2956,7 +3020,7 @@ LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped
 DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)
 # what the report file says about this run's reconnects (feedback group 2, technical; no names, no paths)
 RECONNECT = {'count': 0, 'in_row': 0, 'last_code': None}
-MODS_SEEN = {'state': None, 'tries': 0}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
+MODS_SEEN = {'state': None, 'tries': 0, 'notes': ()}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
 # B-001 (lead): after a stream the goggles may stay on their home screen (stock USB mode) and reach_service_mode sent
 # 0x64 for ever. stream_rounds sets the limit 's' (deploy_goggles3.REACH_AGAIN_S) around the reach of a round after a
 # stream; None = no limit (every other caller, and the stop round after LINK_DROP_LAST).
@@ -3332,7 +3396,11 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             RECONNECT.update(in_row=dropped, last_code=drop_code(seen, e))
             if dropped >= LINK_DROP_HINT_AT and not hinted:
                 hinted = True
+                # B-001: another program's mod on the goggles is the likelier cause than the cable, so it is said last;
+                # the window shows it on the waiting card (home.html home-wait-foreign, from the first note's event)
                 say(LINK_DROP_HINT)
+                for text in MODS_SEEN.get('notes') or ():
+                    say(text)
             if dropped >= LINK_DROP_MAX:     # no reconnect: the next round only reaches the goggles for the stop
                 log_only('short connections in a row: %d; last code: %s; no reconnect'
                          % (dropped, RECONNECT['last_code'] or 'none'))
@@ -4035,7 +4103,6 @@ def n3_stream_mode(argv):
     import n3_firmware
     import n3_screen
     import n3_transport
-    import n3_video0            # the dead-man emergency restore only (same folder, same channel)
     if '--stop' in argv:
         return n3_adb.run(log=say, stop=True)
     # The firmware gate runs before ANY USB activity (bug B-063). n3_screen.check_compat verifies
@@ -4051,26 +4118,19 @@ def n3_stream_mode(argv):
             % (encoder, ', '.join(n3_screen.SUPPORTED_ENCODERS)))
         return 1
     fw = n3_firmware.canonical(firmware) or firmware
+    log_only(environment_report())     # B-127: up to 1.10.0 a report of an N3 session named no Windows and no graphics card
     dev = n3_transport.RealN3Device(firmware=fw, log=say)
-    # Bind WinUSB ourselves (one Windows "Yes", never Zadig) and bring developer access up BEFORE
-    # anything opens MI_04. This is what the Keep pre-flight needs; the chain reuses the same device
-    # (enable is idempotent). No path here ends in a Zadig / libusb0 / "set an address by hand" message.
-    ok, msg = dev.enable_developer_access()
-    if not ok:
-        say('[n3] ' + msg)
-        dev.on_stop()
-        return 1
-    # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run
-    # over an installed Analog FPV (Keep) on this N3. Read-only (getprop + one `ls -d`), over the adb
-    # just brought up, before ANY change on the goggles.
-    try:
-        kept = n3_analog_kept(lambda cmd: dev.shell(cmd)[1])
-    except Exception:  # noqa: BLE001 - a check that cannot run finds nothing (the 1.8.0 behaviour)
-        kept = []
-    if kept:
-        say('[n3] ' + N3_ANALOG_KEPT_TEXT + ' (found: %s)' % ', '.join(kept))
-        dev.on_stop()
-        return 1
+    # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run over an installed
+    # Analog FPV (Keep) on this N3. Read-only (getprop + one `ls -d`). The chain asks it after its own checks, when adb
+    # answers, and before ANY change on the goggles. The chain also binds WinUSB (one Windows "Yes", never Zadig) and
+    # brings developer access up itself, and only when it is not up yet, as v0.6.3 does.
+    def kept():
+        try:
+            found = n3_analog_kept(lambda cmd: dev.shell(cmd)[1])
+        except Exception:  # noqa: BLE001 - a check that cannot run finds nothing (the 1.8.0 behaviour)
+            found = []
+        return N3_ANALOG_KEPT_TEXT + ' (found: %s)' % ', '.join(found) if found else ''
+    dev.kept = kept
     # The N3 picture runs the whole OpenN3Display v0.6.3 chain: orchestrator/n3_screen.py (the faithful
     # port, proven step-for-step by tests/test_n3_screen_twin.py) over orchestrator/n3_transport.py
     # (real hardware: WinUSB bound by us, the proven developer-access bring-up, the v0.6.3 receiver,
@@ -4080,10 +4140,11 @@ def n3_stream_mode(argv):
     import deadman
     session = {'streaming': True}
     deadman.install(None, active=lambda: session['streaming'], log=say,
-                    request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say, timeout=timeout),
+                    request_stop=lambda _adb, timeout: dev.emergency_restore(timeout),
                     keep_alive=lambda _adb: None)
     try:
-        return n3_transport.run_screen(firmware=fw, encoder=encoder, log=say, dev=dev)
+        return n3_transport.run_screen(firmware=fw, encoder=encoder, log=say, dev=dev,
+                                       monitor=n3_analog_arg(argv, '--monitor'))
     finally:
         session['streaming'] = False
 
@@ -4133,6 +4194,7 @@ def _n3_analog_verb(adb, package, verb, serial, incremental, writes=(), timeout=
     run_dir = Path(tempfile.mkdtemp(prefix='gl-n3-analog-%s-' % verb))
     args = ar.program_command() + [str(package)] + ar.Runner.cli_args(None, verb, params, run_dir)
     say('[n3] analog %s: log in %s' % (verb, run_dir))
+    ar.sweep_lock(ar.default_lock_path())
     rc = subprocess.run(args, env=ar.child_env(ar.default_lock_path()), timeout=timeout).returncode
     if verb != 'try':
         return rc

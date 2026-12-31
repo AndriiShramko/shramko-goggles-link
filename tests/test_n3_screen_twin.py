@@ -8,8 +8,11 @@ driven through the same kind of fake does NOT match the v0.6.3 chain -- it never
 session ADB on and never sets up the driverless USB forward -- so it fails this twin.
 The whole file also fails on the lane base (n3_screen.py absent): neg_control.py proof.
 """
+import re
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -32,13 +35,22 @@ class FakeN3(n3_screen.DevicePort):
     deterministic. Records every call the chain makes, in order.
     """
 
-    def __init__(self, fw="01.00.0900"):
+    # What a real N3 on 01.00.0900 says (report A-20261225-0005): the version with dots, the build on its own.
+    PROPS = {"ro.product.device": "e3t_zv300", "dji.prop.external_version": "01.00.09.00",
+             "ro.build.version.incremental": "29024"}
+
+    def __init__(self, props=None):
         self.trace = []
         self._adb_on = False          # developer access starts off; enable_developer_access turns it on
         self._rx_pushed = False
         self._ui_stopped = False      # the DJI screen; setprop 0 stops it, setprop 1 brings it back
-        self._fw = fw
+        self._props = dict(self.PROPS, **(props or {}))
+        self.analog = ["IDLE\nAT="]          # the answers to "does Analog run?", the last one stays
         self.clock = 0.0
+        self.menu_up = False                 # OpenN3Display's Settings > Analog menu session is up (gap B)
+        self.scratch_locked = False          # a fresh N3 whose /data/local/tmp label blocks even root's mkdir (gap A)
+        self.unlock_rc = 0                   # what run_in_dji_services (the relabel) returns
+        self.unlock_clears = True            # whether a successful relabel actually frees the folder
 
     # -- recording helpers --
     def _rec(self, entry):
@@ -47,16 +59,23 @@ class FakeN3(n3_screen.DevicePort):
     # -- DevicePort --
     def shell(self, cmd, timeout=20.0):
         self._rec("shell: " + cmd)
-        if cmd == "id":
+        if cmd.startswith("id; echo DEV="):
             return (0, "uid=0(root) gid=0(root)") if self._adb_on else (0, "uid=2000(shell)")
         if cmd.startswith("echo DEV="):
-            return (0, "DEV=e3t_zv300\nFW=%s" % self._fw)
-        if cmd.startswith("pgrep -x s2_sdr_daemon"):
-            return (0, "IDLE")
+            # like the goggles' own shell: every $(getprop X) becomes its value, so a glued question gets a glued answer
+            said = re.sub(r"\$\(getprop ([\w.]+)\)", lambda m: self._props.get(m.group(1), ""), cmd)
+            said = re.sub(r"\$\(cat /etc/dji_version[^)]*\)", "", said)
+            return (0, "\n".join(part.strip()[len("echo "):] for part in said.split(";")))
+        if cmd.startswith("m=0;"):
+            return (0, "MENU=1") if self.menu_up else (0, "MENU=0")
+        if cmd.startswith("(cd /data/local/tmp/odji"):
+            return (0, self.analog.pop(0) if len(self.analog) > 1 else self.analog[0])
         if cmd.startswith("sha256sum %s" % RX):
             return (0, PIN) if self._rx_pushed else (0, "")
-        if cmd.startswith("mkdir -p"):
-            return (0, "")
+        if cmd == "id":
+            return (0, "uid=0(root) gid=0(root)")
+        if cmd.startswith("mkdir -p %s" % SCRATCH):
+            return (1, "mkdir: '%s': Permission denied" % SCRATCH) if self.scratch_locked else (0, "")
         if cmd.startswith("chmod 755 %s && sha256sum" % RX):
             return (0, PIN)
         if cmd.startswith("pkill"):
@@ -92,6 +111,12 @@ class FakeN3(n3_screen.DevicePort):
         self._adb_on = True
         return True, ""
 
+    def run_in_dji_services(self, cmd):
+        self._rec("dji_services: " + cmd)
+        if self.unlock_rc == 0 and self.unlock_clears:
+            self.scratch_locked = False
+        return self.unlock_rc, ("" if self.unlock_rc == 0 else "the goggles refused the relabel")
+
     def adb_forward(self, local_port, remote_port):
         self._rec("adb-forward: tcp:%d->tcp:%d" % (local_port, remote_port))
         return True, ""
@@ -111,7 +136,7 @@ class FakeN3(n3_screen.DevicePort):
         self._rec("bind_winusb")
         return True, ""
 
-    def detect_encoder(self, only="", first=True):
+    def detect_encoder(self, only="", first=True, skip=()):
         self._rec("detect_encoder: only=%r" % only)
         return ["d3d11-nvenc"]
 
@@ -149,26 +174,48 @@ class FakeN3(n3_screen.DevicePort):
 # derived from n3_screen's own constants, so if the module's command text, order or waits
 # drift from this transcript the twin fails. Every command, in order, with every wait.
 EXPECTED_USB_ADB = [
-    # run_checks: usb, adb(=enable developer access), compat, analog, encoder, (network skipped)
+    # run_checks: usb (asks adb first: stream_checks.check_usb), adb(=enable developer access), compat, analog, encoder,
+    # (network skipped)
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "usb_state",
-    "shell: id",
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "enable_developer_access",
-    "shell: id",
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "shell: echo DEV=$(getprop ro.product.device); "
-    "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
-    "shell: pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE",
+    "echo FW0=$(getprop dji.prop.external_version); "
+    "echo FW1=$(getprop ro.dji.version); "
+    "echo FW2=$(getprop ro.build.display.id); "
+    "echo FW3=$(getprop ro.build.version.incremental); "
+    "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
+    # check_analog, read-only: first refuse if OpenN3Display's own Settings > Analog menu session is up (gap B),
+    # then the idle check for a running Analog. Both run before any change on the goggles.
+    'shell: m=0; [ -e /vendor/mod_n3_menu.so ] && '
+    '[ "$(getprop init.svc.dji_glasses)" = stopped ] && '
+    '[ "$(grep -c 0x1c00 /proc/net/unix 2>/dev/null)" = 1 ] && m=1; echo MENU=$m',
+    "shell: (cd /data/local/tmp/odji 2>/dev/null; busy=0; "
+    "pgrep -f '[n]3_analog_disp|[s]2_sdr_daemon|[n]3_avc' >/dev/null && busy=1; "
+    "[ -e analog-on ] && busy=1; "
+    "for f in disp.pid sdr_daemon.pid; do p=$(cat $f 2>/dev/null); "
+    '[ -n "$p" ] && [ -d "/proc/$p" ] && busy=1; done; '
+    "if [ -f analog.status ]; then "
+    "a=$(( $(date +%s) - $(stat -c %Y analog.status 2>/dev/null || echo 0) )); "
+    '[ "$a" -lt 10 ] && busy=1; fi; '
+    '[ "$busy" = 0 ] && echo IDLE); echo AT=$(stat -c %Y /data/local/tmp/odji/analog.status 2>/dev/null)',
     "detect_encoder: only=''",
     # sync_receiver: SHA before push, push, SHA after (D3 folder: our own shramko-n3)
     "receiver_bytes",
+    # ensure_scratch (gap A): create the folder with a writable+executable check, BEFORE the current-SHA read.
+    # A healthy N3 passes it in one command; a fresh N3 with the blocking label takes the relabel branch (new tests).
+    "shell: mkdir -p /data/local/tmp/shramko-n3 && [ -w /data/local/tmp/shramko-n3 ] && [ -x /data/local/tmp/shramko-n3 ]",
     'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
-    "shell: mkdir -p /data/local/tmp/shramko-n3",
     "push: 38000 bytes -> /data/local/tmp/shramko-n3/n3_video0_rx",
     'shell: chmod 755 /data/local/tmp/shramko-n3/n3_video0_rx && '
     'sha256sum /data/local/tmp/shramko-n3/n3_video0_rx | cut -d" " -f1',
     # verify_device_receiver: SHA again right before launch
     'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
-    # stop any old receiver of ours (D3: by folder path; pgrep bracketed so it never self-matches)
-    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    # stop any old receiver of ours (D3: by folder path; bracketed so it never matches the shell that runs it), and
+    # before it the helper that brings the DJI screen back after a lost PC (device.py _stop_video0_receiver)
+    "shell: pkill -f '[n]3_v0_restore' 2>/dev/null; pkill -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null || true",
     "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
     # stop_stock_ui
     "shell: setprop dji.glasses_service 0",
@@ -185,7 +232,7 @@ EXPECTED_USB_ADB = [
 ]
 
 EXPECTED_RESTORE = [
-    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    "shell: pkill -f '[n]3_v0_restore' 2>/dev/null; pkill -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null || true",
     "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
     "adb-remove-forward: tcp:5572",
     "shell: rm -rf /data/local/tmp/shramko-n3",
@@ -200,24 +247,44 @@ EXPECTED_RESTORE = [
 # prompt): check_network sets the host address and pings instead of the USB forward; the video
 # goes to 192.168.60.2. Literal transcript, independent of n3_screen's constants.
 EXPECTED_RNDIS = [
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "usb_state",
-    "shell: id",
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "enable_developer_access",
-    "shell: id",
+    "shell: id; echo DEV=$(getprop ro.product.device)",
     "shell: echo DEV=$(getprop ro.product.device); "
-    "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
-    "shell: pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE",
+    "echo FW0=$(getprop dji.prop.external_version); "
+    "echo FW1=$(getprop ro.dji.version); "
+    "echo FW2=$(getprop ro.build.display.id); "
+    "echo FW3=$(getprop ro.build.version.incremental); "
+    "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
+    # check_analog, read-only: first refuse if OpenN3Display's own Settings > Analog menu session is up (gap B),
+    # then the idle check for a running Analog. Both run before any change on the goggles.
+    'shell: m=0; [ -e /vendor/mod_n3_menu.so ] && '
+    '[ "$(getprop init.svc.dji_glasses)" = stopped ] && '
+    '[ "$(grep -c 0x1c00 /proc/net/unix 2>/dev/null)" = 1 ] && m=1; echo MENU=$m',
+    "shell: (cd /data/local/tmp/odji 2>/dev/null; busy=0; "
+    "pgrep -f '[n]3_analog_disp|[s]2_sdr_daemon|[n]3_avc' >/dev/null && busy=1; "
+    "[ -e analog-on ] && busy=1; "
+    "for f in disp.pid sdr_daemon.pid; do p=$(cat $f 2>/dev/null); "
+    '[ -n "$p" ] && [ -d "/proc/$p" ] && busy=1; done; '
+    "if [ -f analog.status ]; then "
+    "a=$(( $(date +%s) - $(stat -c %Y analog.status 2>/dev/null || echo 0) )); "
+    '[ "$a" -lt 10 ] && busy=1; fi; '
+    '[ "$busy" = 0 ] && echo IDLE); echo AT=$(stat -c %Y /data/local/tmp/odji/analog.status 2>/dev/null)',
     "detect_encoder: only=''",
     "ensure_host_ip",
     "ping: 192.168.60.2",
     "receiver_bytes",
+    # ensure_scratch (gap A): create the folder with a writable+executable check, BEFORE the current-SHA read.
+    # A healthy N3 passes it in one command; a fresh N3 with the blocking label takes the relabel branch (new tests).
+    "shell: mkdir -p /data/local/tmp/shramko-n3 && [ -w /data/local/tmp/shramko-n3 ] && [ -x /data/local/tmp/shramko-n3 ]",
     'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
-    "shell: mkdir -p /data/local/tmp/shramko-n3",
     "push: 38000 bytes -> /data/local/tmp/shramko-n3/n3_video0_rx",
     'shell: chmod 755 /data/local/tmp/shramko-n3/n3_video0_rx && '
     'sha256sum /data/local/tmp/shramko-n3/n3_video0_rx | cut -d" " -f1',
     'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
-    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    "shell: pkill -f '[n]3_v0_restore' 2>/dev/null; pkill -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null || true",
     "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
     "shell: setprop dji.glasses_service 0",
     "shell: getprop init.svc.dji_glasses",
@@ -245,6 +312,15 @@ def test_twin_start_matches_openn3display_v063_usb_adb_chain():
     ok, msg = screen.start_receiver()
     assert ok, msg
     assert fake.trace == EXPECTED_USB_ADB, "\nGOT:\n  " + "\n  ".join(fake.trace)
+
+
+def test_a_second_start_with_adb_up_never_asks_about_the_usb_driver():
+    """stream_checks.check_usb: goggles that answer over adb need no driver step, so Windows asks nothing (1.10.0 did)."""
+    fake = FakeN3()
+    fake._adb_on = True
+    ok, msg = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None).start_receiver()
+    assert ok, msg
+    assert not {"usb_state", "bind_winusb", "enable_developer_access"} & set(fake.trace)
 
 
 def test_twin_restore_brings_the_dji_screen_back():
@@ -293,13 +369,59 @@ def test_disallowed_firmware_stops_at_compat_before_any_display_change():
     """Coord pt 3: the firmware check protects the goggles. A firmware with no confirmed picture
     stops the chain at the compat check, before the DJI screen is touched, and names 01.00.0900
     (never 'not supported')."""
-    fake = FakeN3(fw="01.00.1100")
+    fake = FakeN3({"dji.prop.external_version": "01.00.11.00", "ro.build.version.incremental": "35105"})
     screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None)
     ok, msg = screen.start_receiver()
     assert not ok
     assert "01.00.0900" in msg and "not supported" not in msg.lower()
     assert "shell: setprop dji.glasses_service 0" not in fake.trace
     assert not any(e.startswith("push:") for e in fake.trace)
+
+
+def _compat(props):
+    return n3_screen.N3Screen(FakeN3(props), n3_screen.N3ScreenConfig(transport="usb-adb"),
+                              log=lambda *_: None).check_compat()
+
+
+@pytest.mark.parametrize("props, want", [
+    ({}, "01.00.0900"),                                                             # the real answer (B-125)
+    ({"dji.prop.external_version": "01.00.0900"}, "01.00.0900"),
+    ({"dji.prop.external_version": "", "ro.dji.version": "01.00.0900"}, "01.00.0900"),
+    ({"dji.prop.external_version": "", "ro.build.display.id": "zv300-user 10 V01.00.09.00_29024"}, "01.00.0900"),
+    ({"dji.prop.external_version": "01.00.04.00", "ro.build.version.incremental": "20001"}, "01.00.0400"),
+])
+def test_b125_a_real_n3_passes_the_firmware_check(props, want):
+    assert _compat(props) == (True, want)
+
+
+@pytest.mark.parametrize("version", ["01.00.05.00", "01.00.10.00", "01.00.11.00", "01.00.1300", "01.00.90.00"])
+def test_b125_another_firmware_is_still_refused_and_named(version):
+    ok, msg = _compat({"dji.prop.external_version": version, "ro.build.version.incremental": "35105"})
+    shown = version if version.count(".") == 2 else version[:8] + version[9:]
+    assert not ok and "runs firmware %s." % shown in msg and "35105" not in msg
+
+
+def test_goggles_that_do_not_name_themselves_are_not_touched():
+    ok, msg = _compat({"ro.product.device": ""})
+    assert not ok and "which model" in msg
+
+
+@pytest.mark.parametrize("answers, runs", [
+    (["AT="], True),                                        # a process runs, no status file
+    (["AT=100", "AT=101"], True),                           # the file changes: a live session
+    (["AT=100", "AT=100", "IDLE\nAT=100"], False),          # stopped a moment ago: wait, then go on
+    (["AT=100"], True),                                     # still busy after 12 s
+])
+def test_a_running_analog_is_seen_and_a_stopped_one_is_not(answers, runs):
+    fake = FakeN3()
+    fake.analog = list(answers)
+    ok, msg = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(), log=lambda *_: None).check_analog()
+    assert ok is not runs and ("Analog is running" in msg) is runs
+
+
+def test_b125_other_goggles_are_refused_by_their_name():
+    ok, msg = _compat({"ro.product.device": "e3t_zv902"})
+    assert not ok and "e3t_zv902" in msg
 
 
 def test_wire_framing_is_u32le_length_prefixed_and_idr_detected():
@@ -309,6 +431,119 @@ def test_wire_framing_is_u32le_length_prefixed_and_idr_detected():
     assert framed[:4] == struct.pack("<I", len(au)) and framed[4:] == au
     nal_type, is_idr = n3_screen.analyze_au(au)
     assert is_idr == 1 and nal_type == 5
+
+
+# ------------------------------------------------- gap A: a fresh N3 whose /data/local/tmp label blocks mkdir
+
+
+def test_fresh_n3_with_the_blocking_label_is_unlocked_then_proceeds():
+    """Gap A: on a fresh N3 /data/local/tmp can carry a label that denies even root's mkdir. The chain must
+    relabel it through the dji_services context (v0.6.3 ensure_scratch) and go on. The relabel command is
+    OpenN3Display's, aimed at our own folder, and never names odji (D3)."""
+    fake = FakeN3()
+    fake.scratch_locked = True            # mkdir is "Permission denied" as root until the relabel
+    screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None)
+    ok, msg = screen.start_receiver()
+    assert ok, msg
+    # The relabel went through dji_services, exactly OpenN3Display's command, aimed at our folder only.
+    assert ("dji_services: " + n3_screen.UNLOCK_SCRATCH) in fake.trace
+    assert "shramko-n3" in n3_screen.UNLOCK_SCRATCH and "odji" not in n3_screen.UNLOCK_SCRATCH
+    # mkdir was tried, failed, the relabel ran, mkdir was retried and then the push happened: that order.
+    create = "shell: mkdir -p /data/local/tmp/shramko-n3 && [ -w /data/local/tmp/shramko-n3 ] && [ -x /data/local/tmp/shramko-n3 ]"
+    first = fake.trace.index(create)
+    unlock = fake.trace.index("dji_services: " + n3_screen.UNLOCK_SCRATCH)
+    second = fake.trace.index(create, first + 1)
+    push = next(i for i, e in enumerate(fake.trace) if e.startswith("push:"))
+    assert first < unlock < second < push
+
+
+def test_fresh_n3_relabel_refused_stops_cleanly_without_touching_the_display():
+    """Gap A refusal path: if dji_services refuses the relabel, the chain stops before any display change --
+    the DJI screen is never stopped, nothing is pushed, and the message says the folder could not be unlocked."""
+    fake = FakeN3()
+    fake.scratch_locked = True
+    fake.unlock_rc = 1                     # the goggles refuse the relabel
+    screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None)
+    ok, msg = screen.start_receiver()
+    assert not ok
+    assert "unlocking it failed" in msg
+    assert "shell: setprop dji.glasses_service 0" not in fake.trace
+    assert not any(e.startswith("push:") for e in fake.trace)
+    assert not any("nohup" in e for e in fake.trace)
+
+
+# ------------------------------------------------- gap B: OpenN3Display's Settings > Analog menu is up
+
+
+def test_menu_up_is_refused_before_anything_on_the_goggles_is_changed():
+    """Gap B: when OpenN3Display's own Analog menu session is up, the chain refuses with the plain sentence
+    that names what is on and how to leave it (from their README). It must NOT stop, kill or change the menu,
+    and must not reach any display change: assert the whole recorded command list has no such command."""
+    fake = FakeN3()
+    fake.menu_up = True
+    screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None)
+    ok, msg = screen.start_receiver()
+    assert not ok
+    assert msg == n3_screen.MENU_REFUSAL_TEXT
+    assert "Settings > Analog" in msg and "Back" in msg and "not supported" not in msg.lower()
+    # Nothing on the goggles was changed before the refusal: no screen stop/start, no receiver, no kill of any
+    # dji_glasses/menu, no folder write, no forward. The only prior device traffic is the read-only checks and
+    # the session-only, reboot-reversible developer-access enable needed to read state at all.
+    forbidden = ("setprop dji.glasses_service", "push:", "nohup", "pkill", "killall", "mod_n3_menu",
+                 "dji_services:", "mkdir -p /data/local/tmp/shramko-n3", "adb-forward", "rm -rf")
+    for entry in fake.trace:
+        # the read-only MENU detection may name mod_n3_menu.so; a *kill/stop* of it may not.
+        if entry.startswith("shell: m=0;"):
+            continue
+        assert not any(bad in entry for bad in forbidden), entry
+    assert any(e.startswith("shell: m=0;") for e in fake.trace)   # the menu WAS detected, read-only
+
+
+def test_menu_off_proceeds_normally_after_the_read_only_menu_check():
+    """Gap B, the other side: with no menu session up, the read-only menu check passes and the start proceeds
+    all the way to the receiver, so the check never blocks a normal N3."""
+    fake = FakeN3()                       # menu_up is False
+    screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None)
+    ok, msg = screen.start_receiver()
+    assert ok, msg
+    assert any(e.startswith("shell: m=0;") for e in fake.trace)                 # the check ran
+    assert "shell: setprop dji.glasses_service 0" in fake.trace                 # and the start proceeded
+
+
+# ------------------------------------------------- gap C: a monitor on a second graphics card
+
+
+def _fake_analyse(adapter_index):
+    """One monitor on DXGI adapter `adapter_index`, enriched as autotune.analyse() returns it."""
+    def analyse():
+        return {"monitors": [{"index": 1, "name": "\\\\.\\DISPLAY2", "width": 1920, "height": 1080,
+                              "adapter": "Card %d" % adapter_index, "primary": False,
+                              "ddagrab_adapter": adapter_index, "ddagrab_output_idx": 0}]}
+    return analyse
+
+
+def test_second_card_monitor_carries_the_ddagrab_adapter_into_the_ffmpeg_command():
+    """Gap C: choose_monitor must keep the graphics card of a second-card monitor, and build_ffmpeg_cmd must
+    select it with -init_hw_device in a -filter_complex graph (a `-f lavfi -i ddagrab` command silently grabs
+    card 0). A card-0 monitor stays on the verbatim `-f lavfi` form."""
+    import n3_transport
+    # Second card (DXGI adapter 1): device args carried, output_idx is the per-adapter index (0 here).
+    cfg = n3_screen.N3ScreenConfig(transport="usb-adb")
+    n3_transport.choose_monitor(cfg, "1", log=lambda *_: None, analyse=_fake_analyse(1))
+    assert tuple(cfg.dda_device_args) == ("-init_hw_device", "d3d11va=dda:1", "-filter_hw_device", "dda")
+    assert cfg.dda_output_idx == 0
+    cmd = n3_screen.build_ffmpeg_cmd("ffmpeg", "d3d11-nvenc", output_idx=cfg.dda_output_idx,
+                                     dda_device_args=tuple(cfg.dda_device_args))
+    assert "-init_hw_device" in cmd and "d3d11va=dda:1" in cmd and "-filter_hw_device" in cmd
+    assert "-filter_complex" in cmd and "-f" in cmd and "lavfi" not in cmd
+    assert "ddagrab=output_idx=0" in " ".join(cmd)
+    # Card 0: no device args, the command is the verbatim lavfi form (byte-for-byte the upstream path).
+    cfg0 = n3_screen.N3ScreenConfig(transport="usb-adb")
+    n3_transport.choose_monitor(cfg0, "1", log=lambda *_: None, analyse=_fake_analyse(0))
+    assert tuple(cfg0.dda_device_args) == ()
+    cmd0 = n3_screen.build_ffmpeg_cmd("ffmpeg", "d3d11-nvenc", output_idx=cfg0.dda_output_idx,
+                                      dda_device_args=tuple(cfg0.dda_device_args))
+    assert "-init_hw_device" not in cmd0 and "lavfi" in cmd0
 
 
 # -------------------------------------------------------------- negative control

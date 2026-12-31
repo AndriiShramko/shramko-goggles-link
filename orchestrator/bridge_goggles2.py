@@ -1952,10 +1952,19 @@ def control_node(dev):
 #            goggles_usb link, the same code the Goggles 3 path uses; never replaced.
 #   'winusb' Microsoft's in-box WinUSB (bound by this program on a PC with no DJI software, or by the
 #            person): used through goggles_usb.WinUsbLink.
-#   'none'   no driver yet: the launcher binds WinUSB (one Windows permission prompt) before the run.
+#   'none'   no driver yet: the launcher binds WinUSB (one Windows permission prompt) before the run, also for goggles
+#            that Windows calls e3t (B-009, bridge_setup_driver).
 #   'other'  some third-party driver the person chose for these goggles: left as it is, never replaced.
 NO_MI04_TEXT = ("The goggles are on USB, but Windows has not attached their control connection yet.\n"
                 '  Unplug the USB cable, plug it in again and start again.')
+# B-009: the interface is there and has no driver at all. Plugging in again never changes that; the next Start does (the
+# launcher's bridge_setup_driver). The window has its own copies with their translations: gui/texts.py.
+NO_USB_DRIVER_TEXT = ("Windows has no USB driver for the goggles' control connection yet, so this program cannot talk to "
+                      'them.\n  Press Start again and click Yes when Windows asks for permission: the program sets the '
+                      'driver up by itself.')
+NOTHING_CHANGED_TEXT = 'No driver was changed on this PC and nothing was sent to the goggles.'     # may follow it
+USB_BACK_LATE_TEXT = ('The USB driver for the goggles is set up, but their control connection has not come back yet.\n'
+                      '  Unplug the USB cable, plug it in again and press Start again.')
 FOREIGN_DRIVER_TEXT = ('The goggles\' control connection is on the driver "%s", which you set up yourself, so this '
                        'program leaves it as it is and does not use it.\n  To let the program set up its own USB '
                        'connection: remove that driver for the goggles in Device Manager, unplug and plug the cable '
@@ -1975,6 +1984,13 @@ def driver_state(node):
     if node is None or not service or (node or {}).get('problem'):
         return 'none'
     return 'other'
+
+
+def no_driver(node):
+    """True when Windows says that the MI_04 PnP node has no driver at all, so there is nothing to replace. A driver with a
+    Device Manager problem is a driver ('none' in driver_state, which only says what can be opened); a node whose driver
+    was not read (no 'service', which winpnp.usb_nodes always gives) is not one without a driver."""
+    return bool(node) and 'service' in node and not (node['service'] or '').strip()
 
 
 def driver_problem(dev, dll=None):
@@ -1997,6 +2013,8 @@ def selfcheck_lines(dev):
         return []
     name = device_profiles.lookup(code).name if code else 'DJI Goggles 2 / Integra by USB layout (identity decides)'
     lines = ['INFO  Goggles 2 / Integra path (experimental, %s): %s' % (FLAG, name)]
+    if no_driver(control_node(dev)):       # B-009: not "DJI driver present"
+        return lines + ['INFO  ' + NO_USB_DRIVER_TEXT.splitlines()[0]]
     if _paths.frozen():                    # the launcher prints bundle_line() once for the bundled copy
         problem = driver_problem(dev)
         return lines + ['INFO  ' + problem.splitlines()[0] if problem
@@ -2779,7 +2797,8 @@ class BridgeOpener:
                for byte as before;
       'libusb' (DJI's 4.x libusb0_dji, or a stock libusb0 the person set up) and 'winusb' (Microsoft's
                in-box WinUSB) -> goggles_usb link behind LinkTransport;
-      'none'/'other' -> Refused (the launcher binds WinUSB before the run; this stays as defence).
+      'none'/'other' -> Refused (the launcher binds WinUSB before the run; this stays as defence, and for goggles
+               plugged into another port during the run, where Windows has no driver for them yet).
     `by_name` is set by check_pick before every open (several DJI devices, this one chosen): forwarded to
     ControlOpener on the 5.x path, and the node-match flag on the link path. Reading the device fresh each
     open takes the driver as it is now, after a re-plug or a composition change."""
@@ -2810,7 +2829,8 @@ class BridgeOpener:
 
     def __call__(self, dll):
         dev = self._fresh()
-        state = driver_state(control_node(dev))
+        node = control_node(dev)
+        state = driver_state(node)
         if state == 'dji5':
             delegate = control_opener(self.up, self.write_size, self.bus_name)
             if hasattr(delegate, 'by_name'):
@@ -2818,6 +2838,8 @@ class BridgeOpener:
             return delegate(dll)              # upstream ControlUsb, unchanged
         if state in ('libusb', 'winusb'):
             return self._open_link(dev)
+        if no_driver(node) and (dev.get('code') or device_profiles.named_e3t(dev)):   # the next Start sets it up
+            raise DeviceRefused(NO_USB_DRIVER_TEXT)
         raise DeviceRefused(driver_problem(dev, dll) or NO_MI04_TEXT)
 
     def _open_link(self, dev):

@@ -24,7 +24,7 @@ PLANNED = {
              'pause_analog': '(self, consent)'},                                   # 172-keep-screen: the yes to P1
     'goggles': {'devices': '(self)', 'select': '(self, bus_name)', 'watch_web360': '(self, target, fov, drag=None)',
                 'play360': '(self, path)', 'pose': '(self)', 'start_bridge': '(self, risk_ack)',
-                'n3_report': '(self, risk_ack)', 'n3_stream': '(self, risk_ack, firmware=None)',   # 172-n3
+                'n3_report': '(self, risk_ack)', 'n3_stream': '(self, risk_ack, firmware=None, monitor=None)',   # 172-n3, 1101-n3
                 'n3_analog': '(self, risk_ack, firmware=None)',                                      # 181-n3-onebutton
                 'n3_firmware_help': '(self)'},                     # 181-n3 (B-063): the firmware pick + its help page
     'report': {'build': '(self, trigger)', 'toggle': '(self, group)', 'set_note': '(self, text, contact)',
@@ -39,6 +39,8 @@ PLANNED = {
                'stop': '(self)', 'remove': '(self)', 'boot': '(self, on, consent=False)', 'usb_off': '(self)',
                'clean_up': '(self)', 'retry_restore': '(self)', 'more': '(self)', 'report_context': '(self)',
                'snapshot': '(self)'},
+    'moves': {'state': '(self)', 'hide_card': '(self)', 'open': '(self, kind)', 'news': '(self, lang)'},   # 1.10.0
+    'argates': {'state': "(self, lang='en')", 'hide_card': '(self)', 'open': "(self, kind, lang='en')"},    # 1.10.3
     'receive': {'state': '(self)', 'start': '(self, opts)', 'stop': '(self)', 'record': '(self, on)',   # 181-recv
                 'setup_network': '(self)', 'choose_folder': '(self)', 'open_folder': '(self)'},
 }
@@ -103,7 +105,7 @@ def test_manifest_screens_match_the_shell_sections():
     m = json.loads((ROOT / 'gui' / 'ui' / 'manifest.json').read_text(encoding='utf-8'))
     shell = (ROOT / 'gui' / 'ui' / 'shell.html').read_text(encoding='utf-8')
     ids = [s['id'] for s in m['screens']]
-    assert len(ids) == 10 and len(set(ids)) == 10            # lane D (lead 25): + sim, community
+    assert len(ids) == 12 and len(set(ids)) == 12            # lane D: + sim, community; 1.10.0: + moves; 1.10.3: + argates
     for s in m['screens']:
         assert f'id="scr-{s["id"]}"' in shell and f'data-nav="{s["id"]}"' in shell
         assert s['lane'] in ('A', 'B', 'C', 'D') and s['file'].startswith('screens/')

@@ -112,7 +112,8 @@ def test_after_zv902_the_device_is_kept_as_the_handed_over_one(rig):
 def test_another_answer_is_refused_after_the_identity_request_only(rig, answer):
     rig.device = ho.Device(answer)
     text = console(rig)
-    assert 'found on USB' in text and 'did not use service mode' in text or 'not supported yet' in text
+    assert 'found on USB' in text
+    assert 'did not use service mode' in text or 'no service mode, nothing changed on the device' in text, text
     assert rig.device.got_kinds() == [ho.ASK] and rig.handshakes == [] and rig.setups == []
     assert not hand_over.active()
 

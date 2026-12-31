@@ -29,8 +29,13 @@ What differs, and why (docs/wip/187-n3-whole.md):
   * stop_stock_ui / restore_stock_ui use the plain branch of theirs: we install no
     Settings>Analog menu, so the menu-helper/supervisor signalling and _start_menu_ui are
     omitted (touching a user's OpenN3Display menu is forbidden, D3).
-  * sender: the FFmpeg path with v0.6.3's verbatim args; their native dxgi-nvenc C++ sender
-    is not ported this pass (latency only; FFmpeg path is faithful).
+  * after their encoders come steps of ours for PCs where none of theirs gives a picture, the
+    processor last (orchestrator/n3_encode.py).
+
+Up to 1.10.0 their own sender (n3_dxgi_nvenc.exe, the first encoder of their list) was left out here
+with the note "latency only". It was not: it is the only NVIDIA encoder of theirs that works with the
+last driver of GTX 900 and GTX 10 cards, and their owners got no picture (B-127). It is built from
+their source by our CI: windows-native/openn3display/.
 
 The AU framing and FFmpeg command line are ported verbatim from OpenN3Display streamer.py.
 Co-authored-by: nitinbngowda <noreply@github.com>
@@ -42,15 +47,31 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
 # --- constants (OpenN3Display v0.6.3 config.py / device.py) -------------------
+# analog.py MENU_IDLE_CHECK, verbatim. Read-only. Not `pgrep -x`: a process name is cut to 15 characters on the
+# goggles and the daemons of the menu are called odji_..., so that question never saw a running Analog.
+ANALOG_IDLE_CHECK = (
+    "cd /data/local/tmp/odji 2>/dev/null; busy=0; "
+    "pgrep -f '[n]3_analog_disp|[s]2_sdr_daemon|[n]3_avc' >/dev/null && busy=1; "
+    "[ -e analog-on ] && busy=1; "
+    "for f in disp.pid sdr_daemon.pid; do p=$(cat $f 2>/dev/null); "
+    '[ -n "$p" ] && [ -d "/proc/$p" ] && busy=1; done; '
+    "if [ -f analog.status ]; then "
+    "a=$(( $(date +%s) - $(stat -c %Y analog.status 2>/dev/null || echo 0) )); "
+    '[ "$a" -lt 10 ] && busy=1; fi; '
+    '[ "$busy" = 0 ] && echo IDLE'
+)
+FW_VERSION = re.compile(r"(\d{2}\.\d{2}\.\d{2})\.?(\d{2})(?!\d)")      # compat.py: XX.XX.XXXX or XX.XX.XX.XX
 
 VIDEO_PORT = 5572
 DEFAULT_WIDTH = 1920
@@ -67,17 +88,50 @@ RESTORE_TIMEOUT_S = 30.0
 
 RNDIS_HOST = "192.168.60.2"       # the goggles over stock RNDIS (rndis-tcp fallback)
 RNDIS_HOST_IP = "192.168.60.1"    # the PC's address on that subnet
-SUPPORTED_ENCODERS = ("d3d11-nvenc", "nvenc-cpu", "qsv-zc", "amf-d3d11")
+SENDER = "dxgi-nvenc"             # n3_dxgi_nvenc.exe, OpenN3Display's own sender: first in their order
+SUPPORTED_ENCODERS = (SENDER, "d3d11-nvenc", "nvenc-cpu", "qsv-zc", "qsv-sys", "amf-d3d11", "amf-lowlatency", "x264")
+RECONNECT_S = 10.0                # v0.6.3 reconnect_sec: the sender reconnects for that long after a link drop
+RECONNECTS_MAX = 12               # this many reconnects within RECONNECTS_IN_S: the receiver is gone (adb still answers)
+RECONNECTS_IN_S = 20.0
+X264_BUFSIZE = "1500K"            # one slice of 187 KB at most, far under the receiver's 1 MiB a picture
 
 # D3: our own folder, not OpenN3Display's odji. Flat file under /data/local/tmp.
 DEVICE_SCRATCH = "/data/local/tmp/shramko-n3"
 DEVICE_RX = DEVICE_SCRATCH + "/n3_video0_rx"
 DEVICE_LOG = DEVICE_SCRATCH + "/v0.log"
+
+# ensure_scratch (v0.6.3 device.py ensure_scratch + _UNLOCK_SCRATCH): on a fresh N3 that never ran
+# OpenN3Display, /data/local/tmp can carry Android's usual label shell_data_file, which gives root over
+# ADB (u:r:su:s0) no rights there -- even mkdir is "Permission denied" as root and su cannot relabel it.
+# dji_services can relabel it to system_data_file, the label of the rest of /data; no DJI program loses
+# access by that (docs/AGENT_KT.md, "SELinux Domains on N3"). The relabel touches only the /data/local/tmp
+# node itself and our own folder, never OpenN3Display's odji (D3, hard rule: never touch a user's menu/files).
+UNLOCK_SCRATCH = (
+    "cd /data/local/tmp && L=u:object_r:system_data_file:s0 && chcon -h $L . && "
+    "{ chcon -hR $L shramko-n3 2>/dev/null; true; }"
+)
+
+# OpenN3Display's own Settings > Analog menu session, detected read-only BEFORE anything on the goggles is
+# changed. When a menu session is up, init thinks dji_glasses is stopped yet a UI still holds the 0x1c00
+# mailbox -- the menu supervisor's own dji_glasses instance, which init does not track (v0.6.3 device.py
+# _menu_ui_is_up / MENU_UI_SH). /vendor/mod_n3_menu.so present = the menu is OpenN3Display's. Our stop of
+# the DJI screen cannot see that instance, so it must never run: we refuse here and leave the menu alone.
+MENU_UP_CHECK = (
+    "m=0; [ -e /vendor/mod_n3_menu.so ] && "
+    '[ "$(getprop init.svc.dji_glasses)" = stopped ] && '
+    '[ "$(grep -c 0x1c00 /proc/net/unix 2>/dev/null)" = 1 ] && m=1; echo MENU=$m'
+)
+# The way to leave Analog is OpenN3Display's own (README v0.6.3: "holding Back for 1.2 s leaves Analog"); the
+# PC screen and Analog never run together (README/SAFETY: a PC session is refused while a menu session owns
+# the radio), so the only safe path is to ask the person to leave the menu -- never to stop or change it.
+MENU_REFUSAL_TEXT = ("OpenN3Display's Analog menu is open on the goggles (Settings > Analog). The PC screen "
+                     "and Analog cannot run at the same time, and this never changes your Analog menu. On the "
+                     "goggles, hold the Back button for about 1.2 seconds to leave Analog, then press Start again.")
 # Match our receiver by its folder path (D3: never a bare name, so a separately installed
 # OpenN3Display in its own folder is untouched). For pgrep the first letter is bracketed so the
-# pattern does not match the pgrep process's own command line; pkill excludes itself already.
+# pattern does not match the command line of the shell that asks.
 RX_PGREP = "[s]hramko-n3/n3_video0_rx"
-RX_PKILL = "shramko-n3/n3_video0_rx"
+RX_PKILL = RX_PGREP                 # bracketed as well: `pkill -f` would end the shell that runs it
 
 # enable_adb_session, verbatim from v0.6.3 device.py (DEVICE_BOOT_ADB is theirs).
 DEVICE_BOOT_ADB = "/data/dji/boot-adb.sh"
@@ -98,6 +152,10 @@ CHECKS = (
     ("network", "Connection answers"),
     ("switch", "Switch the goggles to your PC"),
 )
+
+
+NO_ENCODER_TEXT = ("This PC could not turn its screen into video, neither with the graphics card nor with the processor. "
+                   "Nothing was changed on the goggles. Press Report a problem: the report says why.")
 
 
 def say(text: str) -> None:
@@ -169,9 +227,11 @@ def frame_au(au: bytes) -> bytes:
 
 def build_ffmpeg_cmd(ffmpeg, encoder="d3d11-nvenc", width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT,
                      fps=DEFAULT_FPS, bitrate=DEFAULT_BITRATE, bufsize=DEFAULT_BUFSIZE,
-                     gop=DEFAULT_GOP, output_idx=0, dup_frames=True):
+                     gop=DEFAULT_GOP, output_idx=0, dup_frames=True, dda_device_args=()):
     """OpenN3Display v0.6.3 streamer.build_ffmpeg_cmd, verbatim settings (no train-181
-    qsv extras, bufsize 400K). GPL-3.0-or-later."""
+    qsv extras, bufsize 400K). GPL-3.0-or-later. Ours: "qsv-sys", "amf-lowlatency", "x264" and a
+    name with "/gdi" (the screen taken with gdigrab), see n3_encode.py."""
+    encoder, _, gdi = encoder.partition("/")
     dup = 1 if dup_frames else 0
     common_in = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
                  "-fflags", "+nobuffer+flush_packets", "-flags", "low_delay",
@@ -185,7 +245,58 @@ def build_ffmpeg_cmd(ffmpeg, encoder="d3d11-nvenc", width=DEFAULT_WIDTH, height=
     amf_args = ["-c:v", "h264_amf", "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr",
                 "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bufsize, "-g", str(gop), "-aud", "1"]
     common_out = ["-an", "-fps_mode", "vfr", "-flush_packets", "1", "-f", "h264", "pipe:1"]
+    amf_low_args = [*amf_args[:3], "lowlatency", *amf_args[4:], "-bf", "0"]
+    x264_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "high",
+                 "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", X264_BUFSIZE, "-bf", "0", "-refs", "1",
+                 "-g", str(gop), "-forced-idr", "1", "-colorspace", "bt709", "-color_primaries", "bt709",
+                 "-color_trc", "bt709", "-color_range", "tv",
+                 "-x264-params", "aud=1:repeat-headers=1:scenecut=0:threads=1:8x8dct=1"]
+    size = "scale=%d:%d:flags=fast_bilinear" % (width, height)
+    if gdi:
+        own = {"nvenc-cpu": (size, "yuv420p", nvenc_args), "qsv-sys": (size, "nv12", qsv_args),
+               "amf-d3d11": (size, "nv12", amf_args), "amf-lowlatency": (size, "nv12", amf_low_args),
+               "x264": (size + ":out_color_matrix=bt709:out_range=tv", "yuv420p", x264_args)}
+        if gdi != "gdi" or encoder not in own:
+            raise ValueError("unsupported encoder %r" % "/".join((encoder, gdi)))
+        scale, pix, args = own[encoder]
+        return [*common_in, "-f", "gdigrab", "-framerate", str(fps), "-draw_mouse", "1", "-i", "desktop",
+                "-vf", scale, "-pix_fmt", pix, *args, *common_out]
     grab = "ddagrab=output_idx=%d:framerate=%d:draw_mouse=1:dup_frames=%d" % (output_idx, fps, dup)
+    if dda_device_args:
+        # The monitor is on a second graphics card (DXGI adapter != 0). With `-f lavfi -i ddagrab=...`
+        # ffmpeg ignores the filter's D3D11 device and always grabs adapter 0 (eyepiece-pc/autotune.py,
+        # "monitor choice"); the adapter is chosen only with `-init_hw_device d3d11va=dda:N -filter_hw_device
+        # dda` in a -filter_complex graph, and output_idx is then the DXGI output index on that adapter. This
+        # mirrors eyepiece_pc.encoder_command, which already streams the Goggles-3/bridge path from any card.
+        graphs = {
+            "d3d11-nvenc": ("%s,hwdownload,format=bgra,hwupload_cuda,scale_cuda=%d:%d:format=nv12"
+                            % (grab, width, height), nvenc_args),
+            "nvenc-cpu": ("%s,hwdownload,format=bgra,scale=%d:%d,format=yuv420p" % (grab, width, height), nvenc_args),
+            "qsv-zc": ("%s,hwmap=derive_device=qsv:extra_hw_frames=16,vpp_qsv=w=%d:h=%d:format=nv12"
+                       % (grab, width, height), qsv_args),
+            "qsv-sys": ("%s,hwdownload,format=bgra,%s,format=nv12" % (grab, size), qsv_args),
+            "amf-d3d11": ("%s,hwdownload,format=bgra,scale=%d:%d,format=nv12" % (grab, width, height), amf_args),
+            "amf-lowlatency": ("%s,hwdownload,format=bgra,%s,format=nv12" % (grab, size), amf_low_args),
+            "x264": ("%s,hwdownload,format=bgra,%s:out_color_matrix=bt709:out_range=tv,format=yuv420p"
+                     % (grab, size), x264_args),
+        }
+        if encoder not in graphs:
+            raise ValueError("unsupported encoder %r" % encoder)
+        graph, enc_args = graphs[encoder]
+        # Input-format flags (-fflags...) belong to an -i input; a source-filter graph has none, so drop them
+        # the way the qsv-sys -filter_complex branch below does.
+        return [*common_in[:common_in.index("-fflags")], *dda_device_args, "-filter_complex", graph + "[v]",
+                "-map", "[v]", *enc_args, *common_out]
+    if encoder == "qsv-sys":
+        return [*common_in[:common_in.index("-fflags")], "-filter_complex",
+                "%s,hwdownload,format=bgra,%s,format=nv12[v]" % (grab, size), "-map", "[v]", *qsv_args, *common_out]
+    if encoder == "amf-lowlatency":
+        return [*common_in, "-f", "lavfi", "-i", "%s,hwdownload,format=bgra,%s,format=nv12" % (grab, size),
+                *amf_low_args, *common_out]
+    if encoder == "x264":
+        return [*common_in, "-f", "lavfi", "-i",
+                "%s,hwdownload,format=bgra,%s:out_color_matrix=bt709:out_range=tv,format=yuv420p" % (grab, size),
+                *x264_args, *common_out]
     if encoder == "d3d11-nvenc":
         return [*common_in, "-f", "lavfi", "-i", "%s,hwdownload,format=bgra" % grab,
                 "-vf", "hwupload_cuda,scale_cuda=%d:%d:format=nv12" % (width, height),
@@ -222,6 +333,10 @@ class N3ScreenConfig:
     show_hud: bool = True
     auto_enable_adb: bool = True
     listen_timeout_s: float = LISTEN_TIMEOUT_S
+    reconnect_s: float = RECONNECT_S
+    output_idx: int = 0                 # the monitor, counted over all graphics cards (config.py output_idx)
+    dda_output_idx: Optional[int] = None    # the same monitor in FFmpeg's count (per card); None = output_idx
+    dda_device_args: tuple = ()         # ffmpeg -init_hw_device args to pick the monitor's graphics card; () = card 0
 
     def effective_host(self) -> str:
         """127.0.0.1 for driverless USB ADB forward, else the RNDIS host."""
@@ -242,6 +357,12 @@ class DevicePort:
 
     def shell(self, cmd: str, timeout: float = 20.0) -> tuple[int, str]:
         """One root shell command over session ADB. Only valid once developer access is on."""
+        raise NotImplementedError
+
+    def run_in_dji_services(self, cmd: str) -> tuple[int, str]:
+        """Run one command in the goggles' dji_services context over the USB control path, for the one step
+        root ADB cannot do: relabel /data/local/tmp when a fresh N3's SELinux label blocks even mkdir
+        (v0.6.3 device.py run_in_dji_services). (rc, err); rc 0 = the command was delivered."""
         raise NotImplementedError
 
     def enable_developer_access(self) -> tuple[bool, str]:
@@ -270,9 +391,25 @@ class DevicePort:
         """Bind WinUSB on MI_04 ourselves (D4). (ok, message)."""
         raise NotImplementedError
 
-    def detect_encoder(self, only: str = "", first: bool = True) -> list[str]:
-        """Available FFmpeg encoder modes (gpu_probe.detect_best_encoder)."""
+    def detect_encoder(self, only: str = "", first: bool = True, skip: tuple = ()) -> list[str]:
+        """Encoder modes that work on this PC, best first (gpu_probe.detect_best_encoder)."""
         raise NotImplementedError
+
+    def encoder_reasons(self) -> dict:
+        """After detect_encoder: why each mode it tried does not work here."""
+        return {}
+
+    def encoder_fps(self, encoder: str, wanted: int) -> int:
+        """The rate this encoder keeps up with on this PC."""
+        return wanted
+
+    def find_sender(self) -> str:
+        """The path of our build of n3_dxgi_nvenc.exe, its SHA-256 checked."""
+        raise RuntimeError("no sender here")
+
+    def before_change(self) -> str:
+        """Asked once, after every check and before the first change on the goggles. A text = do not start."""
+        return ""
 
     def receiver_bytes(self) -> bytes:
         """The bundled v0.6.3 n3_video0_rx bytes to push."""
@@ -314,6 +451,8 @@ class N3Screen:
     # ---- checks (stream_checks.py), in order, stop at the first that fails ----
 
     def check_usb(self) -> tuple[bool, str]:
+        if self._root():
+            return True, ""          # ADB answers, so cable, goggles and driver are fine (stream_checks.check_usb)
         state = self.dev.usb_state()
         if state == "ready":
             return True, ""
@@ -340,18 +479,24 @@ class N3Screen:
         import n3_firmware
         rc, out = self.dev.shell(
             "echo DEV=$(getprop ro.product.device); "
-            "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
+            "echo FW0=$(getprop dji.prop.external_version); "
+            "echo FW1=$(getprop ro.dji.version); "
+            "echo FW2=$(getprop ro.build.display.id); "
+            "echo FW3=$(getprop ro.build.version.incremental); "
+            "echo FW4=$(cat /etc/dji_version 2>/dev/null | head -n 1)",
             timeout=6.0)
         if rc != 0:
             return False, "Could not read the goggles' identity."
-        dev_id = fw = ""
-        for line in out.splitlines():
-            line = line.strip()
-            if line.startswith("DEV="):
-                dev_id = line[4:].strip()
-            elif line.startswith("FW="):
-                fw = line[3:].strip()
-        if dev_id and "zv300" not in dev_id:
+        # OpenN3Display compat.py: five answers, each on its own line, the first one that carries a version counts.
+        # B-125: 1.8.7 to 1.9.1 asked for the version and the build as one string and took "01.00.09.00" + "29024"
+        # for an unknown firmware, so every real N3 on 01.00.0900 was refused.
+        said = dict(line.strip().split("=", 1) for line in out.splitlines() if "=" in line)
+        dev_id = said.get("DEV", "").strip()
+        found = [FW_VERSION.search(said.get("FW%d" % i, "")) for i in range(5)]
+        fw = next(("%s%s" % m.groups() for m in found if m), "")
+        if not dev_id:
+            return False, "The goggles did not say which model they are. Press Start again."
+        if "zv300" not in dev_id:
             return False, "These are not DJI Goggles N3 (%s)." % dev_id
         key = n3_firmware.canonical(fw)
         if fw and not n3_firmware.is_allowed(fw):
@@ -361,25 +506,50 @@ class N3Screen:
         return True, (key or fw)
 
     def check_analog(self) -> tuple[bool, str]:
-        rc, out = self.dev.shell(
-            "pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE", timeout=8.0)
-        if rc != 0:
-            return False, "Could not ask the goggles about Analog."
-        return (True, "") if "IDLE" in out else (False, "Analog is running on the goggles.")
+        """stream_checks.py: off once nothing runs and its status file stops changing (it stays fresh for 10 s after
+        a stop, so that long we ask again; a file that changes meanwhile means a live session).
+
+        First, read-only and before anything on the goggles is changed, refuse if OpenN3Display's own Settings >
+        Analog menu session is up (D3 hard rule: we never stop, change or delete it). That session is not caught
+        by the idle check below -- an open menu that is not receiving runs none of its analog daemons -- so our
+        stop of the DJI screen could not see it and would start our picture over a living menu."""
+        rc, out = self.dev.shell(MENU_UP_CHECK, timeout=6.0)
+        if rc == 0 and "MENU=1" in out:
+            return False, MENU_REFUSAL_TEXT
+        cmd = "(%s); echo AT=$(stat -c %%Y /data/local/tmp/odji/analog.status 2>/dev/null)" % ANALOG_IDLE_CHECK
+        first, deadline = None, self.dev.now() + 12.0
+        while True:
+            rc, out = self.dev.shell(cmd, timeout=8.0)
+            if rc != 0:
+                return False, "Could not ask the goggles about Analog."
+            words = out.split()
+            if "IDLE" in words:
+                return True, ""
+            stamp = next((w for w in words if w.startswith("AT=")), "AT=")
+            first = first or stamp
+            if stamp != first or stamp == "AT=" or self.dev.now() >= deadline:
+                return False, "Analog is running on the goggles. Stop it there, then press Start again."
+            self.dev.sleep(1.0)
 
     def check_encoder(self) -> tuple[bool, str]:
         mode = self.cfg.encoder
         if mode in SUPPORTED_ENCODERS:
             avail = self.dev.detect_encoder(only=mode, first=True)
             if mode in avail:
-                self.encoder = mode
+                self._take_encoder(mode)
                 return True, ""
-            return False, "The chosen encoder (%s) doesn't work on this PC." % mode
+            why = self.dev.encoder_reasons().get(mode)
+            return False, "The chosen encoder (%s) doesn't work on this PC%s" % (mode, ": %s" % why if why else ".")
         avail = self.dev.detect_encoder(only="", first=True)
         if not avail:
-            return False, "No video encoder found. Update your graphics card's driver."
-        self.encoder = avail[0]
+            why = self.dev.encoder_reasons()
+            return False, NO_ENCODER_TEXT + "".join("\n  %s: %s" % kv for kv in why.items())
+        self._take_encoder(avail[0])
         return True, ""
+
+    def _take_encoder(self, encoder: str) -> None:
+        self.encoder = encoder
+        self.cfg.fps = self.dev.encoder_fps(encoder, self.cfg.fps)
 
     def check_network(self) -> tuple[bool, str]:
         if self.cfg.transport == "usb-adb":
@@ -413,12 +583,17 @@ class N3Screen:
 
     # ---- device steps ----
 
+    def _root(self) -> bool:
+        """device.py enable_adb_session root(): a root shell, and not one of an emulator or a rooted phone."""
+        rc, out = self.dev.shell("id; echo DEV=$(getprop ro.product.device)", timeout=5.0)
+        name = re.search(r"^DEV=(\S+)", out, re.M)
+        return rc == 0 and "uid=0" in out and (name is None or "zv300" in name.group(1))
+
     def enable_adb_session(self, timeout_s: float = 20.0) -> tuple[bool, str]:
         """Developer access on: already root over adb? done. Else the USB control step (D2),
         then poll adb for the root shell. The real step runs over the USB control path, never
         an adb shell (adb is not up yet); the twin and the adapter both implement it."""
-        rc, out = self.dev.shell("id", timeout=5.0)
-        if rc == 0 and "uid=0" in out:
+        if self._root():
             return True, "developer access already on"
         self.log("[n3] turning developer access on over USB...")
         ok, msg = self.dev.enable_developer_access()
@@ -426,23 +601,53 @@ class N3Screen:
             return False, msg
         deadline = self.dev.now() + timeout_s
         while self.dev.now() < deadline:
-            rc, out = self.dev.shell("id", timeout=5.0)
-            if rc == 0 and "uid=0" in out:
+            if self._root():
                 return True, "developer access on (this session only; a reboot is stock)"
             self.dev.sleep(0.5)
         return False, "Timed out waiting for developer access."
 
+    def ensure_scratch(self) -> tuple[bool, str]:
+        """OpenN3Display v0.6.3 ensure_scratch, ported: create our folder, and if a fresh N3's /data/local/tmp
+        carries a label that blocks even root's mkdir, relabel it once through the dji_services context and try
+        again. Read-only up to the relabel, and a read/push step overall: the DJI screen is still on, so a
+        failure here owes no restore. The relabel never touches OpenN3Display's odji folder (D3)."""
+        create = "mkdir -p %s && [ -w %s ] && [ -x %s ]" % (DEVICE_SCRATCH, DEVICE_SCRATCH, DEVICE_SCRATCH)
+        rc, out = self.dev.shell(create)
+        if rc == 0:
+            return True, ""
+        why = (out or "").strip() or "Permission denied"
+        _, idout = self.dev.shell("id")
+        if "Permission denied" not in why or "uid=0" not in (idout or ""):
+            return False, "could not create %s on the goggles: %s" % (DEVICE_SCRATCH, why)
+        # Blocked as root: a fresh-N3 SELinux label. Relabel through dji_services, which ADB root cannot do.
+        self.log("[n3] the goggles block %s; unlocking it..." % DEVICE_SCRATCH)
+        try:
+            rc2, err = self.dev.run_in_dji_services(UNLOCK_SCRATCH)
+        except NotImplementedError:
+            return False, "could not create %s on the goggles: %s" % (DEVICE_SCRATCH, why)
+        if rc2 != 0:
+            return False, ("the goggles block %s, and unlocking it failed: %s"
+                           % (DEVICE_SCRATCH, err or "rc=%d" % rc2))
+        rc, out = self.dev.shell(create)
+        if rc != 0:
+            why = (out or "").strip() or "Permission denied"
+            return False, "the goggles still block %s after unlocking it: %s" % (DEVICE_SCRATCH, why)
+        return True, ""
+
     def sync_receiver(self) -> tuple[bool, str]:
-        """Push n3_video0_rx to our folder, SHA-256 before push and on the device (review 39)."""
+        """Push n3_video0_rx to our folder, SHA-256 before push and on the device (review 39). ensure_scratch
+        first, so a fresh N3 whose /data/local/tmp label blocks mkdir is unlocked rather than failing the push."""
         data = self.dev.receiver_bytes()
         want = hashlib.sha256(data).hexdigest()
         if want != RECEIVER_SHA256:
             return False, ("the bundled receiver does not match the pinned SHA-256 "
                            "(have %s, want %s); nothing was pushed." % (want[:12], RECEIVER_SHA256[:12]))
+        ok, msg = self.ensure_scratch()
+        if not ok:
+            return False, msg
         rc, cur = self.dev.shell('sha256sum %s 2>/dev/null | cut -d" " -f1' % DEVICE_RX)
         if rc == 0 and cur.strip() == want:
             return True, "receiver up to date (%s)" % want[:12]
-        self.dev.shell("mkdir -p %s" % DEVICE_SCRATCH)
         ok, msg = self.dev.push_file(data, DEVICE_RX)
         if not ok:
             return False, "adb push failed: %s" % msg
@@ -459,8 +664,10 @@ class N3Screen:
         return rc == 0 and got.strip() == RECEIVER_SHA256
 
     def stop_video0_receiver(self) -> bool:
-        """SIGKILL any old receiver of ours by its folder path (D3), confirm it is gone."""
-        self.dev.shell("pkill -f '%s' 2>/dev/null || true" % RX_PKILL)
+        """SIGKILL any old receiver of ours by its folder path (D3), confirm it is gone. Before that the helper a
+        receiver leaves behind when its PC vanished (n3_v0_restore): it would bring the DJI screen back in the middle of
+        the next start (device.py _stop_video0_receiver; missing here up to 1.10.0)."""
+        self.dev.shell("pkill -f '[n]3_v0_restore' 2>/dev/null; pkill -f '%s' 2>/dev/null || true" % RX_PKILL)
         deadline = self.dev.now() + 2.0
         while self.dev.now() < deadline:
             rc, out = self.dev.shell("pgrep -f '%s' 2>/dev/null" % RX_PGREP)
@@ -543,15 +750,21 @@ class N3Screen:
         ok, msg = self.run_checks(on_check)
         if not ok:
             return False, msg
+        why = self.dev.before_change()      # the goggles are known now and nothing on them was changed yet
+        if why:
+            return False, why
         ok, msg = self.sync_receiver()      # a read/push: the DJI screen is still up, no restore owed
         if not ok:
             return False, msg
         if not self.verify_device_receiver():
             self.dev.shell("rm -f %s" % DEVICE_RX)
             return False, "the receiver on the goggles did not match the pinned SHA-256; not launched."
-        if not self.stop_video0_receiver():
-            return False, "an old receiver process did not terminate."
         try:
+            # The pending-restore helper of a crashed run is killed in here, so from this point a failure must restore
+            # (else a run that had already stopped the DJI screen leaves it off): review 1.10.1 point 4.
+            if not self.stop_video0_receiver():
+                self.restore_stock_ui()
+                return False, "an old receiver process did not terminate."
             ok, msg = self.stop_stock_ui()  # first display change: from here a failure must restore
             if not ok:
                 return False, msg
@@ -577,24 +790,157 @@ class N3Screen:
             raise
 
     def stream(self, _stop=None) -> int:
-        """FFmpeg -> Annex-B AU framing -> TCP [u32 LE len][AU]. OpenN3Display's loop."""
+        """The PC screen to the receiver until Stop. OpenN3Display's StreamWorker.run: its own sender or FFmpeg.
+
+        An encoder that passed its test and still sends no picture is not the end: the next one that works here takes
+        over. The receiver is started anew for it: 3 s after a link it lost, it ends and brings the DJI screen back."""
         import threading
         stop = _stop or threading.Event()
-        ffmpeg = self.dev.find_ffmpeg()
         encoder = self.encoder or (self.cfg.encoder if self.cfg.encoder in SUPPORTED_ENCODERS else "d3d11-nvenc")
-        cmd = build_ffmpeg_cmd(ffmpeg, encoder, self.cfg.width, self.cfg.height, self.cfg.fps,
-                               self.cfg.bitrate, self.cfg.bufsize, self.cfg.gop)
+        tried = []
+        while True:
+            frames = (self._stream_sender if encoder == SENDER else self._stream_ffmpeg)(encoder, stop)
+            if frames or stop.is_set() or self.cfg.encoder != "auto":
+                return frames
+            tried.append(encoder)
+            if len(tried) >= 3:
+                return frames
+            left = self.dev.detect_encoder(only="", first=True, skip=tuple(tried))
+            if not left or left[0] in tried:
+                return frames
+            encoder = left[0]
+            self._take_encoder(encoder)
+            self.log("[n3] trying the next encoder: %s" % encoder)
+            if not self._receiver_again():
+                return 0
+
+    def _receiver_again(self) -> bool:
+        # review 1.10.1 point 5: if the cable moved to other goggles with adb during the encoder tests, send them
+        # nothing. _root() checks the one adb device is still a zv300 at uid=0.
+        if not self._root():
+            return False
+        if not self.stop_video0_receiver() or not self.stop_stock_ui()[0]:
+            return False
+        self.launch_receiver()
+        return self.wait_listen()
+
+    def _say_start(self, encoder: str) -> str:
         host = self.cfg.effective_host()
-        self.log("[n3] PC screen -> %s:%d  %dx%d@%dfps  %s (OpenN3Display v0.6.3 path)"
-                 % (host, self.cfg.port, self.cfg.width, self.cfg.height, self.cfg.fps, self.cfg.bitrate))
-        sock = self.dev.connect_stream(host, self.cfg.port)
+        self.log("[n3] PC screen -> %s:%d  %dx%d@%dfps  %s  %s (OpenN3Display v0.6.3 path)"
+                 % (host, self.cfg.port, self.cfg.width, self.cfg.height, self.cfg.fps, self.cfg.bitrate, encoder))
+        return host
+
+    @staticmethod
+    def _end_with_us(proc) -> None:
+        """OpenN3Display child_process.end_with_app: a hard exit of this program takes the child with it."""
+        folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "eyepiece-pc")
+        if folder not in sys.path:
+            sys.path.append(folder)
+        try:
+            import capture_pace
+            capture_pace.kill_on_exit(proc)
+        except Exception:  # noqa: BLE001 - the stream runs without the job as well
+            pass
+
+    @staticmethod
+    def _end(proc) -> None:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(2)
+
+    def _stream_sender(self, encoder: str, stop) -> int:
+        """OpenN3Display's _run_native_dxgi_nvenc: n3_dxgi_nvenc.exe takes, encodes and sends the screen by itself;
+        this reads its STATS and LINK lines. It reconnects for cfg.reconnect_s after a dropped link."""
+        import threading
+        from collections import deque
+        import n3_encode
+        # review 1.10.1 point 6: the sender passed its test but is gone or blocked now (a scanner took the file, or
+        # Popen fails). Not the end of the run: 0 frames lets stream() try the next encoder, as a dead FFmpeg does.
+        try:
+            cmd = n3_encode.sender_cmd(self.dev.find_sender(), self.cfg)
+        except (RuntimeError, OSError) as exc:
+            self.log("[n3] the sender could not be started (%s); trying the next encoder" % exc)
+            return 0
+        self._say_start(encoder)
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, encoding="utf-8", errors="replace", bufsize=1, creationflags=flags)
+        except OSError as exc:
+            self.log("[n3] the sender could not be started (%s); trying the next encoder" % exc)
+            return 0
+        self._end_with_us(proc)
+        seen = {"frames": 0, "last": ""}
+        links: deque = deque(maxlen=RECONNECTS_MAX)
+        errors: deque = deque(maxlen=32)
+        gone = threading.Event()
+
+        def read_out():
+            for line in proc.stdout:
+                line = line.strip()
+                stats = n3_encode.STATS_LINE.match(line)
+                if stats:
+                    if not seen["frames"]:
+                        self.log("[n3] the first picture is on its way to the goggles")
+                    seen["frames"], seen["last"] = int(stats.group(1)), line
+                    continue
+                link = n3_encode.LINK_LINE.match(line)
+                if link:
+                    self.log("[n3] sender: %s" % line)
+                    if link.group(1) == "connected":
+                        links.append(time.monotonic())
+                        if len(links) == RECONNECTS_MAX and links[-1] - links[0] < RECONNECTS_IN_S:
+                            gone.set()
+
+        def read_err():
+            for line in proc.stderr:
+                if line.strip():
+                    errors.append(line.strip())
+                    self.log("[n3] sender: %s" % line.strip())
+
+        readers = [threading.Thread(target=t, daemon=True) for t in (read_out, read_err)]
+        for t in readers:
+            t.start()
+        try:
+            while proc.poll() is None and not stop.is_set() and not gone.is_set():
+                stop.wait(0.1)
+        finally:
+            ended_itself = proc.poll()
+            self._end(proc)
+            for t in readers:
+                t.join(1.0)
+            for pipe in (proc.stdout, proc.stderr):
+                try:
+                    pipe.close()
+                except (OSError, ValueError):
+                    pass
+        if gone.is_set():
+            self.log("[n3] the receiver on the goggles keeps closing the connection: the stream is ended")
+        elif ended_itself and not stop.is_set():
+            self.log("[n3] the sender ended with code %d: %s" % (ended_itself, " | ".join(errors)[-600:] or "no reason given"))
+        self.log("[n3] stream ended after %d frames%s" % (seen["frames"], " (%s)" % seen["last"] if seen["last"] else ""))
+        return seen["frames"]
+
+    def _stream_ffmpeg(self, encoder: str, stop) -> int:
+        """FFmpeg -> Annex-B AU framing -> TCP [u32 LE len][AU]. OpenN3Display's loop."""
+        ffmpeg = self.dev.find_ffmpeg()
+        cmd = build_ffmpeg_cmd(ffmpeg, encoder, self.cfg.width, self.cfg.height, self.cfg.fps,
+                               self.cfg.bitrate, self.cfg.bufsize, self.cfg.gop,
+                               self.cfg.output_idx if self.cfg.dda_output_idx is None else self.cfg.dda_output_idx,
+                               dda_device_args=tuple(self.cfg.dda_device_args))
+        sock = self.dev.connect_stream(self._say_start(encoder), self.cfg.port)
         try:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except OSError:
             pass
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                bufsize=0, creationflags=flags)
+        err = tempfile.TemporaryFile()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, bufsize=0, creationflags=flags)
+        self._end_with_us(proc)
         buf = bytearray()
         frames = 0
         fd = proc.stdout.fileno()
@@ -616,12 +962,7 @@ class N3Screen:
                     sock.sendall(frame_au(au))
                     frames += 1
         finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(3)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+            self._end(proc)
             try:
                 proc.stdout.close()
             except OSError:
@@ -630,6 +971,11 @@ class N3Screen:
                 sock.close()
             except OSError:
                 pass
+        if not frames and not stop.is_set():
+            err.seek(0)
+            why = err.read().decode("utf-8", "replace").strip()
+            self.log("[n3] FFmpeg (%s) gave no picture: %s" % (encoder, why[-400:] or "no reason given"))
+        err.close()
         self.log("[n3] stream ended after %d frames" % frames)
         return frames
 

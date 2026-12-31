@@ -26,15 +26,16 @@ WRITING_WORDS = {'su', 'setprop', 'setenforce', 'rm', 'push', 'install', 'mv', '
                  'remount', 'rw', 'ln', 'insmod', 'svc', 'am', 'pm', 'settings', 'write', 'sync'}
 WRITE_CHARS = set('>|;&`$(){}\n\r*?\\')
 
-# 1.4.0 texts (v1.4.0:shramko_goggles_link.py, not_goggles3_text / refuse_service_mode) for an N3, verbatim.
+# 1.4.0 texts (v1.4.0:shramko_goggles_link.py, not_goggles3_text / refuse_service_mode) for an N3; the second one since
+# 1.10.0 names the N3's own start instead of "not supported".
 TEXT_140_PNP = ('DJI Goggles N3 found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.\n'
                 '  This version works with DJI Goggles 3 (zv902) only. Nothing was sent to it and its USB driver was '
                 'not changed.\n'
                 '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
-TEXT_140_SERVICE = ('DJI Goggles N3 found on USB. It is not supported yet, so this program left it as it is:\n'
+TEXT_140_SERVICE = ('DJI Goggles N3 found on USB. It has a start of its own (below), so this program left it as it is:\n'
                     '  no service mode, nothing changed on the device. This version works with DJI Goggles 3 (zv902) '
                     'only.\n'
-                    '  Goggles N3 is not supported; the research is here: '
+                    '  the PC screen is in beta on firmware 01.00.0900; progress: '
                     'https://github.com/AndriiShramko/shramko-goggles-link/issues/7')
 
 # What a Goggles-3-like device would answer (values our code relies on); the N3 may differ, that is the point.

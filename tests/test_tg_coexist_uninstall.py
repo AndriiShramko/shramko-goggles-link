@@ -99,7 +99,7 @@ def test_uninstall_beside_a_live_session_never_starts_init_ui():
 
 
 @pytest.mark.parametrize('tg, code', [
-    (base(**STALE), 'B3'),                              # Permissive, no live session, no marker: who switched it
+    (base(**STALE, p_tg='running'), 'B3'),              # Permissive, no live session, their service runs
     (base(uptime='60.00'), 'B2b'),                      # early in a boot
     (base(session='mode=start tgd=500 ui=600 started=1 healthy=1 dir=v1', tgd=['500 start']), 'B7b'),
 ])
@@ -109,6 +109,15 @@ def test_uninstall_other_states_refuse_like_deploy_with_zero_writes(tg, code):
         uninstall(adb)
     assert e.value.code == code
     assert not any(WRITES.search(c) for c in adb.calls) and adb.vendor_files
+
+
+def test_uninstall_today_p_removes_and_writes_nothing_to_selinux():
+    """B-051: the same goggles later in that power-on, permissive since our own run: B3 until 1.9.1, so Clean up of our
+    files was refused as well."""
+    adb = TgGoggles(base(**STALE), permissive=True, closed=False, vendor_files=True)
+    uninstall(adb)
+    assert adb.devmem_writes() == [] and not adb.vendor_files
+    assert 'mount -o remount,rw /vendor' not in adb.calls and any(c.startswith(VENDOR_RW_HEAD) for c in adb.calls)
 
 
 def test_uninstall_today_e_keeps_permissive_and_finishes():

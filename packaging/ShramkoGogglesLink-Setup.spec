@@ -50,7 +50,7 @@ hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_p
 # one-copy guard, notices and device profiles depend on PyInstaller's guess. tests/test_spec_hiddenimports.py
 # checks that every in-repo module the launcher can reach is listed here.
 hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggles2', 'n3_report', 'n3_adb', 'n3_check',  # orchestrator
-                  'n3_firmware', 'n3_video0', 'n3_screen', 'n3_transport',   # 181-n3 + 187-n3-whole: the firmware gate and the OpenN3Display v0.6.3 picture chain
+                  'n3_firmware', 'n3_video0', 'n3_screen', 'n3_transport', 'n3_encode',   # 181-n3 + 187-n3-whole: the firmware gate and the OpenN3Display v0.6.3 picture chain
                   'n3_onebutton',               # 181-n3-onebutton: temp-root -> analog Try, one start
                   'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win', 'capture_pace',  # eyepiece-pc (t2-a, t2-b, 187)
                   'latency', 'health', 'flvdemux', 'reverse_relay',   # reverse_relay: the N3 one-command video path (n3_video)
@@ -89,6 +89,8 @@ hiddenimports += ['gui.sim', 'gui.community', 'gui.ecosystem']
 # answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).
 # tests/test_gui_spec_lane_modules.py: every lane_handler module and every gui/*.py file is listed.
 hiddenimports += ['gui.report', 'gui.update', 'gui.links']
+hiddenimports += ['gui.moves']   # 1.10.0: Million Moves (the card on Home, its screen)
+hiddenimports += ['gui.argates']   # 1.10.3: AR gates (the card on Home, its screen)
 hiddenimports += ['gui.stats']   # 1.6.9: optional anonymous version statistics (started by gui.host)
 hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
 hiddenimports += ['gui.i18n']    # u161-i18n: the window's languages (a package; its tables are gui/ui/i18n/*.json)
@@ -190,6 +192,9 @@ a = Analysis(
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3'), 'goggles-mods/dist-n3'),  # N3-only 0002 bridge, --experimental-n3-stream
            # N3 receiver n3_video0_rx (OpenN3Display, GPL) with its LICENSE, src/ and build.sh, --experimental-n3-stream
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3-video0'), 'goggles-mods/dist-n3-video0'),
+           # OpenN3Display's PC sender for the N3 (GPL): our build of its source, with the source, LICENSE and build script;
+           # orchestrator/n3_encode.py checks its SHA-256 before every start. As data: PyInstaller must not touch it.
+           (os.path.join(ROOT, 'windows-native', 'openn3display'), 'windows-native/openn3display'),
            (os.path.join(ROOT, 'orchestrator', 'foreign_mods.json'), 'orchestrator'),    # lane 190: _paths.resource_path
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,
     hiddenimports=hiddenimports,

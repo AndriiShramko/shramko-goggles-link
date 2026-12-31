@@ -264,14 +264,16 @@ class GogglesApi:
         Session.run_session('n3_report', ['--experimental-n3-report'])."""
         raise NotImplementedError
 
-    def n3_stream(self, risk_ack, firmware=None):
+    def n3_stream(self, risk_ack, firmware=None, monitor=None):
         """Experimental N3 picture. fail('risk_not_accepted') unless risk_ack is True; then the firmware gate
         (bug B-063): fail('n3_firmware_missing') with no firmware, fail('n3_firmware_blocked') unless `firmware`
         is one where a user got the picture (01.00.0900 / 01.00.0400); else Session.run_session('n3_stream',
         ['--experimental-n3-stream', '--n3-firmware=' + firmware]). The launcher runs the whole OpenN3Display
         v0.6.3 chain (orchestrator/n3_screen.py over orchestrator/n3_transport.py), not the old n3_video0 path;
         it also refuses unless the one DJI device on USB is an N3 by name; Stop brings the DJI screen back and
-        removes the receiver. A refusal of a picked firmware carries help=True: the window offers n3_firmware_help()."""
+        removes the receiver. A refusal of a picked firmware carries help=True: the window offers n3_firmware_help().
+        `monitor` = the id of a home.monitors() row (digits), added as '--monitor=' + monitor; None or anything else
+        adds nothing."""
         raise NotImplementedError
 
     def n3_analog(self, risk_ack, firmware=None):
@@ -338,6 +340,52 @@ class SimApi:
     def state(self):
         """ok(picture=bool, busy=bool, state=str|None) — whether a picture runs (Session + the last 'status'), so the
         screen offers Start first and the fly button only while the goggles show the PC (U3)."""
+        raise NotImplementedError
+
+
+class MovesApi:
+    """1.10.0 (gui/moves.py): Million Moves, the author's open game built by the players' own AI agents. Never touches the
+    goggles. Contract default: nothing to show, so a window without the lane has no card."""
+
+    def state(self):
+        """ok(card=bool (the card on Home is shown until the person closes it), guide=url (what an AI reads about the
+        game; the screen puts it into the question for the person's own agent))."""
+        raise NotImplementedError
+
+    def hide_card(self):
+        """The person closed the card on Home: kept in the window's settings. ok(card=False) | fail('not_saved', ...)."""
+        raise NotImplementedError
+
+    def open(self, kind):
+        """Open the whitelisted page `kind` ('ai', 'fly', 'site', 'code': gui/moves.LINKS) in the default browser; the
+        page never passes a URL. ok(kind=..., url=...) | fail('unknown' | 'no_browser', ...)."""
+        raise NotImplementedError
+
+    def news(self, lang):
+        """What is new in the game, from the game itself: one GET of moves.NEWS_URL per run (3 s, 128 KB, no redirect, no
+        query, no identifier), started by the first call (the Million Moves screen shown), never with --no-update-check.
+        ok(items=[{day, text}] (<= 4, newest first, in `lang` or English; [] = the screen hides the block))."""
+        raise NotImplementedError
+
+
+class ArGatesApi:
+    """1.10.3 (gui/argates.py): AR gates, the author's open project Shramko FPV AR. Never touches the goggles and reads no
+    network. Contract default: nothing to show, so a window without the lane has no card."""
+
+    def state(self, lang='en'):
+        """ok(card=bool (the card on Home is shown until the person closes it), link=url (the project's page in `lang`, English
+        where it has none: the screen shows and copies it), guide=url (what an AI reads first; the screen puts it into the
+        line for the person's own agent), paste=text (words and link, copied before a network that takes only the link))."""
+        raise NotImplementedError
+
+    def hide_card(self):
+        """The person closed the card on Home: kept in the window's settings. ok(card=False) | fail('not_saved', ...)."""
+        raise NotImplementedError
+
+    def open(self, kind, lang='en'):
+        """Open the whitelisted `kind` (gui/argates.KINDS: 'code', 'tasks', 'page', 'video' and the networks 'whatsapp',
+        'telegram', 'facebook', 'x', 'reddit', 'linkedin') in the default browser; the page never passes a URL.
+        ok(kind=..., url=...) | fail('unknown' | 'no_browser', ...)."""
         raise NotImplementedError
 
 
@@ -534,13 +582,15 @@ class Desktop:
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
     def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None,
-                 analog=None, receive=None):
+                 analog=None, receive=None, moves=None, argates=None):
         self.home = home
         self.goggles = goggles
         self.report = report
         self.sim = sim if sim is not None else SimApi()
         self.community = community if community is not None else CommunityApi()
         self.update = update if update is not None else UpdateApi()
+        self.moves = moves if moves is not None else MovesApi()
+        self.argates = argates if argates is not None else ArGatesApi()
         self.receive = receive if receive is not None else ReceiveApi()     # lane 181-recv: Goggles -> PC tab
         self._session = session
         self._version = version
@@ -573,7 +623,8 @@ class Desktop:
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi}
+              'update': UpdateApi, 'analog': AnalogApi, 'receive': ReceiveApi, 'moves': MovesApi,
+              'argates': ArGatesApi}
 
 
 def public_methods(cls):

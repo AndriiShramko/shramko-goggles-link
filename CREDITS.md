@@ -32,7 +32,12 @@ authorship is visible next to the files that reuse it. Licenses and pinned commi
     `device/video0-rx/n3_video0_rx.c`, `v0_link.h`, `v0_rx_serve.h` at the pinned commit). We push
     it to our own folder `/data/local/tmp/shramko-n3/` (never their `odji`, so a separately
     installed OpenN3Display is untouched) with zero `/vendor` or `/system` writes, nothing at boot.
-  - The Intel step `qsv-sys` of `orchestrator/n3_video0.py` is the capture line that **barcu00** and **marfi1976** posted in
+  - `windows-native/openn3display/n3_dxgi_nvenc.exe` is OpenN3Display's own PC sender (`host/dxgi-nvenc-sender/`, v0.6.3,
+    unmodified): it captures the screen, encodes it on the NVIDIA card and sends it. It works with the last NVIDIA drivers
+    of GTX 900 and GTX 10 cards, where FFmpeg does not. **Built by us from source** in our CI, byte for byte the
+    same file as theirs; the source, the license and the build script lie next to it.
+    `orchestrator/n3_encode.py` follows their `gpu_probe.py` and `streamer.py` (order of the encoders, how the sender is run).
+  - The Intel step `qsv-sys` of `orchestrator/n3_encode.py` and `orchestrator/n3_video0.py` is the capture line that **barcu00** and **marfi1976** posted in
     [OpenN3Display #20](https://github.com/nitinbngowda/OpenN3Display/issues/20) (copy the picture to memory, NV12, then
     `h264_qsv`); both had the desktop in an N3 with it.
 

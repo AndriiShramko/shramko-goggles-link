@@ -144,4 +144,4 @@ def test_the_clis_lock_folder_is_read_by_its_owner_pid(tmp_path, alive, held):
         w.alive.add(4321)
     r = w.api.check()
     assert (r.get('code') == 'lock_held') is held
-    assert lock.is_dir() and (lock / 'owner').exists()      # read only, never taken over by the panel
+    assert (lock / 'owner').exists() is held        # a live one is only read; one of a run that is over goes (B-124)
