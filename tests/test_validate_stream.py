@@ -319,6 +319,24 @@ class SglfCommandLine(unittest.TestCase):
         self.assertIn('first backward step at record 3', output.getvalue())
 
 
+class FrameCount(unittest.TestCase):
+    """FRAMES is refused in argument parsing, before anything reads the stream."""
+
+    def test_non_positive_frames_is_an_argument_error(self):
+        for frames in ('0', '-3'):
+            with (
+                self.subTest(frames=frames),
+                patch.object(sys, 'argv', ['validate.py', 'missing.h264', frames]),
+                patch.object(validate, 'validate_stream') as validate_stream,
+                contextlib.redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit) as raised,
+            ):
+                validate.main()
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn('FRAMES must be a positive count', errors.getvalue())
+            validate_stream.assert_not_called()
+
+
 class SoftwareDecode(unittest.TestCase):
     def setUp(self):
         path = Path(self.enterContext(TemporaryDirectory())) / 'input.h264'

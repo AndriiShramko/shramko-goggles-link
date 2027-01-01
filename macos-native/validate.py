@@ -360,6 +360,8 @@ def main():
                         help='with --sglf: the records come from windows-native/sgl-capture-win, so every '
                              'non-reference picture must carry flag bit1 (macos-native/sgl-capture never sets it)')
     args = parser.parse_args()
+    if args.frames <= 0:
+        parser.error('FRAMES must be a positive count')
     if args.win_helper and not args.sglf:
         parser.error('--win-helper needs --sglf')
     if args.expect_ids is not None:
