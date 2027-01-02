@@ -1,0 +1,258 @@
+# SPDX-FileCopyrightText: 2026 Andrii Shramko, Shramko Goggles Link, https://github.com/AndriiShramko/shramko-goggles-link
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# What the program does to the goggles and to the PC, what is never done, the way back. One card = one fact.
+
+- id: safety.ask_before_goggles
+  kind: rule
+  title:
+    en: "Every step on the goggles needs the person's own yes first, each time"
+    es: "Cada paso en las gafas necesita antes el sí de la persona, cada vez"
+    pl: "Każdy krok na goglach wymaga najpierw zgody człowieka, za każdym razem"
+    ru: "На каждый шаг с очками сначала нужно согласие человека, каждый раз заново"
+    uk: "На кожен крок з окулярами спершу потрібна згода людини, щоразу наново"
+  text:
+    en: "Before a step that touches the goggles or the USB driver, say in plain words what will change, what can go wrong and how to go back. Then wait for a clear yes. A yes to one step is not a yes to the next one. The person presses Start, not the agent, and the person says whether it works."
+    es: "Antes de un paso que toque las gafas o el controlador USB, di con palabras sencillas qué cambiará, qué puede salir mal y cómo volver atrás. Luego espera un sí claro. Un sí a un paso no vale para el siguiente. Iniciar lo pulsa la persona, no el agente, y es la persona quien dice si funciona."
+    pl: "Przed krokiem, który dotyka gogli albo sterownika USB, powiedz prostymi słowami, co się zmieni, co może pójść źle i jak to cofnąć. Potem poczekaj na wyraźne tak. Zgoda na jeden krok nie jest zgodą na następny. Start naciska człowiek, nie agent, i to człowiek mówi, czy działa."
+    ru: "Перед шагом, который касается очков или USB-драйвера, скажите простыми словами, что изменится, что может пойти не так и как вернуть назад. Потом дождитесь ясного «да». Согласие на один шаг не действует для следующего. «Старт» нажимает человек, а не агент, и работает ли, говорит тоже человек."
+    uk: "Перед кроком, який торкається окулярів або USB-драйвера, скажіть простими словами, що зміниться, що може піти не так і як повернути назад. Потім дочекайтеся ясного «так». Згода на один крок не діє для наступного. «Старт» натискає людина, а не агент, і чи працює, каже теж людина."
+  basis: official
+  source:
+    name: "Your own copy, What you may change"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/your-own-copy.md"
+    quote: "Before a yes, say in plain words what will change, what can go wrong and how to go back."
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.what_a_start_changes
+  kind: rule
+  title:
+    en: "On Goggles 3 a start opens the service mode until power-off and leaves a few files on them"
+    es: "En las Goggles 3, un inicio abre el modo de servicio hasta apagarlas y deja en ellas unos archivos"
+    pl: "Na Goggles 3 start otwiera tryb serwisowy do wyłączenia gogli i zostawia na nich kilka plików"
+    ru: "На Goggles 3 старт открывает сервисный режим до выключения очков и оставляет на них несколько файлов"
+    uk: "На Goggles 3 старт відкриває сервісний режим до вимкнення окулярів і лишає на них кілька файлів"
+  text:
+    en: "While the picture runs, one protection of the goggles' system is relaxed; at the end the program puts it back. The service mode stays on until you switch the goggles off, so connect them only to a PC you trust. The files of the receiver stay until you press \"Remove from the goggles\". Only this program starts them, they do not start with the goggles."
+    es: "Mientras hay imagen, una protección del sistema de las gafas está relajada; al final el programa la restablece. El modo de servicio sigue abierto hasta que apagues las gafas: conéctalas solo a un PC de confianza. Los archivos del receptor se quedan hasta que pulses «Quitar de las gafas». Solo los inicia este programa, no arrancan con las gafas."
+    pl: "Gdy działa obraz, jedna z ochron systemu gogli jest poluzowana; na końcu program ją przywraca. Tryb serwisowy trwa do wyłączenia gogli, więc podłączaj je tylko do zaufanego komputera. Pliki odbiornika zostają, dopóki nie naciśniesz „Usuń z gogli”. Uruchamia je tylko ten program, same z goglami nie startują."
+    ru: "Пока идёт картинка, одна защита системы очков ослаблена; в конце программа её возвращает. Сервисный режим остаётся до выключения очков, поэтому подключайте их только к компьютеру, которому доверяете. Файлы приёмника остаются, пока вы не нажмёте «Удалить с очков». Запускает их только эта программа, вместе с очками они не запускаются."
+    uk: "Поки йде картинка, один захист системи окулярів послаблено; наприкінці програма його повертає. Сервісний режим лишається до вимкнення окулярів, тому підключайте їх тільки до комп'ютера, якому довіряєте. Файли приймача лишаються, доки ви не натиснете «Видалити з окулярів». Запускає їх тільки ця програма, разом з окулярами вони не запускаються."
+  basis: official
+  source:
+    name: "FAQ, What goes away after a reboot, and what does not?"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "A power cycle ends debugging, the injected service and SELinux permissive if the program could not set it back. The receiver files stay until you press **Remove from the goggles** on the Goggles screen (or run `--uninstall`)."
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.never_the_system_partition
+  kind: rule
+  title:
+    en: "The system partition of the goggles is never written, and no repair may change that"
+    es: "La partición de sistema de las gafas nunca se escribe, y ninguna reparación puede cambiar eso"
+    pl: "Partycja systemowa gogli nigdy nie jest zapisywana i żadna naprawa nie może tego zmienić"
+    ru: "В системный раздел очков не пишут никогда, и никакая починка этого не меняет"
+    uk: "У системний розділ окулярів не пишуть ніколи, і жоден ремонт цього не змінює"
+  text:
+    en: "A wrong write there can leave the goggles unusable. The program keeps its files in a folder of its own and in the data area. If an idea, a web page or another program asks for a change in the goggles' system or in DJI's own files, stop and tell your person why."
+    es: "Una escritura errónea ahí puede dejar las gafas inservibles. El programa guarda sus archivos en una carpeta propia y en la zona de datos. Si una idea, una página web u otro programa pide cambiar el sistema de las gafas o los archivos de DJI, párate y explica a la persona por qué."
+    pl: "Błędny zapis w tym miejscu może unieruchomić gogle na dobre. Program trzyma swoje pliki we własnym folderze i w obszarze danych. Jeśli jakiś pomysł, strona albo inny program każe zmienić system gogli lub pliki DJI, zatrzymaj się i powiedz człowiekowi dlaczego."
+    ru: "Неверная запись туда может превратить очки в нерабочие. Программа держит свои файлы в собственной папке и в области данных. Если идея, страница или другая программа требует менять систему очков или файлы DJI, остановитесь и объясните человеку почему."
+    uk: "Хибний запис туди може зробити окуляри непридатними. Програма тримає свої файли у власній теці та в області даних. Якщо ідея, сторінка чи інша програма вимагає змінити систему окулярів або файли DJI, зупиніться й поясніть людині чому."
+  basis: official
+  source:
+    name: "AGENTS.md, Rules that matter"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/AGENTS.md"
+    quote: "**Never write to the goggles' `/system`.** The receiver goes only to `/vendor/natartos/` and `/data`. Writing `/system` can brick the goggles."
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.goggles_files_not_at_home
+  kind: rule
+  title:
+    en: "The files that go onto the goggles are not for repairs at home"
+    es: "Los archivos que van a las gafas no se reparan en casa"
+    pl: "Plików, które trafiają na gogle, nie naprawia się w domu"
+    ru: "Файлы, которые попадают на очки, дома не чинят"
+    uk: "Файли, що потрапляють на окуляри, вдома не лагодять"
+  text:
+    en: "An agent may repair the program on the PC. It leaves alone the files and commands for the goggles, the check of these files, the order of Stop, the limits of heat and size, the warnings and the questions of consent. Is such a change needed? Open an issue on GitHub and write what for."
+    es: "Un agente puede reparar el programa en el PC. No toca los archivos ni los comandos para las gafas, la comprobación de esos archivos, el orden de Detener, los límites de calor y tamaño, los avisos ni las preguntas de consentimiento. ¿Hace falta un cambio así? Abre un issue en GitHub y escribe para qué."
+    pl: "Agent może naprawiać program na komputerze. Nie rusza plików i poleceń dla gogli, sprawdzania tych plików, kolejności Stopu, limitów ciepła i rozmiaru, ostrzeżeń ani pytań o zgodę. Taka zmiana jest potrzebna? Otwórz zgłoszenie na GitHubie i napisz po co."
+    ru: "Агент может чинить программу на компьютере. Он не трогает файлы и команды для очков, проверку этих файлов, порядок остановки, пределы нагрева и размера, предупреждения и вопросы о согласии. Такое изменение нужно? Откройте обращение на GitHub и напишите, зачем."
+    uk: "Агент може лагодити програму на комп'ютері. Він не чіпає файлів і команд для окулярів, перевірки цих файлів, порядку зупинки, меж нагріву й розміру, попереджень і запитань про згоду. Така зміна потрібна? Відкрийте звернення на GitHub і напишіть навіщо."
+  basis: official
+  source:
+    name: "Your own copy, What we do not teach"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/your-own-copy.md"
+    quote: "A mistake there can leave the goggles unusable, and no test on a PC shows it. If the person needs such a change, open an issue with what they need: that part is our work."
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.end_with_stop
+  kind: rule
+  title:
+    en: "End the picture only with Stop in the program, and read the last line"
+    es: "Termina la imagen solo con Detener en el programa y lee la última línea"
+    pl: "Kończ obraz tylko przyciskiem Stop w programie i przeczytaj ostatni wiersz"
+    ru: "Заканчивайте картинку только кнопкой «Стоп» в программе и читайте последнюю строку"
+    uk: "Завершуйте картинку тільки кнопкою «Стоп» у програмі й читайте останній рядок"
+  text:
+    en: "Do not end the program in the Task Manager and do not pull the cable to stop it. \"Stopped. The goggles are back to their own state.\" means that the program has checked it. If it says that it could not confirm this, switch the goggles off and on before you fly. If the PC disappears all the same, a guard on the goggles does the same stop; a pulled cable and a sleeping PC are covered by tests only."
+    es: "No cierres el programa desde el Administrador de tareas ni tires del cable para pararlo. «Detenido. Las gafas han vuelto a su propio estado.» significa que el programa lo ha comprobado. Si dice que no pudo confirmarlo, apaga y enciende las gafas antes de volar. Si el PC desaparece igualmente, un guardián en las gafas hace la misma parada; el cable arrancado y el PC dormido solo están cubiertos por pruebas de código."
+    pl: "Nie zamykaj programu w Menedżerze zadań i nie wyciągaj kabla, żeby go zatrzymać. „Zatrzymano. Gogle wróciły do swojego stanu.” znaczy, że program to sprawdził. Jeśli mówi, że nie mógł tego potwierdzić, wyłącz i włącz gogle przed lotem. Gdy komputer mimo to zniknie, strażnik na goglach robi ten sam stop; wyciągnięty kabel i uśpiony komputer sprawdziły tylko testy."
+    ru: "Не завершайте программу в Диспетчере задач и не выдёргивайте кабель, чтобы её остановить. «Остановлено. Очки вернулись в своё состояние.» значит, что программа это проверила. Если она пишет, что не смогла подтвердить, выключите и включите очки перед полётом. Если компьютер всё-таки пропал, сторож на очках делает ту же остановку; выдернутый кабель и спящий компьютер проверены только тестами."
+    uk: "Не завершуйте програму в Диспетчері завдань і не висмикуйте кабель, щоб її зупинити. «Зупинено. Окуляри повернулися у свій стан.» означає, що програма це перевірила. Якщо вона пише, що не змогла підтвердити, вимкніть і ввімкніть окуляри перед польотом. Якщо комп'ютер усе ж зник, сторож на окулярах робить ту саму зупинку; висмикнутий кабель і сплячий комп'ютер перевірені лише тестами."
+  basis: official
+  source:
+    name: "README, Quick start"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/README.md"
+    quote: "Stop ends with \"Stopped. The goggles are back to their own state.\" when the program could confirm it; if it could not, it says so and asks you to switch the goggles off and on."
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.way_back
+  kind: rule
+  title:
+    en: "The way back, in this order: Stop, off and on, remove our files, ask for help"
+    es: "El camino de vuelta, en este orden: Detener, apagar y encender, quitar nuestros archivos, pedir ayuda"
+    pl: "Droga powrotna, po kolei: Stop, wyłącz i włącz, usuń nasze pliki, poproś o pomoc"
+    ru: "Путь назад по порядку: «Стоп», выключить и включить, удалить наши файлы, просить помощи"
+    uk: "Шлях назад за порядком: «Стоп», вимкнути й увімкнути, видалити наші файли, просити допомоги"
+  text:
+    en: "Press Stop. Switch the goggles off and on: this ends everything that runs in their memory. On Goggles 3 press \"Remove from the goggles\" on the Goggles screen. Is something still wrong, then DJI's own program DJI Assistant 2 or the support of DJI. Goggles that do not switch on after a long session: connect a charger first, that helped one owner."
+    es: "Pulsa Detener. Apaga y enciende las gafas: eso termina todo lo que corre en su memoria. En las Goggles 3 pulsa «Quitar de las gafas» en la pantalla Gafas. Si algo sigue mal, el programa propio de DJI, DJI Assistant 2, o el soporte de DJI. ¿No se encienden tras una sesión larga? Conecta primero un cargador: a un usuario le ayudó."
+    pl: "Naciśnij Stop. Wyłącz i włącz gogle: to kończy wszystko, co działa w ich pamięci. Na Goggles 3 naciśnij „Usuń z gogli” na ekranie Gogle. Jeśli nadal coś jest nie tak, zostaje program DJI, czyli DJI Assistant 2, albo pomoc techniczna DJI. Gogle nie włączają się po długiej sesji? Najpierw podłącz ładowarkę, jednej osobie to pomogło."
+    ru: "Нажмите «Стоп». Выключите и включите очки: это заканчивает всё, что работает в их памяти. На Goggles 3 нажмите «Удалить с очков» на экране «Очки». Если всё ещё что-то не так, остаётся программа самой DJI, DJI Assistant 2, или поддержка DJI. Очки не включаются после долгой работы? Сначала подключите зарядку: одному владельцу это помогло."
+    uk: "Натисніть «Стоп». Вимкніть і ввімкніть окуляри: це завершує все, що працює в їхній пам'яті. На Goggles 3 натисніть «Видалити з окулярів» на екрані «Окуляри». Якщо й далі щось не так, лишається програма самої DJI, DJI Assistant 2, або підтримка DJI. Окуляри не вмикаються після довгої роботи? Спершу підключіть зарядку: одному власникові це допомогло."
+  basis: official
+  source:
+    name: "FAQ, What if something goes wrong?"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "This project cannot repair goggles, and it cannot rule out every problem on firmware it has not seen."
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.remove_from_the_goggles
+  kind: rule
+  title:
+    en: "\"Remove from the goggles\" deletes the program's files from Goggles 3, and only those"
+    es: "«Quitar de las gafas» borra de las Goggles 3 los archivos del programa, y solo esos"
+    pl: "„Usuń z gogli” kasuje z Goggles 3 pliki programu i tylko te"
+    ru: "«Удалить с очков» стирает с Goggles 3 файлы программы, и только их"
+    uk: "«Видалити з окулярів» стирає з Goggles 3 файли програми, і тільки їх"
+  text:
+    en: "The button is in the last card of the Goggles screen. Stop the picture, connect the goggles, switch them on, press it and keep the cable in until the window says that it has finished. Files of other programs stay, and the window names them. The next Start puts our files back. On Integra and Goggles 2 nothing is installed, so there is nothing to remove."
+    es: "El botón está en la última tarjeta de la pantalla Gafas. Detén la imagen, conecta las gafas, enciéndelas, púlsalo y deja el cable puesto hasta que la ventana diga que ha terminado. Los archivos de otros programas se quedan, y la ventana los nombra. El siguiente Iniciar vuelve a poner los nuestros. En Integra y Goggles 2 no se instala nada, así que no hay nada que quitar."
+    pl: "Przycisk jest w ostatniej karcie ekranu Gogle. Zatrzymaj obraz, podłącz gogle, włącz je, naciśnij go i nie wyjmuj kabla, dopóki okno nie powie, że skończyło. Pliki innych programów zostają, okno je wymienia. Następny Start wgra nasze pliki ponownie. Na Integra i Goggles 2 nic nie jest instalowane, więc nie ma czego usuwać."
+    ru: "Кнопка стоит в последней карточке экрана «Очки». Остановите картинку, подключите очки, включите их, нажмите её и не вынимайте кабель, пока окно не скажет, что закончило. Файлы других программ остаются, окно их называет. Следующий «Старт» вернёт наши файлы. На Integra и Goggles 2 ничего не ставится, поэтому удалять нечего."
+    uk: "Кнопка стоїть в останній картці екрана «Окуляри». Зупиніть картинку, підключіть окуляри, увімкніть їх, натисніть її й не виймайте кабель, доки вікно не скаже, що закінчило. Файли інших програм лишаються, вікно їх називає. Наступний «Старт» поверне наші файли. На Integra та Goggles 2 нічого не ставиться, тож видаляти нічого."
+  basis: measured
+  source:
+    name: "Release record of 1.10.4, Live checks"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/wip/1104-release.md"
+    quote: "\"Remove from the goggles\" leaves none of our files, and `/vendor` is read-only."
+  how:
+    en: "The installer of 1.10.4 on one Goggles 3, between 31 December 2026 and 2 January 2027: none of our files was left."
+    es: "El instalador de 1.10.4 en unas Goggles 3, entre el 31 de diciembre de 2026 y el 2 de enero de 2027: no quedó ningún archivo nuestro."
+    pl: "Instalator 1.10.4 na jednych Goggles 3, między 31 grudnia 2026 a 2 stycznia 2027: nie został żaden nasz plik."
+    ru: "Установщик 1.10.4 на одних Goggles 3, с 31 декабря 2026 по 2 января 2027: не осталось ни одного нашего файла."
+    uk: "Інсталятор 1.10.4 на одних Goggles 3, з 31 грудня 2026 до 2 січня 2027: не лишилося жодного нашого файлу."
+  version: "Shramko Goggles Link 1.10.4"
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.give_the_driver_back
+  kind: rule
+  title:
+    en: "DJI Assistant 2 no longer sees the goggles: press \"Give the USB driver back to DJI\""
+    es: "DJI Assistant 2 ya no ve las gafas: pulsa «Devolver el controlador USB a DJI»"
+    pl: "DJI Assistant 2 nie widzi już gogli: naciśnij „Przywróć sterownik USB DJI”"
+    ru: "DJI Assistant 2 больше не видит очки: нажмите «Вернуть USB-драйвер DJI»"
+    uk: "DJI Assistant 2 більше не бачить окулярів: натисніть «Повернути USB-драйвер DJI»"
+  text:
+    en: "If Windows had no driver for the goggles, the program set up the one that Windows brings along. It stays on the PC until you press this button on the Goggles screen; Windows asks for permission, and the window says what it did or why there was nothing to undo. Does Assistant still not see them? Two people got it back by installing DJI Assistant 2 again. The next Start sets the driver up again if it needs it."
+    es: "Si Windows no tenía controlador para las gafas, el programa configuró el que trae Windows. Se queda en el PC hasta que pulses este botón en la pantalla Gafas; Windows pide permiso y la ventana dice qué hizo o por qué no había nada que deshacer. ¿Assistant sigue sin verlas? A dos personas les bastó con reinstalar DJI Assistant 2. El siguiente Iniciar vuelve a configurar el controlador si lo necesita."
+    pl: "Jeśli Windows nie miał sterownika do gogli, program ustawił ten, który Windows ma w sobie. Zostaje na komputerze, dopóki nie naciśniesz tego przycisku na ekranie Gogle; Windows pyta o zgodę, a okno mówi, co zrobiło albo dlaczego nie było czego cofać. Assistant nadal ich nie widzi? Dwóm osobom pomogła ponowna instalacja DJI Assistant 2. Następny Start w razie potrzeby znów ustawi sterownik."
+    ru: "Если у Windows не было драйвера для очков, программа поставила тот, что есть в самой Windows. Он остаётся на компьютере, пока вы не нажмёте эту кнопку на экране «Очки»; Windows спросит разрешения, а окно скажет, что сделало или почему возвращать нечего. Assistant всё равно их не видит? Двум людям помогла переустановка DJI Assistant 2. Следующий «Старт» снова поставит драйвер, если он нужен."
+    uk: "Якщо Windows не мала драйвера для окулярів, програма поставила той, що є в самій Windows. Він лишається на комп'ютері, доки ви не натиснете цю кнопку на екрані «Окуляри»; Windows спитає дозволу, а вікно скаже, що зробило або чому повертати нічого. Assistant усе одно їх не бачить? Двом людям допомогло перевстановлення DJI Assistant 2. Наступний «Старт» знову поставить драйвер, якщо він потрібен."
+  basis: official
+  source:
+    name: "FAQ, DJI Assistant 2 does not see my goggles after using the program"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "If Assistant still does not see the goggles, two people got it back by reinstalling DJI Assistant 2"
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.remove_from_the_pc
+  kind: rule
+  title:
+    en: "On the PC the program is one file: delete it last, after the goggles and the driver"
+    es: "En el PC el programa es un solo archivo: bórralo al final, después de las gafas y el controlador"
+    pl: "Na komputerze program to jeden plik: usuń go na końcu, po goglach i sterowniku"
+    ru: "На компьютере программа это один файл: удаляйте его последним, после очков и драйвера"
+    uk: "На комп'ютері програма це один файл: видаляйте його останнім, після окулярів і драйвера"
+  text:
+    en: "It is not in the list of installed apps, so there is no uninstaller to look for. First press \"Remove from the goggles\" (Goggles 3), then, if the program had set up the driver, \"Give the USB driver back to DJI\". Close the program. Delete the downloaded file and the two folders named ShramkoGogglesLink in %LOCALAPPDATA% and %APPDATA%."
+    es: "No aparece en la lista de aplicaciones instaladas, así que no hay desinstalador que buscar. Primero pulsa «Quitar de las gafas» (Goggles 3) y luego, si el programa había configurado el controlador, «Devolver el controlador USB a DJI». Cierra el programa. Borra el archivo descargado y las dos carpetas ShramkoGogglesLink de %LOCALAPPDATA% y %APPDATA%."
+    pl: "Nie ma go na liście zainstalowanych aplikacji, więc nie szukaj deinstalatora. Najpierw naciśnij „Usuń z gogli” (Goggles 3), potem, jeśli program ustawił sterownik, „Przywróć sterownik USB DJI”. Zamknij program. Usuń pobrany plik i dwa foldery ShramkoGogglesLink w %LOCALAPPDATA% i %APPDATA%."
+    ru: "Её нет в списке установленных приложений, поэтому искать удаление там незачем. Сначала нажмите «Удалить с очков» (Goggles 3), потом, если программа ставила драйвер, «Вернуть USB-драйвер DJI». Закройте программу. Удалите скачанный файл и две папки ShramkoGogglesLink в %LOCALAPPDATA% и %APPDATA%."
+    uk: "Її немає в списку встановлених застосунків, тож шукати видалення там не треба. Спершу натисніть «Видалити з окулярів» (Goggles 3), потім, якщо програма ставила драйвер, «Повернути USB-драйвер DJI». Закрийте програму. Видаліть завантажений файл і дві теки ShramkoGogglesLink у %LOCALAPPDATA% та %APPDATA%."
+  basis: official
+  source:
+    name: "FAQ, How do I remove the program from my PC?"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "The Windows download is one file that runs without installing, so it is not in Windows' list of installed apps and has no uninstaller."
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.heat_and_breaks
+  kind: rule
+  title:
+    en: "The program cannot see how hot or how empty Goggles 3 are: take breaks yourself"
+    es: "El programa no ve si las Goggles 3 están calientes o sin batería: haz pausas tú mismo"
+    pl: "Program nie widzi, czy Goggles 3 są gorące lub rozładowane: rób przerwy"
+    ru: "Программа не видит, горячие ли Goggles 3 и сколько в них заряда: делайте перерывы сами"
+    uk: "Програма не бачить, чи гарячі Goggles 3 і скільки в них заряду: робіть перерви самі"
+  text:
+    en: "Give the goggles air, take breaks, and stop when they feel hot or when you feel unwell. A picture that does not move for a long time can wear the panels; the program dims it after 10 minutes. It shows the screen of the PC: do not fly a real drone with it."
+    es: "Deja que las gafas respiren, haz pausas y para si las notas calientes o si te encuentras mal. Una imagen que no se mueve durante mucho tiempo puede desgastar las pantallas; el programa la atenúa a los 10 minutos. Muestra la pantalla del PC: no vueles con ella un dron de verdad."
+    pl: "Zapewnij goglom przewiew, rób przerwy i przestań, gdy są gorące albo gdy źle się czujesz. Obraz, który długo się nie rusza, może zużywać ekrany; program przyciemnia go po 10 minutach. To obraz z komputera: nie lataj z nim prawdziwym dronem."
+    ru: "Дайте очкам воздух, делайте перерывы и остановитесь, если они горячие или вам нехорошо. Картинка, которая долго не меняется, может изнашивать экраны; программа приглушает её через 10 минут. Это экран компьютера: не управляйте по нему настоящим дроном."
+    uk: "Дайте окулярам повітря, робіть перерви й зупиніться, якщо вони гарячі або вам недобре. Картинка, яка довго не змінюється, може зношувати екрани; програма приглушує її через 10 хвилин. Це екран комп'ютера: не керуйте за ним справжнім дроном."
+  basis: official
+  source:
+    name: "FAQ, Can the goggles get hot?"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "The Goggles 3 firmware we tested reports neither temperature nor battery level, so the program cannot pause for heat or low battery and does not claim to"
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.failed.assistant_by_force
+  kind: failed
+  title:
+    en: "Closing DJI Assistant 2 by force was our mistake, in versions 1.1.0 to 1.7.0"
+    es: "Cerrar DJI Assistant 2 a la fuerza fue un error nuestro, en las versiones 1.1.0 a 1.7.0"
+    pl: "Zamykanie DJI Assistant 2 na siłę było naszym błędem w wersjach od 1.1.0 do 1.7.0"
+    ru: "Закрывать DJI Assistant 2 силой было нашей ошибкой в версиях с 1.1.0 по 1.7.0"
+    uk: "Закривати DJI Assistant 2 силою було нашою помилкою у версіях від 1.1.0 до 1.7.0"
+  text:
+    en: "These versions ended DJI Assistant 2 after 5 seconds when it held the goggles. If Assistant is writing firmware at that moment, the update is cut off and the goggles can become unusable. Since 1.7.1 nothing is sent to the goggles while Assistant runs, and the window asks first."
+    es: "Esas versiones cerraban DJI Assistant 2 a los 5 segundos si ocupaba las gafas. Si Assistant está escribiendo firmware en ese momento, la actualización se corta y las gafas pueden quedar inservibles. Desde la 1.7.1 no se envía nada a las gafas mientras Assistant está abierto, y la ventana pregunta antes."
+    pl: "Te wersje kończyły DJI Assistant 2 po 5 sekundach, gdy zajmował gogle. Jeśli Assistant zapisuje wtedy firmware, aktualizacja się urywa i gogle mogą przestać działać. Od 1.7.1 nic nie jest wysyłane do gogli, gdy Assistant działa, a okno najpierw pyta."
+    ru: "Эти версии через 5 секунд завершали DJI Assistant 2, если он занимал очки. Если Assistant в этот момент записывает прошивку, обновление обрывается и очки могут стать нерабочими. С 1.7.1 на очки ничего не отправляется, пока Assistant открыт, и окно сначала спрашивает."
+    uk: "Ці версії через 5 секунд завершували DJI Assistant 2, якщо він займав окуляри. Якщо Assistant у цей момент записує прошивку, оновлення обривається й окуляри можуть стати непридатними. Від 1.7.1 на окуляри нічого не надсилається, поки Assistant відкритий, і вікно спершу питає."
+  instead:
+    en: "Use 1.7.1 or newer. Close DJI Assistant 2 yourself before you start. If it is updating the goggles, let it finish first."
+    es: "Usa la 1.7.1 o una más nueva. Cierra tú DJI Assistant 2 antes de empezar. Si está actualizando las gafas, deja que termine primero."
+    pl: "Używaj wersji 1.7.1 lub nowszej. Zamknij DJI Assistant 2 przed startem. Jeśli aktualizuje gogle, najpierw pozwól mu skończyć."
+    ru: "Берите версию 1.7.1 или новее. Закройте DJI Assistant 2 сами до старта. Если он обновляет очки, сначала дайте ему закончить."
+    uk: "Беріть версію 1.7.1 або новішу. Закрийте DJI Assistant 2 самі до старту. Якщо він оновлює окуляри, спершу дайте йому закінчити."
+  basis: official
+  source:
+    name: "Release notes of 1.7.1, Fixed"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.7.1.md"
+    quote: "versions 1.1.0 to 1.7.0 closed Assistant by force after 5 seconds, which can cut a firmware update off."
+  checked: 2027-01-02
+  status: verified
