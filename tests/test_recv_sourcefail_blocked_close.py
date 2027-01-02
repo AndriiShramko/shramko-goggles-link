@@ -299,3 +299,35 @@ def test_a_throwing_close_after_a_fatal_read_keeps_the_read_error_first(tmp_path
     finally:
         src.release_close()
         rx.stop(wait=10)
+
+
+@pytest.mark.parametrize('keyed', [False, True])
+def test_fatal_read_ends_recording_before_close_without_any_control(tmp_path, monkeypatch, keyed):
+    src = BlockingCloseSource()
+    src.close_error = RuntimeError(CLOSE_CAUSE)
+    rx = make_session(src, tmp_path / 'rec', ffmpeg=None, record=True)
+    conversions = []
+    try:
+        src.feed(P1)
+        wait_accepted(rx, len(P1), 'P1 accepted')
+        job, = rx._jobs
+        monkeypatch.setattr(job.value, 'finish', lambda *args: conversions.append(args))
+        src.hold_close()
+        before = rx._clock()
+        src.fail_read(ScreencastRefused('tg_ended', READ_CAUSE) if keyed else RuntimeError(READ_CAUSE))
+        assert src.in_close.wait(4)
+        after = rx._clock()
+        assert not rx.snapshot()['recording'] and job.at
+        assert before <= job.deadline - rx._store_s <= after
+        cut = job.at, job.deadline
+        row, = wait_entries(rx, 1)
+        assert rx.running() and row['result'] == 'failed'
+        assert READ_CAUSE in row['detail'] and job.at.strftime('%Y-%m-%d %H:%M:%S') in row['detail']
+        assert read_raw(row) == P1
+    finally:
+        src.release_close()
+        rx._thread.join(10)
+    assert not rx.running() and not conversions
+    assert (job.at, job.deadline) == cut and entries(rx) == [row]
+    detail = rx.snapshot()['detail']
+    assert detail.index(READ_CAUSE) < detail.index(CLOSE_CAUSE)

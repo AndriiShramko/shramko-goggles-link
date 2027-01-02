@@ -55,11 +55,13 @@ def filler(seed, n):
 
 
 def idr_unit(seed, n):
-    return LONG + AUD_I + LONG + SPS + LONG + PPS + LONG + b'\x65\x88' + filler(seed, n) + b'\x80'
+    # Set pic_parameter_set_id to 0 before the variable filler (the PPS above).
+    return LONG + AUD_I + LONG + SPS + LONG + PPS + LONG + b'\x65\x88\x84' + filler(seed, n - 1) + b'\x80'
 
 
 def p_unit(seed, n):
-    return LONG + AUD_P + LONG + b'\x41\x88' + filler(seed, n) + b'\x80'
+    # P2 follows the IDR with PPS 0 and four-bit frame_num 1.
+    return LONG + AUD_P + LONG + b'\x41\xe3' + filler(seed, n) + b'\x80'
 
 
 P1 = idr_unit(1, 220)          # a GOP start: the unit a recording begins with
@@ -336,7 +338,7 @@ def _writers_end_in_their_test():
 
 def gate_the_finish(rx):
     """Hold the session thread in _finish() after its failure, so a boundary (Stop, Record off) provably
-    lands while the fatal failure is there and the Record interval is still open."""
+    lands after the fatal cut but before session shutdown."""
     gate = threading.Event()
     real_finish = rx._finish
 
@@ -448,8 +450,7 @@ def test_a_fatal_adb_reopen_failure_mid_recording_fails_the_interval(tmp_path):
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Stop or Record off racing the failure: whichever seals the open interval after the failure gives it the
-# failure's first cause; whichever seals BEFORE it keeps its Saved
+# A fatal cut precedes Stop or Record off. A recording sealed before the failure keeps its Saved.
 # ----------------------------------------------------------------------------------------------------------------------
 def test_stop_racing_the_failure_seals_the_open_interval_failed(tmp_path):
     folder = tmp_path / 'rec'
@@ -460,10 +461,13 @@ def test_stop_racing_the_failure_seals_the_open_interval_failed(tmp_path):
         pipe.inject(SC_INFO + sc_fram(0, P1))
         wait_accepted(rx, len(P1), 'P1 accepted')
         pipe.inject(SC_BROKEN)
-        wait_for(lambda: rx.snapshot()['phase'] == 'error' and rx._rec is not None,
-                 what='the failure to land while the interval is still open (_finish held)')
+        wait_for(lambda: rx.snapshot()['phase'] == 'error', what='the fatal cut (_finish held)')
+        job, = rx._jobs
+        assert rx._rec is None and job.at and job.deadline
+        cut = job.at, job.deadline
         rx.stop()                                               # Stop lands AFTER the failure: it must not save
         recs = wait_entries(rx, 1)
+        assert (job.at, job.deadline) == cut
         assert recs[0]['result'] == 'failed', recs
         assert BROKEN_CAUSE in recs[0]['detail'], recs
         writers_quiet()
@@ -482,11 +486,14 @@ def test_record_off_racing_the_failure_seals_the_open_interval_failed(tmp_path):
         pipe.inject(SC_INFO + sc_fram(0, P1))
         wait_accepted(rx, len(P1), 'P1 accepted')
         pipe.inject(SC_BROKEN)
-        wait_for(lambda: rx.snapshot()['phase'] == 'error' and rx._rec is not None,
-                 what='the failure to land while the interval is still open (_finish held)')
+        wait_for(lambda: rx.snapshot()['phase'] == 'error', what='the fatal cut (_finish held)')
+        job, = rx._jobs
+        assert rx._rec is None and job.at and job.deadline
+        cut = job.at, job.deadline
         ok, message, _ = rx.set_record(False)                   # Record off lands AFTER the failure
         assert ok and message == 'shell.rx_msg_error'
         recs = wait_entries(rx, 1)
+        assert (job.at, job.deadline) == cut
         assert recs[0]['result'] == 'failed', recs
         assert BROKEN_CAUSE in recs[0]['detail'], recs
         writers_quiet()
@@ -496,7 +503,16 @@ def test_record_off_racing_the_failure_seals_the_open_interval_failed(tmp_path):
         rx.stop(wait=10)
 
 
-def test_a_done_after_the_stop_sealed_the_recording_changes_nothing(tmp_path):
+@pytest.fixture
+def complete_input(monkeypatch):
+    # These gates supply exactly the synthetic pictures inside the interval.
+    # Live links cannot assume this. Exercise their Unknown path separately.
+    from gui.recv import loss
+    assess = loss.assess
+    monkeypatch.setattr(loss, 'assess', lambda account: assess(account, coverage=True, end_proven=True))
+
+
+def test_a_done_after_the_stop_sealed_the_recording_changes_nothing(complete_input, tmp_path):
     """The other ordering: Stop seals the recording first, the DONE arrives only after -- the sealed Saved
     stays, the DONE adds no second entry and keeps its own message class."""
     folder = tmp_path / 'rec'
@@ -527,7 +543,7 @@ def test_a_done_after_the_stop_sealed_the_recording_changes_nothing(tmp_path):
 # what must not change: an ordinary Stop stays Saved, an earlier Saved stays Saved byte-identical, and the
 # one bounded close deadline stays the only wait of a stopped recording
 # ----------------------------------------------------------------------------------------------------------------------
-def test_an_ordinary_stop_stays_saved(tmp_path):
+def test_an_ordinary_stop_stays_saved(complete_input, tmp_path):
     folder = tmp_path / 'rec'
     src, pipe = make_screencast()
     rx = make_session(src, folder, ffmpeg=None, record=True)
@@ -544,7 +560,7 @@ def test_an_ordinary_stop_stays_saved(tmp_path):
         rx.stop(wait=10)
 
 
-def test_an_earlier_saved_recording_stays_saved_when_the_source_fails_later(tmp_path):
+def test_an_earlier_saved_recording_stays_saved_when_the_source_fails_later(complete_input, tmp_path):
     folder = tmp_path / 'rec'
     src, pipe = make_screencast()
     rx = make_session(src, folder, ffmpeg=None, record=False)
@@ -567,7 +583,7 @@ def test_an_earlier_saved_recording_stays_saved_when_the_source_fails_later(tmp_
         rx.stop(wait=10)
 
 
-def test_a_fatal_error_with_a_second_interval_open_fails_only_that_interval(tmp_path):
+def test_a_fatal_error_with_a_second_interval_open_fails_only_that_interval(complete_input, tmp_path):
     folder = tmp_path / 'rec'
     src, pipe = make_screencast()
     rx = make_session(src, folder, ffmpeg=None, record=False)
@@ -599,7 +615,7 @@ def test_a_fatal_error_with_a_second_interval_open_fails_only_that_interval(tmp_
         rx.stop(wait=10)
 
 
-def test_the_failed_boundary_keeps_the_one_close_deadline_and_adds_no_second_wait(tmp_path, monkeypatch):
+def test_the_failed_boundary_keeps_the_one_close_deadline_and_adds_no_second_wait(complete_input, tmp_path, monkeypatch):
     """The deadline discipline is unchanged: a stopped recording waits its ONE bounded store deadline
     (set once, never renewed) exactly as before, and a failed interval waits for its raw on that SAME one
     deadline -- never a second one, never a longer one -- so a sound store is confirmed and reported at
@@ -735,8 +751,12 @@ def hold_the_store(monkeypatch, gate):
     real = rawwriter.RawWriter
 
     class Held(real):
-        def __init__(self, file, **kw):
-            super().__init__(HeldFile(file, gate), **kw)
+        @classmethod
+        def create(cls, path, backlog_s, clock):
+            writer = super().create(path, backlog_s, clock)
+            # The worker starts idle. Gate the open file before the first offer.
+            writer._file = HeldFile(writer._file, gate)
+            return writer
     monkeypatch.setattr(record_mod.rawwriter, 'RawWriter', Held)
 
 

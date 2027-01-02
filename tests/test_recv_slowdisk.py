@@ -38,7 +38,7 @@ from pathlib import Path
 import pytest
 from settings_guard import real_settings_untouched, real_settings_watch  # noqa: F401
 
-from gui.recv import rawwriter
+from gui.recv import rawwriter, record
 from gui.recv import api as api_mod
 from gui.recv import share_switch
 from gui.recv.live_protocol import LiveProtocol
@@ -135,7 +135,7 @@ def _slice_unit(i):
 
 
 UNIT_FIRST = (LONG + AUD_I + LONG + SPS + LONG + PPS +
-              LONG + escape(b'\x65\x88' + _filler(7) + b'\x80'))     # SPS/PPS + IDR: where a recording starts
+              LONG + escape(b'\x65\x88\x84' + _filler(7)[1:] + b'\x80'))     # SPS/PPS + IDR: where a recording starts
 UNITS = [UNIT_FIRST] + [_slice_unit(i) for i in range(1, 64)]        # one GOP, cycled forever
 EMPTY_UNITS = [b'']
 
@@ -200,6 +200,9 @@ class SimFile:
         self.pending = bytearray()
         self.ops = 0
         self.closed = False
+
+    def fileno(self):
+        return self._real.fileno()
 
     def _disk_write(self, payload):
         self.sim.wait_gate(self)
@@ -328,13 +331,12 @@ CONVERTER = r"""
 import hashlib, json, os, sys, time
 time.sleep(float(os.environ.get('SIMFF_SLEEP') or 0))
 args = sys.argv[1:]
-src = next((a for a in args if a.endswith('.h264')), '')
-dst = next((a for a in reversed(args) if a.endswith('.mp4')), '')
+src = args[args.index('-i') + 1]
+dst = args[-1]
 mode = os.environ.get('SIMFF_MODE', 'ok')
-data = open(src, 'rb').read() if src else b''
-if dst and mode == 'ok':
-    with open(dst, 'wb') as f:
-        f.write(b'MP4-SIM' + b'\0' * max(1024, int(len(data) * 0.8)))
+data = sys.stdin.buffer.read()
+if dst == 'fd:' and mode == 'ok':
+    sys.stdout.buffer.write(b'MP4-SIM' + b'\0' * max(1024, int(len(data) * 0.8)))
 log = os.environ.get('SIMFF_LOG')
 if log:
     with open(log, 'a', encoding='utf-8') as f:
@@ -374,6 +376,9 @@ class Rig:
         self.converter = str(script)
         self.conv_log = tmp_path / 'converter-log.jsonl'
         monkeypatch.setenv('SIMFF_LOG', str(self.conv_log))
+        # Bursts here test storage and stop races, with an already measured session rate.
+        monkeypatch.setattr(ReceiveSession, '_rate', lambda self: 30)
+        monkeypatch.setattr(record.Recording, '_verify', lambda *a: None)  # stand-in movie
         monkeypatch.setattr(io, 'open', self._open)
         monkeypatch.setattr(os, 'stat', self._stat)
         monkeypatch.setattr(subprocess, 'Popen', StandInPopen)
@@ -394,7 +399,7 @@ class Rig:
     def _stat(self, path, *a, **k):
         name = str(path)
         if (self.sim.mp4_stats_allowed is not None and name.startswith(str(self.folder))
-                and name.endswith('.mp4')):
+                and name.endswith('.part')):
             if self.sim.mp4_stats_done >= self.sim.mp4_stats_allowed:
                 raise OSError(5, 'checking the MP4 failed (simulated)')
             self.sim.mp4_stats_done += 1
@@ -622,7 +627,7 @@ def test_rawwriter_end_registers_before_the_writer_thread_can_unregister(rig, mo
     assert wait_for(lambda: rawwriter.ended_writers() == 0, 5.0), (
         'a writer whose close won the race stayed registered for ever: ended_writers() overcounts (%d) and a '
         'later Record is refused by ghosts' % rawwriter.ended_writers())
-    rx = rig.session()
+    rx = rig.session(source=rig.source([UNIT_FIRST], pace_s=0.0005))  # On at SPS
     assert wait_for(lambda: rx.snapshot()['phase'] == 'live', 5)
     ok, msg, detail = rx.set_record(True)           # a Record answered by the registry, not by ghosts
     assert ok and msg != MSG_REFUSED, (
@@ -638,22 +643,23 @@ def test_rawwriter_end_registers_before_the_writer_thread_can_unregister(rig, mo
 # ======================================================================================================================
 def test_guard_healthy_gui_recording_is_saved_as_an_mp4(rig):
     """GUARD: today's good behaviour must stay — every byte once, in order; the MP4 by copy; the raw
-    removed; 'saved'; the outcome is in the snapshot's recordings with its result word and path."""
+    retained; 'saved'; the outcome is in the snapshot's recordings with its result word and path."""
     rx = rig.session(record=True)
     assert wait_for(lambda: rx.snapshot()['stats']['pictures'] >= 40, 10)
     ok, _, _ = rx.set_record(False)
     assert ok
     assert wait_message(rx, MSG_SAVED, 10)
     calls = rig.converter_calls()
-    assert len(calls) == 1 and calls[0]['dst'].endswith('.mp4')
+    assert len(calls) == 1 and calls[0]['dst'] == 'fd:' and calls[0]['src'] == 'pipe:0'
     expected = stream_prefix(calls[0]['in_size'])
     assert calls[0]['sha'] == hashlib.sha256(expected).hexdigest()           # exact bytes, once, in order
     files = sorted(p.name for p in rig.folder.iterdir())
-    assert len(files) == 1 and files[0].endswith('.mp4')
+    assert len(files) == 2 and files[0].endswith('.h264') and files[1].endswith('.mp4')
+    assert (rig.folder / files[0]).read_bytes() == expected
     snap = rx.snapshot()
     recs = snap['recordings']
     assert len(recs) == 1 and recs[0]['result'] == 'saved' and recs[0]['file'].endswith('.mp4'), recs
-    assert rig.sim.files[calls[0]['src']].closed                             # the raw was closed properly
+    assert rig.sim.files[str(rig.folder / files[0])].closed                             # the raw was closed properly
     rx.stop(wait=10)
     assert not rx.running()
 
@@ -675,7 +681,8 @@ def test_guard_many_empty_units_never_fail_the_recording(rig):
     assert state == 'ok', state
     assert wait_for(lambda: not rx.running(), 10)
     rig.sim.release()
-    assert list(rig.folder.iterdir()) == []                                  # an all-empty recording leaves no file
+    empty, = rig.folder.iterdir()
+    assert empty.suffix == '.h264' and empty.stat().st_size == 0
 
 
 # ======================================================================================================================
@@ -708,7 +715,7 @@ def test_a_hung_run_log_append_never_holds_a_stop(rig, monkeypatch):
     rig.hanglog = HangLog()
     monkeypatch.setattr(share_switch, 'run_log', rig.hanglog)    # what api._run_log falls back to
     src = rig.source()
-    api = rig.api(src)
+    api = rig.api(src, ffmpeg=lambda: rig.converter, session_options={'make_preview': lambda *_: FakePreview()})
     assert api.start({'consent': True, 'record': True})['ok']
     assert wait_for(lambda: api.state()['phase'] == 'live', 10)
     rig.hanglog.gate.clear()                                     # the run log's disk answers nothing now
@@ -805,6 +812,7 @@ def test_after_the_failure_a_new_record_is_needed_and_does_not_hide_it(rig):
     assert wait_for(lambda: all(f.closed for f in rig.sim.files.values()), 10)
     raws = rig.raw_files()
     assert len(raws) == 1 and raws[0][1] == stream_prefix(len(raws[0][1]))
+    rx.source.units = [UNIT_FIRST] * len(UNITS)                 # next interval starts at an SPS
     ok, msg, detail = rx.set_record(True)                        # a new Record is needed — and suffices
     assert ok, (msg, detail)
     assert wait_for(lambda: len(rig.sim.files) == 2 and list(rig.sim.files.values())[1].ops >= 1, 5), \
@@ -924,12 +932,13 @@ def test_an_exception_while_checking_the_mp4_is_failed_and_keeps_both_files(rig)
     assert wait_for(lambda: rig.converter_calls(), 10), 'the MP4 step did not run'
     assert wait_message(rx, (MSG_FAILED, MSG_SAVED), 10), 'the recording never got an outcome word'
     assert rig.message(rx) == MSG_FAILED, 'an MP4 whose check threw must not be called saved'
-    mp4s = list(rig.folder.glob('*.mp4'))
+    assert not list(rig.folder.glob('*.mp4'))
+    mp4s = list(rig.folder.glob('*.part'))
     assert len(mp4s) == 1, 'the unchecked MP4 the converter just made (exit 0) was deleted'
     raws = [p for p in rig.folder.iterdir() if p.suffix == '.h264']
     assert len(raws) == 1, 'the raw file is not kept after the failed MP4 check'
     recs = rx.snapshot()['recordings']
-    assert recs and recs[0]['result'] == 'failed' and 'checking the result failed' in recs[0]['detail'], recs
+    assert recs and recs[0]['result'] == 'failed' and 'checking the MP4 failed' in recs[0]['detail'], recs
     rig.sim.release()
     rx.stop(wait=10)
 
@@ -958,7 +967,7 @@ def test_a_conversion_past_the_raw_store_limit_keeps_receiving_until_it_ends(rig
     calls = rig.converter_calls()
     assert len(calls) == 1 and calls[0]['mode'] == 'ok'
     assert calls[0]['sha'] == hashlib.sha256(stream_prefix(calls[0]['in_size'])).hexdigest()
-    assert list(rig.folder.glob('*.mp4')) and not list(rig.folder.glob('*.h264')), \
+    assert list(rig.folder.glob('*.mp4')) and list(rig.folder.glob('*.h264')), \
         'the stored raw was not converted into the MP4'
 
 def test_a_failure_is_not_hidden_after_the_notice_time(rig):
@@ -991,6 +1000,7 @@ def test_a_refused_record_is_part_of_the_runs_outcome_never_a_clean_success(rig)
         'the Record with %d stuck writers was not refused' % STUCK_MAX)
     rig.sim.release()                                        # the disk answers again: the stuck writers drain
     assert wait_for(lambda: rawwriter.ended_writers() == 0, 15), 'the stuck writers never drained'
+    rx.source.units = [UNIT_FIRST] * len(UNITS)              # healthy retry at an SPS
     ok, msg, detail = rx.set_record(True)                    # a new Record on the working disk: saved
     assert ok, (msg, detail)
     assert wait_for(lambda: list(rig.sim.files.values())[-1].ops >= 1, 10), 'the new recording stored nothing'
@@ -1052,11 +1062,10 @@ def test_stuck_writers_are_limited_across_sessions_and_a_refusal_is_reported(rig
                     and list(rig.sim.files.values())[-1].ops >= 1, 10), 'the new recording never stored anything'
     ok, _, _ = rx2.set_record(False)
     assert ok
-    # the terminal state: the good recording converted (its raw removed by the verified publication), the failed
-    # raws all kept — wait for the whole picture, the raw removal trails the converter's log line by a breath
+    # The good recording was converted. Every raw, including that one, is kept.
     assert wait_for(lambda: len(rig.converter_calls()) == 1
                     and len([p for p in rig.folder.iterdir() if p.suffix == '.mp4']) == 1
-                    and len(list(rig.folder.glob('*.h264'))) == STUCK_MAX, 15), (
+                    and len(list(rig.folder.glob('*.h264'))) == STUCK_MAX + 1, 15), (
         rig.converter_calls(), sorted(p.name for p in rig.folder.iterdir()))
     rx2.stop(wait=10)
 
@@ -1199,7 +1208,7 @@ def test_guard_cli_healthy_records_the_exact_bytes_and_exits_0(rig, monkeypatch)
     data = out.read_bytes()
     assert len(data) > 100_000 and data == stream_prefix(len(data))        # every accepted byte, in order
     text = tap.text()
-    assert 'Recorded' in text and '-c copy' in text and '.mp4' in text     # today's MP4-by-copy hint stays
+    assert 'Raw recorded' in text and '-c copy' in text and '.mp4' in text     # today's MP4-by-copy hint stays
     assert CLI_FAIL_WORDS not in text.lower()
 
 
@@ -1247,7 +1256,7 @@ def test_cli_a_close_error_is_never_exit_code_0(rig, monkeypatch):
     assert box.get('rc') != 0 and box.get('rc') is not None, (
         'the file could not be finished but the tool exited %r (a failed recording ended as success)'
         % box.get('rc'))
-    assert 'Recorded' not in text, 'it printed its success line though the recording failed'
+    assert 'Raw recorded' not in text and 'Recorded' not in text, 'it printed its success line though the recording failed'
     assert out.is_file() and out.stat().st_size > 0, 'the raw of a failed recording must be kept'
 
 
@@ -1268,7 +1277,7 @@ def test_cli_stop_store_limit_bounded_when_close_outlasts_it(rig, monkeypatch):
         'one stop limit of %g s' % (WAIT_S + 2.0, WAIT_S))
     text = tap.text()
     assert box.get('rc') == 1, (box.get('rc'), text[-200:])
-    assert 'Recorded' not in text                                # a failed recording never prints its success
+    assert 'Raw recorded' not in text and 'Recorded' not in text                                # a failed recording never prints its success
     assert CLI_FAIL_WORDS in text.lower() or 'finish the file' in text.lower()
     assert time.monotonic() - t0 <= 2 * WAIT_S + 4.0
     rig.sim.release()                                            # the disk answers: the kept raw completes
