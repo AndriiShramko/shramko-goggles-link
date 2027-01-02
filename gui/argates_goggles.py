@@ -41,6 +41,18 @@ TEXTS = {
     'many': 'More than one DJI device is on the cable. Leave only your DJI Goggles 3, then try again here.',
     'closed': 'The goggles did not open. Switch them off and on with the cable in, then try again here.',
 }
+# each key written out: tests/test_gui_i18n.py reads them here
+_SAY = {
+    'working': lambda lang: tr('py.argates.goggles_working', TEXTS['working'], lang=lang),
+    'ready': lambda lang: tr('py.argates.goggles_ready', TEXTS['ready'], lang=lang),
+    'picture': lambda lang: tr('py.argates.goggles_picture', TEXTS['picture'], lang=lang),
+    'receiving': lambda lang: tr('py.argates.goggles_receiving', TEXTS['receiving'], lang=lang),
+    'analog': lambda lang: tr('py.argates.goggles_analog', TEXTS['analog'], lang=lang),
+    'assistant': lambda lang: tr('py.argates.goggles_assistant', TEXTS['assistant'], lang=lang),
+    'none': lambda lang: tr('py.argates.goggles_none', TEXTS['none'], lang=lang),
+    'many': lambda lang: tr('py.argates.goggles_many', TEXTS['many'], lang=lang),
+    'closed': lambda lang: tr('py.argates.goggles_closed', TEXTS['closed'], lang=lang),
+}
 # gui/analog.py lend(): its word -> the sentence; any other word: 'closed'
 WHY = {'pc_screen': 'picture', 'busy': 'analog', 'run_live': 'analog', 'lock_held': 'analog', 'dji_assistant': 'assistant',
        'usb_none': 'none', 'usb_no_goggles3': 'none', 'usb_chosen_gone': 'none', 'usb_chosen_not_g3': 'none',
@@ -111,7 +123,7 @@ class Door:
     def _say(self, ask, state, code=None):
         lang = ask.get('lang') if isinstance(ask.get('lang'), str) else None
         key = code or state
-        out = {'v': 1, 'id': ask['id'], 'state': state, 'text': tr('py.argates.goggles_' + key, TEXTS[key], lang=lang)}
+        out = {'v': 1, 'id': ask['id'], 'state': state, 'text': _SAY[key](lang)}
         if code:
             out['code'] = code
         new = self.dir / 'answer.json.new'

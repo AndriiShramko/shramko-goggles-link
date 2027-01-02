@@ -42,7 +42,6 @@ from pathlib import Path
 
 from gui import analog_channel as ch
 from gui import analog_runner as ar
-from gui import argates_goggles
 
 GOGGLES3_DEVICE = 'e3t_zv902'
 GOGGLES3_CODE = 'zv902'             # the model code of its USB identity answer "E3T ZV902" (item 6)
@@ -213,6 +212,16 @@ class UsbSlot:
 
     def holder(self):
         return self._owner
+
+
+def _ar_flies():
+    """The AR program of this PC flies with the goggles (gui/argates_goggles.py). The Mac app carries this file without that
+    one (mac-app/scripts/build_app.sh ANALOG_CORE): there is no AR program there."""
+    try:
+        from gui import argates_goggles
+    except ImportError:
+        return False
+    return argates_goggles.flying()
 
 
 SLOT = UsbSlot()
@@ -1264,7 +1273,7 @@ class AnalogApi:
         if pid is not None and (pid < 0 or self._pid_alive(pid)):
             g['lock_held'] = True
             return 'lock_held'
-        if not for_ar and argates_goggles.flying():     # the AR program flies with them (the same row and text)
+        if not for_ar and _ar_flies():                  # the AR program flies with them (the same row and text)
             g['lock_held'] = True
             return 'lock_held'
         return None

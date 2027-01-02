@@ -81,8 +81,21 @@ TEXTS = {
 OTHER_FILE = ('size', 'sha256', 'zip', 'member', 'entry')
 
 
+# each key written out: tests/test_gui_i18n.py reads them here
+_SAY = {
+    'network': lambda lang, v: tr('py.argates.app_network', TEXTS['network'], lang=lang, **v),
+    'github': lambda lang, v: tr('py.argates.app_github', TEXTS['github'], lang=lang, **v),
+    'other_file': lambda lang, v: tr('py.argates.app_other_file', TEXTS['other_file'], lang=lang, **v),
+    'disk': lambda lang, v: tr('py.argates.app_disk', TEXTS['disk'], lang=lang, **v),
+    'unpack': lambda lang, v: tr('py.argates.app_unpack', TEXTS['unpack'], lang=lang, **v),
+    'start': lambda lang, v: tr('py.argates.app_start', TEXTS['start'], lang=lang, **v),
+    'not_there': lambda lang, v: tr('py.argates.app_not_there', TEXTS['not_there'], lang=lang, **v),
+    'open_now': lambda lang, v: tr('py.argates.app_open_now', TEXTS['open_now'], lang=lang, **v),
+}
+
+
 def text(code, lang=None, **values):
-    return tr('py.argates.app_' + code, TEXTS[code], lang=lang, **values)
+    return _SAY[code](lang, values)
 
 
 def is_test(release):

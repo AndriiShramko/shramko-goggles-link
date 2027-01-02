@@ -50,7 +50,7 @@
     <div class="bar">
       <button class="btn primary big" type="button" data-agapp="go" disabled><svg class="i lg" aria-hidden="true"><use href="icons.svg#gate"/></svg><span data-i18n="argates.app_install">Install and open</span></button>
       <button class="btn" type="button" data-agapp="stop" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#stop"/></svg><span data-i18n="argates.app_stop">Stop</span></button>
-      <button class="btn" type="button" data-agapp="newer" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span data-i18n="argates.app_newer">Get the new version</span></button>
+      <button class="btn" type="button" data-agapp="newer" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span data-i18n="argates.app_newer">Get version {version} ({mb} MB)</span></button>
     </div>
     <div class="agbar" data-agapp="bar" hidden><i></i></div>
     <p class="agline" data-agapp="line" role="status" hidden></p>
@@ -159,6 +159,8 @@
     const show = (name, on) => parts(name).forEach(e => { e.hidden = !on; });
     const words = (name, text) => parts(name).forEach(e => { (e.querySelector('[data-i18n]') || e).textContent = text; });
     const WORKS = ['fetching', 'checking', 'unpacking'];
+    const SAYS = {fetching: 'argates.app_fetching', checking: 'argates.app_checking', unpacking: 'argates.app_unpacking',
+      ready: 'argates.app_ready', running: 'argates.app_running'};
     let app = null;
     function drawApp(s){
       if (!s || typeof s.state !== 'string') return;
@@ -172,7 +174,7 @@
       show('newer', s.offered && !works && there && s.newer); words('newer', ggl.t('argates.app_newer', mb));
       show('remove', s.offered && !works && there && !s.open);
       show('bar', works); parts('bar').forEach(b => { b.firstElementChild.style.width = (s.state === 'checking' ? 100 : s.percent) + '%'; });
-      const line = failed ? s.text : s.state === 'none' ? '' : ggl.t('argates.app_' + s.state, {done: s.done_mb, mb: s.size_mb,
+      const line = failed ? s.text : !SAYS[s.state] ? '' : ggl.t(SAYS[s.state], {done: s.done_mb, mb: s.size_mb,
         percent: s.percent, version: s.installed || s.version});
       parts('line').forEach(p => { p.textContent = line || ''; p.hidden = !line || !s.offered; p.classList.toggle('bad', failed); });
     }

@@ -218,3 +218,13 @@ def test_the_texts_are_the_tables():
         assert table['py.argates.app_' + code] == text, code
     assert table['py.stream.ar_busy'] == stream.AR_BUSY_TEXT and stream._KNOWN[stream.AR_BUSY_TEXT] == 'py.stream.ar_busy'
     assert set(gg.WHY.values()) <= set(gg.TEXTS)
+
+
+def test_a_build_without_the_ar_program_has_no_flight(tmp_path, base, monkeypatch):
+    """The Mac app carries gui/analog.py without gui/argates_goggles.py: the panel works, and its adb server is not kept."""
+    import gui
+    import shramko_goggles_link as sl
+    monkeypatch.setitem(sys.modules, 'gui.argates_goggles', None)
+    monkeypatch.delattr(gui, 'argates_goggles')
+    assert analog._ar_flies() is False and sl._analog_run_live() is False
+    assert World(tmp_path).api.check()['ok']

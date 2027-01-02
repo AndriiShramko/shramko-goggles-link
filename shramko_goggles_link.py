@@ -3591,10 +3591,16 @@ def _analog_run_live():
     except Exception:  # noqa: BLE001
         return True
     try:
-        from gui import analog_runner, argates_goggles
-        return analog_runner.journal_live() is not None or argates_goggles.flying()      # or the AR program flies over it
+        from gui import analog_runner
+        if analog_runner.journal_live() is not None:
+            return True
     except Exception:  # noqa: BLE001
         return True
+    try:
+        from gui import argates_goggles
+    except ImportError:                 # the Mac app: no AR program in it
+        return False
+    return argates_goggles.flying()     # the AR program flies over this adb server
 
 
 ANALOG_GATE_TEXTS = {   # review 7f: the console PC screen asks the Analog FPV panel's gate too (gui/analog.py)
