@@ -263,6 +263,11 @@ final class ReceiveProcess {
         while process.isRunning {
             try? await Task.sleep(for: Self.exitPoll)
         }
-        onEnd(Int(process.terminationStatus))
+        // Status EOF can precede the final video callback. The termination
+        // handler above already closes both streams after the drain grace.
+        await videoReader?.value
+        // Negative numbers distinguish a signal from an ordinary helper exit code.
+        let status = Int(process.terminationStatus)
+        onEnd(process.terminationReason == .uncaughtSignal ? -status : status)
     }
 }

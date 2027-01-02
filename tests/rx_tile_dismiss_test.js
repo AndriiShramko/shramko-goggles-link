@@ -41,9 +41,9 @@ globalThis.$ = (id) => (els[id] || (els[id] = {
     addEventListener: (ev, fn) => { listeners[id + ':' + ev] = fn; },
 }));
 globalThis.rxWarnGone = false;                      // the flag gl-wp3-fix2 removes; the old code still writes it
-let dismissCalls = 0;
+let dismissed;
 let dismissOutcome = () => Promise.resolve();
-const api = { receive: { dismiss_tile_warning: () => { dismissCalls += 1; return dismissOutcome(); } } };
+const api = { receive: { dismiss_tile_warning: (n) => { dismissed = n; return dismissOutcome(); } } };
 globalThis.ggl = { ready: Promise.resolve(api) };
 
 const render = new Function('s', renderBody);       // the shell's render lines, verbatim
@@ -60,11 +60,13 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
         globalThis.rxWarnGone = false;
         warn().hidden = true;
         dismissOutcome = () => Promise.resolve();
-        render({ tile_warning: 'warning A' });
+        render({ tile_warning: 'warning A', tile_warn_seq: 41 });
         assert.strictEqual(warn().hidden, false, 'the first warning must show');
         assert.strictEqual(warnWhy().textContent, 'warning A');
         clickDismiss();
+        render({ tile_warning: b, tile_warn_seq: 42 }); // the API answers after the next render
         await tick();
+        assert.strictEqual(dismissed, 41);
         render({ tile_warning: b });                // a later incident, same or different text, no empty state seen
         assert.strictEqual(warn().hidden, false,
             'a new warning (' + b + ') must show after a Dismiss without an empty state');

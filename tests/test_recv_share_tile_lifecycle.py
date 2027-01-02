@@ -358,14 +358,15 @@ def test_a_refused_on_that_reads_off_afterwards_warns_not():
     assert ss.OFF_COMMAND not in goggles.share_calls()
 
 
-def test_an_unclear_on_answer_confirmed_on_by_the_read_is_the_duty():
+def test_lost_ack_then_on_must_warn_instead_of_inheriting_authority():
     goggles = Goggles(state=0, set_answers=[''], read_answers=[got(0), got(1)])
     lines = []
     switch = ss.ShareSwitch(goggles, log=lines.append)
-    assert switch.switch_on() is True                   # the answer was lost, the re-read confirms the tile on
-    assert switch.warning == '' and lines == ['share tile: switched on by this program (it was off)']
+    assert switch.switch_on() is False   # state alone cannot attribute the change to this program
+    assert len(lines) == 1 and 'may still be on' in lines[0] and switch.warning == lines[0]
     switch.switch_back()
-    assert ss.OFF_COMMAND in goggles.share_calls() and goggles.state == 0
+    assert goggles.share_calls() == [ss.MENU_COMMAND, ss.READ_COMMAND, ss.ON_COMMAND, ss.READ_COMMAND]
+    assert goggles.state == 1
 
 
 def test_a_refused_on_warns_not_through_the_source(tmp_path, started):
@@ -506,6 +507,9 @@ def test_a_second_warning_never_replaces_the_pending_one(tmp_path, monkeypatch, 
     api_stop(api)
     box['goggles'] = Goggles(state=0, off_ok=False)             # a new incident: the switch-back is refused
     api_run(api)
+    # A live worker may still be preparing. Stop must exercise the actual switch-back duty.
+    assert wait_for(lambda: api.state()['phase'] == 'waiting_picture')
+    assert [cmd for cmd, _ in box['goggles'].calls].count(ss.ON_COMMAND) == 1
     assert api.state()['tile_warning'] == first                 # still the first, while the second runs
     api_stop(api)
     warnings = [ln for ln in command_line if 'may still be on' in ln]
@@ -530,8 +534,195 @@ def test_dismissal_clears_the_warning_and_a_new_incident_warns_again(tmp_path, m
     assert api.state()['tile_warning'] == ''                    # (the ended session's source was cleared too)
     box['goggles'] = Goggles(state=0, off_ok=False)             # a new incident: the switch-back is refused
     api_run(api)
+    # A live worker may still be preparing. Stop must exercise the actual switch-back duty.
+    assert wait_for(lambda: api.state()['phase'] == 'waiting_picture')
+    assert [cmd for cmd, _ in box['goggles'].calls].count(ss.ON_COMMAND) == 1
     assert api.state()['tile_warning'] == ''                    # a running session's message never re-shows it
     api_stop(api)
     later = api.state()['tile_warning']
     assert 'switching it back off failed' in later and later != first
     api.dismiss_tile_warning()
+
+
+@pytest.mark.parametrize('when', ['before', 'during', 'after'])
+def test_dismiss_only_the_visible_incident(tmp_path, monkeypatch, when):
+    api = make_api(tmp_path, monkeypatch, None)
+    source = src.AdbLiveSource(find=lambda: None, switch_share=False)
+    api._rx = api_mod.ReceiveSession(source, folder=str(tmp_path))
+    source._tile_warn('first')
+    first = api.state()
+    assert first['tile_warning'] == 'first'
+    if when == 'during':
+        # A delayed snapshot returns after dismissal. The old text must not reappear.
+        snap = api._rx.snapshot
+
+        def race():
+            seen = snap()
+            source._tile_warn('second')
+            api.dismiss_tile_warning(first['tile_warn_seq'])
+            return seen
+
+        monkeypatch.setattr(api._rx, 'snapshot', race)
+        api.state()
+        monkeypatch.setattr(api._rx, 'snapshot', snap)
+    if when == 'before':
+        source._tile_warn('second')
+    if when != 'during':
+        api.dismiss_tile_warning()
+    if when == 'after':
+        source._tile_warn('second')
+    second = api.state()
+    assert second['tile_warning'] == 'second'
+    assert second['tile_warn_seq'] != first['tile_warn_seq']
+    api.dismiss_tile_warning(first['tile_warn_seq'])   # delayed duplicate click
+    assert api.state()['tile_warning'] == 'second'
+    api.dismiss_tile_warning(second['tile_warn_seq'])
+    assert api.state()['tile_warning'] == ''
+
+
+def test_unpolled_warning_survives_restart(tmp_path, monkeypatch):
+    box = {'goggles': Goggles(off_ok=False)}
+    api = make_api(tmp_path, monkeypatch, api_source(tmp_path, box))
+    api_run(api)
+    assert wait_for(lambda: api._rx.phase == 'waiting_picture')
+    api_stop(api)
+    box['goggles'] = Goggles(confirm_bad=True)
+    api_run(api)
+    try:
+        assert wait_for(lambda: api._rx.phase == 'waiting_picture')
+        assert 'switching it back off failed' in api.state()['tile_warning']
+        api.dismiss_tile_warning()
+        assert 'could not be read back' in api.state()['tile_warning']
+    finally:
+        api_stop(api)
+
+
+def test_blocked_log_cannot_delay_warning_or_hold_close():
+    import threading
+    entered, release = threading.Event(), threading.Event()
+    words = []
+
+    def log(text):
+        if 'switching it back off failed' in text:
+            entered.set()
+            release.wait(4)
+    switch = ss.ShareSwitch(Goggles(off_ok=False), log=log, warn=words.append)
+    assert switch.switch_on()
+    closer = threading.Thread(target=switch.switch_back)
+    closer.start()
+    try:
+        assert entered.wait(2)
+        assert len(words) == 1 and 'check that the tile is off' in words[0]
+        closer.join(1)
+        assert not closer.is_alive()
+    finally:
+        release.set()
+        closer.join(2)
+
+
+@pytest.mark.parametrize('change', ['before', 'on', 'confirm', 'menu', 'off-read'])
+def test_no_duty_transfers_on_identity_change(change):
+    class Changed(Goggles):
+        def shell(self, cmd, timeout=30):
+            out = super().shell(cmd, timeout)
+            n = self.share_calls().count(cmd)
+            if ((change == 'on' and cmd == ss.ON_COMMAND)
+                    or (change == 'confirm' and cmd == ss.READ_COMMAND and n == 2)
+                    or (change == 'menu' and cmd == ss.MENU_COMMAND and n == 2)
+                    or (change == 'off-read' and cmd == ss.READ_COMMAND and n == 3)):
+                self._adb.transport = '2'
+            return out
+    goggles = Changed(transport=None if change == 'before' else '1')
+    switch = ss.ShareSwitch(goggles, log=lambda _text: None)
+    switch.switch_on()
+    switch.switch_back()
+    assert goggles.share_calls().count(ss.OFF_COMMAND) == int(change == 'off-read')
+    if change == 'before':
+        assert ss.ON_COMMAND not in goggles.share_calls()
+    else:
+        assert switch.warning
+
+
+def test_eof_before_the_next_queue_read_forbids_off(tmp_path):
+    from test_recv_adb_relay import Pipe, Proc
+
+    class Offline(Goggles):
+        def exec_out(self, cmd):
+            pipe = Pipe()
+            pipe.end()
+            return Proc(pipe)
+
+    goggles = Offline()
+    source = make_source(tmp_path, goggles)
+    assert source.ready()
+    source.open()
+    try:
+        source._reader.join(2)
+        assert not source._reader.is_alive()
+    finally:
+        source.close()  # Stop before read() could consume the queued EOF
+    assert ss.OFF_COMMAND not in goggles.share_calls()
+    assert 'lost' in source.tile_warning
+
+
+@pytest.mark.parametrize('suffix', ['cmd excute failed\n', 'get param succeed: valInt 0 valBool 2\n'])
+def test_ambiguous_confirmation_does_not_confer_authority(suffix):
+    goggles = Goggles(read_answers=[got(0), got(1) + suffix])
+    switch = ss.ShareSwitch(goggles, log=lambda _text: None)
+    switch.switch_on()
+    switch.switch_back()
+    assert ss.OFF_COMMAND not in goggles.share_calls()
+    assert 'may still be on' in switch.warning
+
+
+@pytest.mark.parametrize('answer', ['cmd excute failed\n', 'cmd excute succeed\ncmd excute failed\n',
+                                    'cmd excute succeed\ncmd excute succeed\n', 'cmd excute succeeded\n'])
+def test_a_refusal_or_conflicting_answer_then_on_does_not_authorise_off(answer):
+    goggles = Goggles(read_answers=[got(0), got(1)], set_answer=answer)
+    switch = ss.ShareSwitch(goggles, log=lambda _text: None)
+    switch.switch_on()
+    switch.switch_back()
+    assert goggles.share_calls() == [ss.MENU_COMMAND, ss.READ_COMMAND, ss.ON_COMMAND, ss.READ_COMMAND]
+    assert 'may still be on' in switch.warning
+
+
+@pytest.mark.parametrize('value', ['1.5', '1 valBool 0'])
+def test_a_malformed_state_is_not_confirmation(value):
+    goggles = Goggles(read_answers=[got(0), 'get param succeed: valInt 0 valBool ' + value + '\n'])
+    switch = ss.ShareSwitch(goggles, log=lambda _text: None)
+    switch.switch_on()
+    switch.switch_back()
+    assert ss.OFF_COMMAND not in goggles.share_calls()
+    assert 'may still be on' in switch.warning
+
+
+@pytest.mark.parametrize('reply', [None, 'adb: error: device offline', 'adb timed out after 10 s',
+                                   'error: no device with transport id 2', 'cmd excute succeed\nadb: error: closed'])
+def test_lost_link_on_switch_on_never_receives_another_tile_command(reply):
+    class Lost(Goggles):
+        def shell(self, cmd, timeout=30):
+            answer = super().shell(cmd, timeout)
+            if cmd == ss.ON_COMMAND:
+                if reply is not None:
+                    return reply
+                raise OSError('link lost')
+            return answer
+
+    goggles = Lost()
+    lines = []
+    switch = ss.ShareSwitch(goggles, log=lines.append)
+    switch.switch_on()
+    switch.switch_back()
+    assert goggles.share_calls() == [ss.MENU_COMMAND, ss.READ_COMMAND, ss.ON_COMMAND]
+    assert len(lines) == 1 and 'may still be on' in lines[0] and switch.warning == lines[0]
+
+
+def test_unreadable_menu_at_stop_is_one_warning():
+    goggles = Goggles()
+    lines = []
+    switch = ss.ShareSwitch(goggles, log=lines.append)
+    assert switch.switch_on()
+    goggles.missing = True
+    switch.switch_back()
+    assert ss.OFF_COMMAND not in goggles.share_calls()
+    assert len(lines) == 2 and 'may still be on' in lines[-1] and switch.warning == lines[-1]

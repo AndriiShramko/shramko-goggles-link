@@ -297,3 +297,17 @@
 "The “Share Liveview to Mobile Device via Wi-Fi” tile may still be on" = "Die Kachel „Share Liveview to Mobile Device via Wi-Fi“ ist vielleicht noch eingeschaltet";
 "The app switched this tile on but could not confirm it is off again. The goggles may still share their liveview with other devices. Switch the goggles off and on, then check that the tile is off." = "Die App hat diese Kachel eingeschaltet, konnte aber nicht bestätigen, dass sie wieder aus ist. Die Brille teilt ihre Live-Ansicht vielleicht noch mit anderen Geräten. Brille aus- und wieder einschalten und dann prüfen, ob die Kachel aus ist.";
 "Understood" = "Verstanden";
+"Recording folder" = "Aufnahmeordner";
+"Last reported file" = "Zuletzt gemeldete Datei";
+"Saved" = "Gespeichert";
+"Incomplete" = "Unvollständig";
+"MP4 saved and playback verified. Recording completeness is unknown." = "MP4 gespeichert und Wiedergabe geprüft. Die Vollständigkeit der Aufnahme ist unklar.";
+"MP4 saved and playback verified. Recording completeness is unknown. %@" = "MP4 gespeichert und Wiedergabe geprüft. Die Vollständigkeit der Aufnahme ist unklar. %@";
+"Completeness unknown" = "Vollständigkeit unbekannt";
+"Failed" = "Fehlgeschlagen";
+"Recording refused" = "Aufnahme abgelehnt";
+"No video recorded" = "Kein Video aufgenommen";
+"Result unavailable" = "Ergebnis nicht verfügbar";
+"Recording completeness unknown: %@" = "Vollständigkeit der Aufnahme unbekannt: %@";
+"Helper termination observed at %@ (signal %lld)." = "Beendigung des Hilfsprozesses um %@ festgestellt (Signal %lld).";
+"No recording path was reported." = "Es wurde kein Aufnahmepfad gemeldet.";

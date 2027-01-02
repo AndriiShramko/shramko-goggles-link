@@ -28,7 +28,7 @@ sys.path.insert(0, str(REPO))
 import gl_events  # noqa: E402
 import gl_receive  # noqa: E402
 import gl_session  # noqa: E402
-from gui.recv import h264, rawwriter, share_switch  # noqa: E402
+from gui.recv import h264, loss, rawwriter, share_switch  # noqa: E402
 from gui.recv import record as record_mod  # noqa: E402
 from gui.recv import usbnet  # noqa: E402
 from gui.recv.live_protocol import LiveProtocol  # noqa: E402
@@ -82,9 +82,11 @@ def make_units(count=75, key_every=10):
     units = []
     for n in range(count):
         if n % key_every == 0:
-            units.append(sps_1920x1080() + START + b'\x68\xce\x38\x80' + START + b'\x65\x88' + payload(n, 3000))
+            units.append(sps_1920x1080() + START + b'\x68\xce\x38\x80' + START + b'\x65\x88\x84' + payload(n, 2999))
         else:
-            units.append(START + b'\x41\x9a' + payload(n, 1500))
+            # First macroblock, P slice, PPS 0, four-bit frame_num since the last IDR.
+            frame = (n % key_every) & 15
+            units.append(START + bytes((0x41, 0xe1 | (frame << 1))) + payload(n, 1500))
     return units
 
 
@@ -256,12 +258,14 @@ class Receiving(unittest.TestCase):
         self.assertFalse(last['recording'])
 
     def test_recording_is_a_copy_of_the_stream(self):
-        units = make_units()
+        units = make_units(key_every=1)
         run = Run(units, self.tmp.name, record=True, ffmpeg=None)
         run.wait_until_sent()
         run.stop()
         final = events_of(run.err, 'receive')[-1]
-        self.assertEqual(final['message'], 'saved')
+        self.assertEqual(final['message'], 'record_unknown')
+        self.assertEqual(run.code, gl_receive.EXIT_PROBLEM)
+        self.assertEqual([r['result'] for r in final['recordings']], ['unknown'])
         path = Path(final['record_file'])
         self.assertEqual(path.parent, Path(self.tmp.name))
         self.assertEqual(path.suffix, '.h264')                   # no ffmpeg: the raw stream stays, never re-encoded
@@ -316,6 +320,9 @@ class SimDiskFile:
         self.pending = bytearray()
         self.closed = False
 
+    def fileno(self):
+        return self._real.fileno()
+
     def _wait_disk(self):
         if self.disk.write_gate.is_set():
             return
@@ -366,6 +373,7 @@ class SimDisk:
     def __init__(self, folder):
         self.folder = str(folder)
         self.fail_writes = False
+        self.files = []
         self.create_errors = 0
         self.create_gate = threading.Event()
         self.create_gate.set()
@@ -393,7 +401,9 @@ class SimDisk:
             if self.create_errors > 0:
                 self.create_errors -= 1
                 raise OSError(13, 'Permission denied (simulated)')
-            return SimDiskFile(self, file, mode)
+            opened = SimDiskFile(self, file, mode)
+            self.files.append(opened)
+            return opened
         return REAL_OPEN(file, mode, *args, **kwargs)
 
 
@@ -450,6 +460,14 @@ class RunOutcomes(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.folder = os.path.join(self.tmp.name, 'rec')
         os.mkdir(self.folder)
+        # This battery controls storage outcomes. Its synthetic producer
+        # supplies whole pictures and known coverage. Keep the actual loss
+        # assessment, including refusals and transport faults. Receiving above
+        # tests the same helper without this evidence.
+        assess = loss.assess
+        proof = mock.patch.object(loss, 'assess', lambda account: assess(account, coverage=True, end_proven=True))
+        proof.start()
+        self.addCleanup(proof.stop)
         self.disk = SimDisk(self.folder)
         patch = mock.patch('io.open', self.disk.open)
         patch.start()
@@ -503,9 +521,27 @@ class RunOutcomes(unittest.TestCase):
         thread.join(30)
         self.assertFalse(thread.is_alive(), 'the helper did not leave')
 
+    def test_a_finisher_exception_cannot_leave_a_clean_exit_without_a_result(self):
+        # The worker can die after conversion, while reporting the result. Neither
+        # a live thread nor a failed conversion would then warn the helper.
+        with mock.patch.object(ReceiveSession, '_report', side_effect=RuntimeError('report interrupted')):
+            err, controls, box, thread = self.start(record=True)
+            try:
+                live = self.wait_line(err, lambda e: e['recording'] and e['pictures'] >= 5)
+                self.assertIsNotNone(live)
+            finally:
+                self.stop_run(controls, thread)
+        final = receive_events(err)[-1]
+        self.assertEqual(box['code'], gl_receive.EXIT_PROBLEM, final)
+        self.assertEqual(final['message'], 'record_failed')
+        row, = final['recordings']
+        self.assertEqual((row['result'], row['file']), ('failed', live['record_file']))
+        self.assertIn('report interrupted', row['detail'])
+        self.assertGreater(Path(row['file']).stat().st_size, 0)
+
     def test_a_failed_recording_then_a_saved_one_keeps_both_and_exits_nonzero(self):
         self.disk.fail_writes = True                            # the first recording's write fails
-        err, controls, box, thread = self.start()
+        err, controls, box, thread = self.start(units=make_units(300, key_every=1))
         self.assertIsNotNone(self.wait_line(err, lambda e: e['phase'] == 'live'), 'the run never went live')
         at = len(receive_events(err))
         controls.record(True)
@@ -534,7 +570,7 @@ class RunOutcomes(unittest.TestCase):
         self.assertTrue(kept['file'].endswith('.h264') and Path(kept['file']).stat().st_size > 0)
 
     def test_a_refused_record_then_a_saved_one_keeps_both_and_exits_nonzero(self):
-        err, controls, box, thread = self.start()
+        err, controls, box, thread = self.start(units=make_units(300, key_every=1))
         self.assertIsNotNone(self.wait_line(err, lambda e: e['phase'] == 'live'), 'the run never went live')
         for _ in range(rawwriter.STUCK_WRITERS_MAX):
             self.stuck.append(StuckWriter())                    # earlier recordings still stuck on their disk
@@ -579,7 +615,7 @@ class RunOutcomes(unittest.TestCase):
             return rec
 
         with mock.patch.object(record_mod, 'Recording', factory):
-            err, controls, box, thread = self.start()
+            err, controls, box, thread = self.start(units=make_units(300, key_every=1))
             self.assertIsNotNone(self.wait_line(err, lambda e: e['phase'] == 'live'), 'the run never went live')
             at = len(receive_events(err))
             controls.record(True)
@@ -612,7 +648,7 @@ class RunOutcomes(unittest.TestCase):
 
     def test_a_record_whose_file_cannot_be_created_then_a_saved_one_exits_nonzero(self):
         self.disk.create_errors = 1                             # the first Record's file is refused by the disk
-        err, controls, box, thread = self.start()
+        err, controls, box, thread = self.start(units=make_units(300, key_every=1))
         self.assertIsNotNone(self.wait_line(err, lambda e: e['phase'] == 'live'), 'the run never went live')
         at = len(receive_events(err))
         controls.record(True)
@@ -648,8 +684,10 @@ class RunOutcomes(unittest.TestCase):
         thread.join(30)
         self.assertFalse(thread.is_alive())
         self.disk.release()                                     # the disk answers again: the session can end
-        self.assertTrue(wait_event(lambda: not list(Path(self.folder).glob('*.h264'))),
-                        'the never-used file stayed behind')
+        self.assertTrue(wait_event(lambda: self.disk.files and self.disk.files[0].closed))
+        late, = Path(self.folder).glob('*.h264')
+        self.assertEqual(late.read_bytes(), b'')
+        self.assertEqual(receive_events(err)[-1]['recordings'], [])
 
     def _sleeping_converter(self, name='fake_ffmpeg_sleep.py'):
         """A stand-in converter (no FFmpeg binary): sleeps GL_RX_FAKEFF_SLEEP seconds, then writes a fake MP4
@@ -657,7 +695,7 @@ class RunOutcomes(unittest.TestCase):
         script = Path(self.tmp.name) / name
         script.write_text('#!%s\nimport os, sys, time\n'
                           'time.sleep(float(os.environ["GL_RX_FAKEFF_SLEEP"]))\n'
-                          'open(sys.argv[-1], "wb").write(b"MP4-SIM" + b"\\0" * 65536)\n' % sys.executable,
+                          'sys.stdout.buffer.write(b"MP4-SIM" + b"\\0" * 65536)\n' % sys.executable,
                           encoding='utf-8')
         script.chmod(0o755)
         return str(script)
@@ -668,7 +706,8 @@ class RunOutcomes(unittest.TestCase):
         # conversion is waited for as upstream does, so the recording ends 'saved' and a run whose stop wait
         # covers it (the helper's own 120 s, 20 s in this rig) exits 0, the MP4 made, the raw put into it.
         script = self._sleeping_converter()
-        with mock.patch.dict(os.environ, {'GL_RX_FAKEFF_SLEEP': '8'}):    # raw store limit: 5 s (shipped value)
+        with mock.patch('gui.recv.record.Recording._verify', return_value=None), \
+                mock.patch.dict(os.environ, {'GL_RX_FAKEFF_SLEEP': '8'}):    # raw store limit: 5 s (shipped value)
             err, controls, box, thread = self.start(record=True, ffmpeg=script)
             self.assertIsNotNone(self.wait_line(err, lambda e: e['phase'] == 'live' and e['recording']),
                                  'the run never went live recording')
@@ -687,16 +726,88 @@ class RunOutcomes(unittest.TestCase):
             self.assertEqual((mp4.suffix, mp4.parent), ('.mp4', Path(self.folder)))
             self.assertGreater(mp4.stat().st_size, 0)
             self.assertEqual(final['record_file'], str(mp4))
-            self.assertEqual(list(Path(self.folder).glob('*.h264')), [])     # the raw went into the MP4
+            self.assertGreater(mp4.with_suffix('.h264').stat().st_size, 0)
             self.assertFalse(any('unfinished work' in e['text'] for e in events_of(err, 'log')))
 
+    def test_a_failure_at_the_stop_limit_cannot_disappear_with_a_clean_exit(self):
+        # The finisher can return while the helper writes either its last status or its warning.
+        for point in ('receive', 'log', 'after return'):
+            with self.subTest(point=point):
+                self._fail_at_stop(point)
+
+    def _fail_at_stop(self, point):
+        release = threading.Event()
+        waiting = threading.Event()
+        sessions = []
+        stop = ReceiveSession.stop
+        emit = gl_events.Emitter.emit
+
+        def remember(session, wait):
+            sessions.append(session)
+            stop(session, wait)
+
+        def finish(rec, *_):
+            waiting.set()
+            if not release.wait(10):
+                raise AssertionError('the test did not release the finisher')
+            return 'failed', str(rec.path), 'delayed failure'
+
+        def write(emitter, event, **fields):
+            if event == point and waiting.is_set() and not release.is_set():
+                release.set()
+                sessions[0]._thread.join(5)
+            emit(emitter, event, **fields)
+
+        with mock.patch.object(ReceiveSession, 'stop', remember), \
+                mock.patch.object(record_mod.Recording, 'finish', finish), \
+                mock.patch.object(gl_events.Emitter, 'emit', write):
+            err, controls, box, thread = self.start(record=True, stop_wait_s=0.2)
+            try:
+                live = self.wait_line(err, lambda e: e['recording'] and e['pictures'] >= 5)
+                self.assertIsNotNone(live)
+                controls.request_stop()
+                thread.join(5)
+                self.assertFalse(thread.is_alive(), 'Stop waited for the gated conversion')
+                self.assertTrue(waiting.is_set())
+                self.assertEqual(release.is_set(), point != 'after return')
+            finally:
+                release.set()
+                self.stop_run(controls, thread)
+                for session in sessions:
+                    session._thread.join(5)
+        self.assertFalse(sessions[0].running())
+        row, = sessions[0].snapshot()['recordings']
+        self.assertEqual((row['result'], row['file'], row['detail']), ('failed', live['record_file'], 'delayed failure'))
+        self.assertEqual(box['code'], gl_receive.EXIT_PROBLEM)
+        self.assertTrue(any('unfinished work' in e['text'] for e in events_of(err, 'log')))
+        final = receive_events(err)[-1]
+        if point == 'after return':
+            self.assertEqual(final['recordings'], [])  # no verdict yet
+            self.assertEqual(final['message'], 'error')
+            self.assertIn('stop limit', final['detail'])
+            self.assertEqual(final['record_file'], live['record_file'])
+        else:
+            self.assertEqual(final['recordings'], [row])
+            self.assertEqual(final['message'], 'record_failed')
+            self.assertIn('delayed failure', final['detail'])
+
     def test_a_conversion_past_the_helpers_own_stop_limit_is_unfinished_and_exits_nonzero(self):
-        # The helper's own stop limit (120 s shipped, 2 s in this rig) is separate from the raw store limit:
-        # a conversion still running past it does not hold the helper -- it leaves non-zero with the
-        # unfinished work reported (the outcome had not landed yet); in-process the conversion itself is
-        # still finished, never cut off mid-write.
+        # Observe the actual child and its owning session, even if the result lands after the last line.
         script = self._sleeping_converter()
-        with mock.patch.dict(os.environ, {'GL_RX_FAKEFF_SLEEP': '8'}):
+        children, sessions = [], []
+        stop = ReceiveSession.stop
+
+        def remember(session, wait):
+            sessions.append(session)
+            stop(session, wait)
+
+        def launch(*a, **k):
+            child = StandInPopen(*a, **k)
+            children.append(child)
+            return child
+
+        with mock.patch.dict(os.environ, {'GL_RX_FAKEFF_SLEEP': '8'}), \
+                mock.patch.object(ReceiveSession, 'stop', remember), mock.patch('subprocess.Popen', launch):
             err, controls, box, thread = self.start(record=True, ffmpeg=script, stop_wait_s=2.0)
             self.assertIsNotNone(self.wait_line(err, lambda e: e['phase'] == 'live' and e['recording']),
                                  'the run never went live recording')
@@ -707,16 +818,66 @@ class RunOutcomes(unittest.TestCase):
             self.assertLess(time.monotonic() - t0, 5.0)     # it left at its own limit, not the conversion's
             self.assertEqual(box['code'], gl_receive.EXIT_PROBLEM)
             final = receive_events(err)[-1]
-            self.assertEqual(final['recordings'], [])       # the outcome had not landed yet
             self.assertTrue(any('unfinished work' in e['text'] for e in events_of(err, 'log')))
-            ended = types.SimpleNamespace(running=lambda: False)
-            self.assertTrue(gl_receive.unfinished(ended))   # the converter really was still at work
-            self.assertTrue(wait_event(lambda: not gl_receive.unfinished(ended)), 'the finisher never ended')
+            child, = children
+            self.assertIsNotNone(child.returncode)
+            self.assertNotEqual(child.returncode, 0)
+            self.assertTrue(wait_event(lambda: not gl_receive.unfinished(sessions[0])))
+            row, = sessions[0].snapshot()['recordings']
+            self.assertIn(final['recordings'], ([], [row]))
+            self.assertEqual(row['result'], 'failed')
+            self.assertIn('cancelled', row['detail'])
+            self.assertGreater(Path(row['file']).stat().st_size, 0)
             thread.join(30)
             self.assertFalse(thread.is_alive())
-        mp4s = list(Path(self.folder).glob('*.mp4'))        # the conversion still completed afterwards
-        self.assertEqual(len(mp4s), 1)
-        self.assertTrue(mp4s[0].read_bytes().startswith(b'MP4-SIM'))
+        self.assertEqual(list(Path(self.folder).glob('*.mp4')), [])
+
+    def test_a_failed_session_start_still_closes_the_pipe(self):
+        args = gl_receive.parse_cli([])
+        pipes = []
+        close = gl_receive.UnitPipe.close
+
+        def remember(pipe):
+            close(pipe)
+            pipes.append(pipe)
+
+        with mock.patch.object(gl_receive.UnitPipe, 'close', remember), \
+                mock.patch.object(ReceiveSession, 'start', side_effect=RuntimeError('no thread')), \
+                self.assertRaisesRegex(RuntimeError, 'no thread'):
+            gl_receive.run(args, Output(), None, types.SimpleNamespace(name='fake'), None, gl_receive.Controls())
+        pipe, = pipes
+        self.assertFalse(pipe._thread.is_alive())
+
+    def test_stop_does_not_wait_for_a_manual_open_on_the_control_thread(self):
+        self.disk.create_gate.clear()
+        err, controls, box, thread = self.start(stop_wait_s=.3)
+        try:
+            self.assertIsNotNone(self.wait_line(err, lambda e: e['phase'] == 'live'))
+            controls.record(True)
+            self.assertTrue(self.disk.create_entered.wait(3))
+            controls.request_stop()
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(box['code'], gl_receive.EXIT_PROBLEM)
+            self.assertFalse(any(e['recording'] for e in receive_events(err)))
+        finally:
+            self.disk.release()
+            self.stop_run(controls, thread)
+        self.assertTrue(wait_event(lambda: self.disk.files and self.disk.files[0].closed))
+
+    def test_foreign_workers_do_not_own_this_run(self):
+        release = threading.Event()
+        worker = threading.Thread(name='recv-finish', target=release.wait, args=(10,))
+        worker.start()
+        try:
+            err, controls, box, thread = self.start()
+            self.assertIsNotNone(self.wait_line(err, lambda e: e['phase'] == 'live'))
+            self.stop_run(controls, thread)
+            self.assertTrue(worker.is_alive())
+            self.assertEqual(box['code'], gl_receive.EXIT_OK)
+        finally:
+            release.set()
+            worker.join()
 
     def test_stuck_storage_at_the_stop_fails_on_time_without_a_conversion_and_does_not_hold_stop(self):
         # The 5 s limit applies to storing and closing the raw: storage that never answers fails the
@@ -851,6 +1012,18 @@ class Consent(unittest.TestCase):
             code = gl_receive.main(argv + ['--folder', tmp], events=gl_events.Emitter(stream=err))
         return code, err, (pydeps, guard, choose, run)
 
+    def test_problem_exit_does_not_claim_a_completed_stop(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gl_receive.gl_backend, 'prime_libusb'), \
+                mock.patch.object(gl_receive, 'take_guard', return_value=mock.Mock()), \
+                mock.patch.object(gl_receive, 'signal', mock.MagicMock()), \
+                mock.patch.object(gl_receive, 'choose_source'), mock.patch.object(gl_receive, 'find_ffmpeg'), \
+                mock.patch.object(gl_receive, 'run', return_value=gl_receive.EXIT_PROBLEM):
+            code = gl_receive.main(['--consent-service-mode', '--folder', tmp], events=gl_events.Emitter(stream=err))
+        self.assertEqual(code, gl_receive.EXIT_PROBLEM)
+        self.assertEqual(events_of(err, 'exit')[-1]['code'], code)
+        self.assertNotIn('Receiver stopped.', err.getvalue())
+
     def test_without_the_flag_nothing_starts(self):
         for argv in ([], ['--watch-parent'], ['--watch-parent', '--record']):
             code, err, touched = self.start(argv)
@@ -940,6 +1113,9 @@ class FakeServiceGoggles:
         self.commands, self.pushed, self.relays = [], [], []
         self.fed = 0
         self._remote = ''
+
+    def identity(self):
+        return 'fake', '1'
 
     def shell(self, cmd, timeout=30):
         self.commands.append(cmd)
@@ -1108,7 +1284,9 @@ class ServiceMode(unittest.TestCase):
         thread.join(30)
         self.assertFalse(thread.is_alive())
         warned = [e for e in events_of(self.err, 'receive') if e.get('tile_warning')]
-        self.assertEqual(len(warned), 1)                           # one incident: one status line, never repeated
+        self.assertGreater(len(warned), 1)
+        self.assertEqual({e['tile_warn_seq'] for e in warned}, {1})
+        self.assertEqual(len({e['tile_warning'] for e in warned}), 1)
         self.assertIn('may still be on', warned[0]['tile_warning'])
         tile_logs = [e['text'] for e in events_of(self.err, 'log') if e['text'].startswith('share tile:')]
         self.assertEqual(len(tile_logs), 1)                        # ... and one line on the command line (the log)
@@ -1118,21 +1296,55 @@ class ServiceMode(unittest.TestCase):
                                 share_switch.READ_COMMAND])        # never an OFF: the switch-on stayed unconfirmed
         self.assertEqual(goggles.tile, 1)
 
-    def test_the_tile_warning_rides_a_status_line_once_per_incident(self):
-        # the once-per-incident cell of gl_receive.status: repeated lines do not repeat the warning; a new incident
-        # (the pair's number, not its text) rides again, even after the user dismissed the first in the app
+    def test_the_tile_warning_repeats_with_its_incident_number(self):
         snap = {'phase': 'live', 'message': 'shell.rx_msg_live', 'detail': '', 'recording': False, 'record_file': '',
                 'folder': '/x', 'stats': {}, 'tile_warning': 'share tile: ... it may still be on', 'tile_warn_seq': 1}
         session = types.SimpleNamespace(snapshot=lambda: dict(snap))
         source, pipe = types.SimpleNamespace(via='adb', usb_problem=''), types.SimpleNamespace(dropped=0)
-        warned = [0]
-        self.assertEqual(gl_receive.status(session, source, pipe, warned)['tile_warning'], snap['tile_warning'])
-        for _ in range(3):
-            self.assertNotIn('tile_warning', gl_receive.status(session, source, pipe, warned))
-        snap['tile_warn_seq'] = 2                     # a second incident (the pending text is kept, never replaced)
-        self.assertEqual(gl_receive.status(session, source, pipe, warned)['tile_warning'], snap['tile_warning'])
-        snap['tile_warning'] = ''                     # dismissed / all off again: nothing rides
-        self.assertNotIn('tile_warning', gl_receive.status(session, source, pipe, warned))
+        for number, text in [(1, 'first'), (2, 'second')]:
+            snap.update(tile_warn_seq=number, tile_warning=text)
+            for _ in range(3):  # losing the first status leaves two copies with the same identity
+                line = gl_receive.status(session, source, pipe)
+                self.assertEqual((line['tile_warn_seq'], line['tile_warning']), (number, text))
+        snap['tile_warning'] = ''
+        self.assertNotIn('tile_warning', gl_receive.status(session, source, pipe))
+
+    def test_multiple_warnings_between_polls_keep_order_and_reasons(self):
+        from gui.recv.session import ReceiveSession
+        source = AdbLiveSource(find=lambda: None, switch_share=False)
+        session = ReceiveSession(source, folder=self.folder)
+        pipe = types.SimpleNamespace(dropped=0)
+        source._tile_warn('first')
+        source._tile_warn('second')
+        for n in range(3):
+            line = gl_receive.status(session, source, pipe)
+            self.assertEqual((line['tile_warn_seq'], line['tile_warning']), (2, 'second'))
+            gl_receive.emit_status(self.events, source, line)
+        copies = events_of(self.err, 'tile_warning')
+        self.assertEqual([(e['tile_warn_seq'], e['tile_warning']) for e in copies],
+                         [(1, 'first'), (1, 'first'), (2, 'second'), (2, 'second')])
+
+    def test_first_warning_at_final_close_does_not_depend_on_final_status(self):
+        goggles = FakeServiceGoggles(make_units(1), self.want, off_ok=False)
+        source = self.choose(self.already, FakeAdb('/app/bin/adb', service=True), goggles)
+        args = gl_receive.parse_cli(['--folder', self.folder])
+        end = time.monotonic() + 5
+
+        def stop_when_live(_seconds):
+            if goggles.fed or time.monotonic() >= end:
+                self.controls.request_stop()
+            time.sleep(0.01)
+
+        gl_receive.run(args, Output(), self.events, source, None, self.controls, sleep=stop_when_live)
+        warnings = [e for e in events_of(self.err, 'receive') if e.get('tile_warning')]
+        self.assertEqual(len(warnings), 1)
+        copies = events_of(self.err, 'tile_warning')
+        self.assertEqual(len(copies), 2)
+        for copy in copies:
+            self.assertEqual(copy['tile_warn_seq'], warnings[0]['tile_warn_seq'])
+            self.assertEqual(copy['tile_warning'], warnings[0]['tile_warning'])
+            self.assertIn('switching it back off failed', copy['tile_warning'])
+            self.assertNotIn('recordings', copy)
 
     def test_the_tile_commands_are_exactly_the_fixed_ones(self):
         goggles = FakeServiceGoggles([], self.want, tile=0)

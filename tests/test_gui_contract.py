@@ -40,9 +40,10 @@ PLANNED = {
                'clean_up': '(self)', 'retry_restore': '(self)', 'more': '(self)', 'report_context': '(self)',
                'snapshot': '(self)'},
     'moves': {'state': '(self)', 'hide_card': '(self)', 'open': '(self, kind)', 'news': '(self, lang)'},   # 1.10.0
+    'argates': {'state': "(self, lang='en')", 'hide_card': '(self)', 'open': "(self, kind, lang='en')"},    # 1.10.3
     'receive': {'state': '(self)', 'start': '(self, opts)', 'stop': '(self)', 'record': '(self, on)',   # 181-recv
                 'setup_network': '(self)', 'choose_folder': '(self)', 'open_folder': '(self)',
-                'dismiss_tile_warning': '(self)'},   # gl-wp3-fix1 (T5): the share-tile warning's Dismiss button
+                'dismiss_tile_warning': '(self, number=None)'},   # gl-wp3-fix1 (T5): the share-tile warning's Dismiss button
 }
 SESSION = {'run_session': '(self, kind, options)', 'clean_stop': '(self, reason)', 'busy': '(self)'}
 
@@ -105,7 +106,7 @@ def test_manifest_screens_match_the_shell_sections():
     m = json.loads((ROOT / 'gui' / 'ui' / 'manifest.json').read_text(encoding='utf-8'))
     shell = (ROOT / 'gui' / 'ui' / 'shell.html').read_text(encoding='utf-8')
     ids = [s['id'] for s in m['screens']]
-    assert len(ids) == 11 and len(set(ids)) == 11            # lane D (lead 25): + sim, community; 1.10.0: + moves
+    assert len(ids) == 12 and len(set(ids)) == 12            # lane D: + sim, community; 1.10.0: + moves; 1.10.3: + argates
     for s in m['screens']:
         assert f'id="scr-{s["id"]}"' in shell and f'data-nav="{s["id"]}"' in shell
         assert s['lane'] in ('A', 'B', 'C', 'D') and s['file'].startswith('screens/')

@@ -18,6 +18,7 @@
               n3_stream: function(){ starts.push(Array.from(arguments)); return Promise.resolve({ok: false, error: {code: 'x', text: 'stopped here by the test'}}); }},
     update: {state: () => ok({newer: false})},
     report: {build: () => ok({ticked: [], groups: {}, preview: '', sha256: 'x', summary: []})},
+    argates: {state: () => ok({card: false, link: 'https://example.invalid/', guide: 'https://example.invalid/g', paste: 'x'}), open: () => ok(), hide_card: () => ok()},
     moves: {state: () => ok({card: false}), news: () => ok({items: []}), open: () => ok(), hide_card: () => ok()},
     sim: {links: () => ok({links: {}}), state: () => ok({})},
     community: {feed: () => ok({source: 'snapshot', generated: '', author: {name: 'x', login: 'x', url: '', about: ''},
