@@ -117,6 +117,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.port == ep.EP_PORT:
         p.error('port %d is the goggles port: this client must never reach real goggles' % ep.EP_PORT)
+    if args.fps <= 0:
+        p.error('--fps must be greater than 0')
     sw, sh = (int(v) for v in args.stream.lower().split('x'))
     views = {}
 
