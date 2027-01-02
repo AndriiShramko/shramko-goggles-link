@@ -28,6 +28,7 @@ struct ReceiveTab: View {
             }
             picture
             controls
+            RecordingResults(status: receiver.status, interrupted: receiver.endedBadly)
             if let line = statusText {
                 line.font(.callout).fixedSize(horizontal: false, vertical: true)
             }
@@ -187,6 +188,12 @@ struct ReceiveTab: View {
         if status.message == "record_incomplete" {
             return Text("Recording is incomplete: \(status.detail)")
         }
+        if let detail = status.checkedSummary {
+            return Text("MP4 saved and playback verified. Recording completeness is unknown. \(detail)")
+        }
+        if status.message == "record_unknown" {
+            return Text("Recording completeness unknown: \(status.detail)")
+        }
         if status.phase == .error {
             if status.message == "busy" {
                 return Text("Another Goggles Link session is using the goggles. Stop it first.")
@@ -327,5 +334,81 @@ struct ChipFace<Content: View>: View {
         .frame(height: 30)
         .background(Theme.chipFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .contentShape(Rectangle())
+    }
+}
+
+// The helper only includes this sentence after checking the published MP4.
+private let checkedPrefix = "MP4 saved and playback verified. Recording completeness is unknown. "
+
+extension RecordingOutcome {
+    var checkedReason: String? {
+        guard result == "unknown", file.hasSuffix(".unknown.mp4"), detail.hasPrefix(checkedPrefix) else {
+            return nil
+        }
+        return String(detail.dropFirst(checkedPrefix.count))
+    }
+}
+
+extension ReceiveStatus {
+    var checkedSummary: String? {
+        // A newer recording can already own recordFile. Match the pinned row instead.
+        guard message == "record_unknown", detail.hasPrefix(checkedPrefix),
+              recordings.contains(where: { row in
+                  row.checkedReason != nil && detail.hasPrefix(row.detail + " File: " + row.file)
+              }) else { return nil }
+        return String(detail.dropFirst(checkedPrefix.count))
+    }
+}
+
+/// One row per entry, even when two entries have identical text or no path.
+struct RecordingResults: View {
+    let status: ReceiveStatus
+    let interrupted: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !status.folder.isEmpty {
+                Text("Recording folder").font(.callout.bold())
+                Text(verbatim: status.folder)
+            }
+            if interrupted && !status.recordFile.isEmpty &&
+                !status.recordings.contains(where: { $0.file == status.recordFile }) {
+                Text("Last reported file").font(.callout.bold())
+                Text(verbatim: status.recordFile)
+            }
+            ForEach(status.recordings.indices, id: \.self) { index in
+                let row = status.recordings[index]
+                VStack(alignment: .leading, spacing: 3) {
+                    Divider()
+                    if row.checkedReason != nil {
+                        Text("MP4 saved and playback verified. Recording completeness is unknown.").font(.callout.bold())
+                    } else {
+                        label(row.result).font(.callout.bold())
+                    }
+                    if !row.file.isEmpty {
+                        Text(verbatim: row.file).font(.callout.monospaced())
+                    }
+                    let reason = row.checkedReason ?? row.detail
+                    if !reason.isEmpty {
+                        Text(verbatim: reason).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    private func label(_ result: String) -> Text {
+        switch result {
+        case "saved": Text("Saved")
+        case "incomplete": Text("Incomplete")
+        case "unknown": Text("Completeness unknown")
+        case "failed": Text("Failed")
+        case "refused": Text("Recording refused")
+        case "empty": Text("No video recorded")
+        default: Text("Result unavailable")
+        }
     }
 }
