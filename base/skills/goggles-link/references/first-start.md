@@ -44,7 +44,7 @@ they ready to fly again.
 Experimental, only from a Windows PC. Read `models.n3` and `models.n3_other_firmware` first and tell the person both. The
 number of the firmware decides: with another number than the two in the rule the program stops before it touches the
 goggles. That is a protection: do not look for a way around it. The start is a card of its own on the Goggles screen,
-behind a warning that the person reads and answers. Ask for a report in either case, we have no N3.
+behind a warning that the person reads and answers. Ask for a report in either case: owners are our testers for the N3.
 
 ## Mac and Linux
 

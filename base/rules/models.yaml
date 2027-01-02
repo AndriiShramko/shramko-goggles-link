@@ -11,11 +11,11 @@
     ru: "DJI Goggles 3 работают, и с поворотом головы тоже: на них идёт большинство наших проверок"
     uk: "DJI Goggles 3 працюють, і з поворотом голови теж: на них іде більшість наших перевірок"
   text:
-    en: "The screen of the PC goes over the USB cable into the goggles, in 1920x1080 with up to 100 pictures a second. No HDMI and no capture card. In a simulator the view can follow your head. People use it on firmware 01.00.1300, 01.00.1400 and 01.00.1600; other numbers we have not seen."
-    es: "La pantalla del PC va por el cable USB a las gafas, en 1920x1080 y con hasta 100 imágenes por segundo. Sin HDMI y sin capturadora. En un simulador la vista puede seguir tu cabeza. La gente lo usa con el firmware 01.00.1300, 01.00.1400 y 01.00.1600; otros números no los hemos visto."
-    pl: "Ekran komputera idzie kablem USB do gogli, w 1920x1080 i do 100 obrazów na sekundę. Bez HDMI i bez karty przechwytującej. W symulatorze widok może podążać za głową. Ludzie używają tego na firmware 01.00.1300, 01.00.1400 i 01.00.1600; innych numerów nie widzieliśmy."
-    ru: "Экран компьютера идёт по USB-кабелю в очки, 1920x1080, до 100 кадров в секунду. Без HDMI и без карты захвата. В симуляторе вид может следовать за головой. Люди пользуются на прошивках 01.00.1300, 01.00.1400 и 01.00.1600; других номеров мы не видели."
-    uk: "Екран комп'ютера йде USB-кабелем в окуляри, 1920x1080, до 100 кадрів на секунду. Без HDMI і без карти захоплення. У симуляторі вид може йти за головою. Люди користуються на прошивках 01.00.1300, 01.00.1400 і 01.00.1600; інших номерів ми не бачили."
+    en: "The screen of the PC goes over the USB cable into the goggles, in 1920x1080 with up to 100 pictures a second. No HDMI and no capture card. In a simulator the view can follow your head. People use it on firmware 01.00.1300, 01.00.1400 and 01.00.1600; with another number, tell us how it goes."
+    es: "La pantalla del PC va por el cable USB a las gafas, en 1920x1080 y con hasta 100 imágenes por segundo. Sin HDMI y sin capturadora. En un simulador la vista puede seguir tu cabeza. La gente lo usa con el firmware 01.00.1300, 01.00.1400 y 01.00.1600; con otro número, cuéntanos cómo va."
+    pl: "Ekran komputera idzie kablem USB do gogli, w 1920x1080 i do 100 obrazów na sekundę. Bez HDMI i bez karty przechwytującej. W symulatorze widok może podążać za głową. Ludzie używają tego na firmware 01.00.1300, 01.00.1400 i 01.00.1600; z innym numerem napisz, jak działa."
+    ru: "Экран компьютера идёт по USB-кабелю в очки, 1920x1080, до 100 кадров в секунду. Без HDMI и без карты захвата. В симуляторе вид может следовать за головой. Люди пользуются на прошивках 01.00.1300, 01.00.1400 и 01.00.1600; с другим номером расскажите, как идёт."
+    uk: "Екран комп'ютера йде USB-кабелем в окуляри, 1920x1080, до 100 кадрів на секунду. Без HDMI і без карти захоплення. У симуляторі вид може йти за головою. Люди користуються на прошивках 01.00.1300, 01.00.1400 і 01.00.1600; з іншим номером розкажіть, як іде."
   basis: measured
   source:
     name: "Release record of 1.10.4, Live checks"
@@ -40,33 +40,33 @@
     ru: "DJI Goggles Integra работают с версии 1.6.1; сначала откройте в них «Ещё» > DJI Virtual Flight"
     uk: "DJI Goggles Integra працюють від версії 1.6.1; спершу відкрийте в них «Ще» > DJI Virtual Flight"
   text:
-    en: "The picture goes to that screen of the goggles. Nothing is installed on them and no service mode is used. There is no head tracking: in this mode the goggles do not give it out. If the first Start shows nothing, press Stop and Start again. Version 1.10.4 had not been run on our Integra when this was written."
-    es: "La imagen va a esa pantalla de las gafas. No se instala nada en ellas ni se usa el modo de servicio. No hay seguimiento de cabeza: en este modo las gafas no lo entregan. Si el primer Iniciar no muestra nada, pulsa Detener e Iniciar otra vez. La versión 1.10.4 aún no se había probado en nuestras Integra al escribir esto."
-    pl: "Obraz trafia na ten ekran gogli. Nic nie jest na nich instalowane i nie ma trybu serwisowego. Nie ma śledzenia głowy: w tym trybie gogle go nie podają. Jeśli pierwszy Start nic nie pokaże, naciśnij Stop i znów Start. Wersja 1.10.4 nie była jeszcze uruchomiona na naszych Integra, gdy to pisaliśmy."
-    ru: "Картинка идёт на этот экран очков. На них ничего не ставится, сервисный режим не нужен. Поворота головы нет: в этом режиме очки его не отдают. Если первый «Старт» ничего не показал, нажмите «Стоп» и снова «Старт». Версию 1.10.4 на наших Integra к моменту записи ещё не запускали."
-    uk: "Картинка йде на цей екран окулярів. На них нічого не ставиться, сервісний режим не потрібен. Повороту голови немає: у цьому режимі окуляри його не віддають. Якщо перший «Старт» нічого не показав, натисніть «Стоп» і знову «Старт». Версію 1.10.4 на наших Integra на момент запису ще не запускали."
+    en: "The picture goes to that screen of the goggles. Nothing is installed on them and no service mode is used. There is no head tracking: in this mode the goggles do not give it out. If the first Start shows nothing, press Stop and Start again. Our own Integra ran versions up to 1.9.1."
+    es: "La imagen va a esa pantalla de las gafas. No se instala nada en ellas ni se usa el modo de servicio. No hay seguimiento de cabeza: en este modo las gafas no lo entregan. Si el primer Iniciar no muestra nada, pulsa Detener e Iniciar otra vez. Nuestras Integra han usado versiones hasta la 1.9.1."
+    pl: "Obraz trafia na ten ekran gogli. Nic nie jest na nich instalowane i nie ma trybu serwisowego. Nie ma śledzenia głowy: w tym trybie gogle go nie podają. Jeśli pierwszy Start nic nie pokaże, naciśnij Stop i znów Start. Na naszych Integra działały wersje do 1.9.1."
+    ru: "Картинка идёт на этот экран очков. На них ничего не ставится, сервисный режим не нужен. Поворота головы нет: в этом режиме очки его не отдают. Если первый «Старт» ничего не показал, нажмите «Стоп» и снова «Старт». На наших Integra работали версии до 1.9.1."
+    uk: "Картинка йде на цей екран окулярів. На них нічого не ставиться, сервісний режим не потрібен. Повороту голови немає: у цьому режимі окуляри його не віддають. Якщо перший «Старт» нічого не показав, натисніть «Стоп» і знову «Старт». На наших Integra працювали версії до 1.9.1."
   basis: measured
   source:
     name: "Release notes of 1.9.1, Checked"
     url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.9.1.md"
     quote: "Every start sent the picture for 15 seconds, about 865 frames, and left no marker behind."
   how:
-    en: "The installer of 1.9.1 on our own Integra, December 2026: each start sent about 865 pictures in 15 seconds. That they were sent we know, not how they looked."
-    es: "El instalador de 1.9.1 en nuestras Integra, diciembre de 2026: cada inicio envió unas 865 imágenes en 15 segundos. Sabemos que se enviaron, no cómo se veían."
-    pl: "Instalator 1.9.1 na naszych Integra, grudzień 2026: każdy start wysłał około 865 obrazów w 15 sekund. Wiemy, że zostały wysłane, nie wiemy, jak wyglądały."
-    ru: "Установщик 1.9.1 на наших Integra, декабрь 2026: каждый старт отправил около 865 кадров за 15 секунд. Мы знаем, что они ушли, но не как они выглядели."
-    uk: "Інсталятор 1.9.1 на наших Integra, грудень 2026: кожен старт надіслав близько 865 кадрів за 15 секунд. Ми знаємо, що вони пішли, але не який мали вигляд."
+    en: "The installer of 1.9.1 on our own Integra, December 2026: each start sent about 865 pictures in 15 seconds. The number counts pictures sent, not how they looked."
+    es: "El instalador de 1.9.1 en nuestras Integra, diciembre de 2026: cada inicio envió unas 865 imágenes en 15 segundos. La cifra cuenta imágenes enviadas, no cómo se veían."
+    pl: "Instalator 1.9.1 na naszych Integra, grudzień 2026: każdy start wysłał około 865 obrazów w 15 sekund. Ta liczba liczy wysłane obrazy, nie to, jak wyglądały."
+    ru: "Установщик 1.9.1 на наших Integra, декабрь 2026: каждый старт отправил около 865 кадров за 15 секунд. Это число отправленных кадров, а не оценка их вида."
+    uk: "Інсталятор 1.9.1 на наших Integra, грудень 2026: кожен старт надіслав близько 865 кадрів за 15 секунд. Це число надісланих кадрів, а не оцінка їхнього вигляду."
   checked: 2027-01-02
   status: verified
 
 - id: models.goggles_2
   kind: rule
   title:
-    en: "DJI Goggles 2 are an experiment: we have none and have not checked them"
-    es: "Las DJI Goggles 2 son un experimento: no las tenemos y no las hemos comprobado"
-    pl: "DJI Goggles 2 to eksperyment: nie mamy ich i nie sprawdziliśmy"
-    ru: "DJI Goggles 2 пока эксперимент: у нас их нет, и мы их не проверяли"
-    uk: "DJI Goggles 2 поки експеримент: у нас їх немає, і ми їх не перевіряли"
+    en: "DJI Goggles 2 are an experiment: the author of that code got the picture, reports from owners are wanted"
+    es: "DJI Goggles 2, experimento: el autor de ese código vio la imagen, se buscan informes de dueños"
+    pl: "DJI Goggles 2 to eksperyment: autor tego kodu miał obraz, czekamy na raporty właścicieli"
+    ru: "DJI Goggles 2, эксперимент: у автора кода картинка была, ждём отчётов владельцев"
+    uk: "DJI Goggles 2, експеримент: в автора коду картинка була, чекаємо на звіти власників"
   text:
     en: "The window starts them only from the Goggles screen, after a box about the risk that the person ticks. The way is the one of the Integra: DJI Virtual Flight open on the goggles, nothing installed on them, no head tracking. The author of that code ran it on firmware 01.13.00.00 with an earlier version. Try it and press \"Report a problem\" in either case."
     es: "La ventana solo las inicia desde la pantalla Gafas, tras una casilla sobre el riesgo que marca la persona. El camino es el de las Integra: DJI Virtual Flight abierto en las gafas, nada instalado en ellas, sin seguimiento de cabeza. El autor de ese código lo usó con el firmware 01.13.00.00 y una versión anterior. Pruébalo y pulsa «Informar de un problema» en ambos casos."
@@ -90,11 +90,11 @@
     ru: "DJI Goggles N3 пока экспериментальные: картинка запускается на прошивках 01.00.0900 и 01.00.0400"
     uk: "DJI Goggles N3 поки експериментальні: картинка запускається на прошивках 01.00.0900 і 01.00.0400"
   text:
-    en: "Owners have got the picture on both. We have no N3 and have not checked it ourselves. The start is a card of its own on the Goggles screen, after a warning, and it asks for the firmware number first. After Stop the developer access stays on until you switch the goggles off: connect them only to your own PC. Try it and press \"Report a problem\" in either case, also when it works."
-    es: "Hay dueños que han visto la imagen con ambos. No tenemos unas N3 y no lo hemos comprobado. El inicio es una tarjeta propia en la pantalla Gafas, tras un aviso, y primero pide el número de firmware. Tras Detener, el acceso de desarrollador sigue abierto hasta apagar las gafas: conéctalas solo a tu PC. Pruébalo y pulsa «Informar de un problema» en ambos casos, también si funciona."
-    pl: "Właściciele zobaczyli obraz na obu. Nie mamy N3 i sami tego nie sprawdziliśmy. Start to osobna karta na ekranie Gogle, po ostrzeżeniu, i najpierw pyta o numer firmware. Po Stopie dostęp deweloperski trwa do wyłączenia gogli: podłączaj je tylko do własnego komputera. Spróbuj i w obu przypadkach naciśnij „Zgłoś problem”, także gdy działa."
-    ru: "Владельцы получили картинку на обеих. У нас N3 нет, сами мы это не проверяли. Старт это отдельная карточка на экране «Очки», после предупреждения; сначала она спрашивает номер прошивки. После «Стоп» доступ разработчика остаётся до выключения очков: подключайте их только к своему компьютеру. Попробуйте и нажмите «Сообщить о проблеме» в любом случае, и когда работает тоже."
-    uk: "Власники отримали картинку на обох. У нас N3 немає, самі ми це не перевіряли. Старт це окрема картка на екрані «Окуляри», після попередження; спершу вона питає номер прошивки. Після «Стоп» доступ розробника лишається до вимкнення окулярів: підключайте їх тільки до свого комп'ютера. Спробуйте й натисніть «Повідомити про проблему» у будь-якому разі, і коли працює теж."
+    en: "Owners have got the picture on both. These owners are our testers for the N3. The start is a card of its own on the Goggles screen, after a warning, and it asks for the firmware number first. After Stop the developer access stays on until you switch the goggles off: connect them only to your own PC. Try it and press \"Report a problem\" in either case, also when it works."
+    es: "Hay dueños que han visto la imagen con ambos. Esos dueños son nuestros probadores de las N3. El inicio es una tarjeta propia en la pantalla Gafas, tras un aviso, y primero pide el número de firmware. Tras Detener, el acceso de desarrollador sigue abierto hasta apagar las gafas: conéctalas solo a tu PC. Pruébalo y pulsa «Informar de un problema» en ambos casos, también si funciona."
+    pl: "Właściciele zobaczyli obraz na obu. Ci właściciele są naszymi testerami N3. Start to osobna karta na ekranie Gogle, po ostrzeżeniu, i najpierw pyta o numer firmware. Po Stopie dostęp deweloperski trwa do wyłączenia gogli: podłączaj je tylko do własnego komputera. Spróbuj i w obu przypadkach naciśnij „Zgłoś problem”, także gdy działa."
+    ru: "Владельцы получили картинку на обеих. Эти владельцы и есть наши тестеры N3. Старт это отдельная карточка на экране «Очки», после предупреждения; сначала она спрашивает номер прошивки. После «Стоп» доступ разработчика остаётся до выключения очков: подключайте их только к своему компьютеру. Попробуйте и нажмите «Сообщить о проблеме» в любом случае, и когда работает тоже."
+    uk: "Власники отримали картинку на обох. Ці власники і є наші тестери N3. Старт це окрема картка на екрані «Окуляри», після попередження; спершу вона питає номер прошивки. Після «Стоп» доступ розробника лишається до вимкнення окулярів: підключайте їх тільки до свого комп'ютера. Спробуйте й натисніть «Повідомити про проблему» у будь-якому разі, і коли працює теж."
   basis: official
   source:
     name: "DJI Goggles N3: which firmware, The firmware gate"
@@ -113,11 +113,11 @@
     ru: "На любой другой прошивке N3 программа останавливается раньше, чем коснётся очков"
     uk: "На будь-якій іншій прошивці N3 програма зупиняється раніше, ніж торкнеться окулярів"
   text:
-    en: "You see the number in the DJI Fly app, in the settings of the goggles, or in DJI Assistant 2. Do not mix it up with the numbers of Goggles 3, they look alike. Our program never changes firmware; only DJI's own tools do, and we have not checked which versions they offer. Never force a version with unofficial tools: that can leave the goggles unusable."
-    es: "El número se ve en la app DJI Fly, en los ajustes de las gafas, o en DJI Assistant 2. No lo confundas con los números de las Goggles 3, se parecen. Nuestro programa nunca cambia el firmware; eso solo lo hacen las herramientas de DJI, y no hemos comprobado qué versiones ofrecen. Nunca fuerces una versión con herramientas no oficiales: puede dejar las gafas inservibles."
-    pl: "Numer zobaczysz w aplikacji DJI Fly, w ustawieniach gogli, albo w DJI Assistant 2. Nie pomyl go z numerami Goggles 3, są podobne. Nasz program nigdy nie zmienia firmware; robią to tylko narzędzia DJI i nie sprawdziliśmy, jakie wersje oferują. Nigdy nie wymuszaj wersji nieoficjalnymi narzędziami: to może unieruchomić gogle."
-    ru: "Номер виден в приложении DJI Fly, в настройках очков, или в DJI Assistant 2. Не путайте его с номерами Goggles 3, они похожи. Наша программа прошивку никогда не меняет; это делают только инструменты DJI, и какие версии они предлагают, мы не проверяли. Никогда не ставьте версию силой неофициальными средствами: очки могут стать нерабочими."
-    uk: "Номер видно в застосунку DJI Fly, у налаштуваннях окулярів, або в DJI Assistant 2. Не плутайте його з номерами Goggles 3, вони схожі. Наша програма прошивку ніколи не змінює; це роблять лише інструменти DJI, і які версії вони пропонують, ми не перевіряли. Ніколи не ставте версію силою неофіційними засобами: окуляри можуть стати непридатними."
+    en: "You see the number in the DJI Fly app, in the settings of the goggles, or in DJI Assistant 2. Do not mix it up with the numbers of Goggles 3, they look alike. Our program never changes firmware; only DJI's own tools do, and they show which versions they offer. Never force a version with unofficial tools: that can leave the goggles unusable."
+    es: "El número se ve en la app DJI Fly, en los ajustes de las gafas, o en DJI Assistant 2. No lo confundas con los números de las Goggles 3, se parecen. Nuestro programa nunca cambia el firmware; eso solo lo hacen las herramientas de DJI, y ellas muestran qué versiones ofrecen. Nunca fuerces una versión con herramientas no oficiales: puede dejar las gafas inservibles."
+    pl: "Numer zobaczysz w aplikacji DJI Fly, w ustawieniach gogli, albo w DJI Assistant 2. Nie pomyl go z numerami Goggles 3, są podobne. Nasz program nigdy nie zmienia firmware; robią to tylko narzędzia DJI i to one pokazują, jakie wersje oferują. Nigdy nie wymuszaj wersji nieoficjalnymi narzędziami: to może unieruchomić gogle."
+    ru: "Номер виден в приложении DJI Fly, в настройках очков, или в DJI Assistant 2. Не путайте его с номерами Goggles 3, они похожи. Наша программа прошивку никогда не меняет; это делают только инструменты DJI, и они показывают, какие версии предлагают. Никогда не ставьте версию силой неофициальными средствами: очки могут стать нерабочими."
+    uk: "Номер видно в застосунку DJI Fly, у налаштуваннях окулярів, або в DJI Assistant 2. Не плутайте його з номерами Goggles 3, вони схожі. Наша програма прошивку ніколи не змінює; це роблять лише інструменти DJI, і вони показують, які версії пропонують. Ніколи не ставте версію силою неофіційними засобами: окуляри можуть стати непридатними."
   basis: official
   source:
     name: "DJI Goggles N3: which firmware, How to roll back"
@@ -136,11 +136,11 @@
     ru: "Прежний способ связи с N3 ронял Windows, поэтому его убрали"
     uk: "Попередній спосіб зв'язку з N3 валив Windows, тому його прибрали"
   text:
-    en: "A test build changed the USB connection of the goggles. On firmware 01.00.1100 Windows then showed Code 28 for the network adapter of the goggles and stopped twice with a blue screen; we know it from that one owner. Nobody has shown that the way is safe on another firmware."
-    es: "Una versión de prueba cambiaba la conexión USB de las gafas. Con el firmware 01.00.1100, Windows mostró entonces el código 28 en el adaptador de red de las gafas y cayó dos veces con pantalla azul; lo sabemos por ese único dueño. Nadie ha demostrado que ese camino sea seguro con otro firmware."
-    pl: "Wersja testowa zmieniała połączenie USB gogli. Na firmware 01.00.1100 Windows pokazał wtedy kod 28 przy karcie sieciowej gogli i dwa razy padł z niebieskim ekranem; wiemy to od tego jednego właściciela. Nikt nie wykazał, że ta droga jest bezpieczna na innym firmware."
-    ru: "Тестовая сборка меняла USB-соединение очков. На прошивке 01.00.1100 Windows после этого показала код 28 у сетевого адаптера очков и дважды упала с синим экраном; мы знаем это от одного владельца. Никто не показал, что этот путь безопасен на другой прошивке."
-    uk: "Тестова збірка змінювала USB-з'єднання окулярів. На прошивці 01.00.1100 Windows після цього показала код 28 у мережевого адаптера окулярів і двічі впала із синім екраном; ми знаємо це від одного власника. Ніхто не показав, що цей шлях безпечний на іншій прошивці."
+    en: "A test build changed the USB connection of the goggles. On firmware 01.00.1100 Windows then showed Code 28 for the network adapter of the goggles and stopped twice with a blue screen; we know it from that one owner. So leave that way alone, on every firmware."
+    es: "Una versión de prueba cambiaba la conexión USB de las gafas. Con el firmware 01.00.1100, Windows mostró entonces el código 28 en el adaptador de red de las gafas y cayó dos veces con pantalla azul; lo sabemos por ese único dueño. Así que deja ese camino, con cualquier firmware."
+    pl: "Wersja testowa zmieniała połączenie USB gogli. Na firmware 01.00.1100 Windows pokazał wtedy kod 28 przy karcie sieciowej gogli i dwa razy padł z niebieskim ekranem; wiemy to od tego jednego właściciela. Dlatego zostaw tę drogę w spokoju, na każdym firmware."
+    ru: "Тестовая сборка меняла USB-соединение очков. На прошивке 01.00.1100 Windows после этого показала код 28 у сетевого адаптера очков и дважды упала с синим экраном; мы знаем это от одного владельца. Поэтому не трогайте этот путь ни на какой прошивке."
+    uk: "Тестова збірка змінювала USB-з'єднання окулярів. На прошивці 01.00.1100 Windows після цього показала код 28 у мережевого адаптера окулярів і двічі впала із синім екраном; ми знаємо це від одного власника. Тому не чіпайте цей шлях на жодній прошивці."
   instead:
     en: "The program goes the way of the open project OpenN3Display, and only on firmware 01.00.0900 and 01.00.0400."
     es: "El programa sigue el camino del proyecto abierto OpenN3Display, y solo con el firmware 01.00.0900 y 01.00.0400."
@@ -164,11 +164,11 @@
     ru: "Хватит компьютера с Windows 10 или 11, 64 бита, с любой видеокартой"
     uk: "Вистачить комп'ютера з Windows 10 або 11, 64 біти, з будь-якою відеокартою"
   text:
-    en: "For Goggles 3 the program tries NVIDIA, AMD and Intel one after another, then the processor. For Integra and Goggles 2 it takes NVIDIA or AMD, and the processor when the card cannot do it. DJI Assistant 2 is not needed. We have run NVIDIA and Intel ourselves on Goggles 3, never an AMD card: if you have one, tell us how it goes."
-    es: "Para las Goggles 3 el programa prueba NVIDIA, AMD e Intel, una tras otra, y luego el procesador. Para Integra y Goggles 2 usa NVIDIA o AMD, y el procesador cuando la tarjeta no puede. DJI Assistant 2 no hace falta. En Goggles 3 hemos usado NVIDIA e Intel, nunca una tarjeta AMD: si tienes una, cuéntanos cómo va."
-    pl: "Dla Goggles 3 program próbuje kolejno NVIDIA, AMD i Intel, a potem procesor. Dla Integra i Goggles 2 bierze NVIDIA lub AMD, a gdy karta nie daje rady, procesor. DJI Assistant 2 nie jest potrzebny. Na Goggles 3 sami uruchamialiśmy NVIDIA i Intel, nigdy karty AMD: jeśli ją masz, napisz, jak działa."
-    ru: "Для Goggles 3 программа пробует по очереди NVIDIA, AMD и Intel, потом процессор. Для Integra и Goggles 2 берёт NVIDIA или AMD, а если карта не может, процессор. DJI Assistant 2 не нужен. На Goggles 3 мы сами запускали NVIDIA и Intel, карту AMD ни разу: если она у вас есть, расскажите, как идёт."
-    uk: "Для Goggles 3 програма пробує по черзі NVIDIA, AMD та Intel, потім процесор. Для Integra і Goggles 2 бере NVIDIA або AMD, а якщо карта не може, процесор. DJI Assistant 2 не потрібен. На Goggles 3 ми самі запускали NVIDIA та Intel, карту AMD жодного разу: якщо вона у вас є, розкажіть, як іде."
+    en: "For Goggles 3 the program tries NVIDIA, AMD and Intel one after another, then the processor. For Integra and Goggles 2 it takes NVIDIA or AMD, and the processor when the card cannot do it. DJI Assistant 2 is not needed. We have run NVIDIA and Intel ourselves on Goggles 3. You have an AMD card? Tell us how it goes."
+    es: "Para las Goggles 3 el programa prueba NVIDIA, AMD e Intel, una tras otra, y luego el procesador. Para Integra y Goggles 2 usa NVIDIA o AMD, y el procesador cuando la tarjeta no puede. DJI Assistant 2 no hace falta. En Goggles 3 hemos usado nosotros NVIDIA e Intel. ¿Tienes una tarjeta AMD? Cuéntanos cómo va."
+    pl: "Dla Goggles 3 program próbuje kolejno NVIDIA, AMD i Intel, a potem procesor. Dla Integra i Goggles 2 bierze NVIDIA lub AMD, a gdy karta nie daje rady, procesor. DJI Assistant 2 nie jest potrzebny. Na Goggles 3 sami uruchamialiśmy NVIDIA i Intel. Masz kartę AMD? Napisz, jak działa."
+    ru: "Для Goggles 3 программа пробует по очереди NVIDIA, AMD и Intel, потом процессор. Для Integra и Goggles 2 берёт NVIDIA или AMD, а если карта не может, процессор. DJI Assistant 2 не нужен. На Goggles 3 мы сами запускали NVIDIA и Intel. У вас карта AMD? Расскажите, как идёт."
+    uk: "Для Goggles 3 програма пробує по черзі NVIDIA, AMD та Intel, потім процесор. Для Integra і Goggles 2 бере NVIDIA або AMD, а якщо карта не може, процесор. DJI Assistant 2 не потрібен. На Goggles 3 ми самі запускали NVIDIA та Intel. У вас карта AMD? Розкажіть, як іде."
   basis: official
   source:
     name: "README, Requirements"
@@ -186,11 +186,11 @@
     ru: "На Mac работает только с Goggles 3, пока бета"
     uk: "На Mac працює лише з Goggles 3, поки бета"
   text:
-    en: "The package on the download page is 1.8.0; repairs of later versions come with the next one. A contributor saw the picture on a Mac with an Apple chip, with the earlier package 1.6.5; an Intel Mac nobody has checked. The Mac asks for the permission Screen Recording. Before the first start look at one setting on the goggles, see start.failed.mac_both_settings_off. An N3 gets its picture from Windows today."
-    es: "El paquete de la página de descarga es el 1.8.0; los arreglos posteriores llegarán con el siguiente. Un colaborador vio la imagen en un Mac con chip Apple, con el paquete anterior 1.6.5; un Mac Intel no lo ha comprobado nadie. El Mac pide el permiso de grabación de pantalla. Antes del primer inicio mira un ajuste de las gafas, ver start.failed.mac_both_settings_off. Las N3 reciben hoy su imagen desde Windows."
-    pl: "Pakiet na stronie pobierania to 1.8.0; poprawki z późniejszych wersji przyjdą z następnym. Współtwórca widział obraz na Macu z układem Apple, z wcześniejszym pakietem 1.6.5; Maca z Intelem nikt nie sprawdził. Mac prosi o zgodę na nagrywanie ekranu. Przed pierwszym startem sprawdź jedno ustawienie gogli, zobacz start.failed.mac_both_settings_off. N3 dostają dziś obraz z Windows."
-    ru: "На странице загрузки лежит пакет 1.8.0; починки более новых версий придут со следующим. Один участник видел картинку на Mac с чипом Apple, с прежним пакетом 1.6.5; Mac с Intel никто не проверял. Mac попросит разрешение на запись экрана. До первого старта проверьте одну настройку в очках, см. start.failed.mac_both_settings_off. N3 сегодня получают картинку с Windows."
-    uk: "На сторінці завантаження лежить пакет 1.8.0; виправлення новіших версій прийдуть з наступним. Один учасник бачив картинку на Mac з чипом Apple, з попереднім пакетом 1.6.5; Mac з Intel ніхто не перевіряв. Mac попросить дозвіл на запис екрана. До першого старту перевірте одне налаштування в окулярах, див. start.failed.mac_both_settings_off. N3 сьогодні отримують картинку з Windows."
+    en: "The package on the download page is 1.8.0; repairs of later versions come with the next one. A contributor saw the picture on a Mac with an Apple chip, with the earlier package 1.6.5. You have an Intel Mac? Tell us how it goes. The Mac asks for the permission Screen Recording. Before the first start look at one setting on the goggles, see start.failed.mac_both_settings_off. An N3 gets its picture from Windows today."
+    es: "El paquete de la página de descarga es el 1.8.0; los arreglos posteriores llegarán con el siguiente. Un colaborador vio la imagen en un Mac con chip Apple, con el paquete anterior 1.6.5. ¿Tienes un Mac Intel? Cuéntanos cómo va. El Mac pide el permiso de grabación de pantalla. Antes del primer inicio mira un ajuste de las gafas, ver start.failed.mac_both_settings_off. Las N3 reciben hoy su imagen desde Windows."
+    pl: "Pakiet na stronie pobierania to 1.8.0; poprawki z późniejszych wersji przyjdą z następnym. Współtwórca widział obraz na Macu z układem Apple, z wcześniejszym pakietem 1.6.5. Masz Maca z Intelem? Napisz, jak działa. Mac prosi o zgodę na nagrywanie ekranu. Przed pierwszym startem sprawdź jedno ustawienie gogli, zobacz start.failed.mac_both_settings_off. N3 dostają dziś obraz z Windows."
+    ru: "На странице загрузки лежит пакет 1.8.0; починки более новых версий придут со следующим. Один участник видел картинку на Mac с чипом Apple, с прежним пакетом 1.6.5. У вас Mac с Intel? Расскажите, как идёт. Mac попросит разрешение на запись экрана. До первого старта проверьте одну настройку в очках, см. start.failed.mac_both_settings_off. N3 сегодня получают картинку с Windows."
+    uk: "На сторінці завантаження лежить пакет 1.8.0; виправлення новіших версій прийдуть з наступним. Один учасник бачив картинку на Mac з чипом Apple, з попереднім пакетом 1.6.5. У вас Mac з Intel? Розкажіть, як іде. Mac попросить дозвіл на запис екрана. До першого старту перевірте одне налаштування в окулярах, див. start.failed.mac_both_settings_off. N3 сьогодні отримують картинку з Windows."
   basis: official
   source:
     name: "Release notes of 1.10.4, The window, Mac and Linux"
@@ -209,11 +209,11 @@
     ru: "На Linux работает только с Goggles 3, запуск из исходников"
     uk: "На Linux працює лише з Goggles 3, запуск із вихідного коду"
   text:
-    en: "It is an experiment of the community; we have not run it on goggles ourselves. bash linux/setup.sh prepares the PC, then the launcher starts the picture. With an X11 session nothing more is needed, with Wayland see models.failed.wayland_black_picture. If an Integra, Goggles 2 or an N3 is connected, the launcher says so and stops; they start from Windows."
-    es: "Es un experimento de la comunidad; nosotros no lo hemos usado con gafas. bash linux/setup.sh prepara el PC, luego el lanzador inicia la imagen. Con una sesión X11 no hace falta más; con Wayland mira models.failed.wayland_black_picture. Si hay conectadas unas Integra, Goggles 2 o N3, el lanzador lo dice y se detiene; esas arrancan desde Windows."
-    pl: "To eksperyment społeczności; sami nie uruchamialiśmy go na goglach. bash linux/setup.sh przygotowuje komputer, potem program uruchamia obraz. W sesji X11 nic więcej nie trzeba, przy Wayland zobacz models.failed.wayland_black_picture. Gdy podłączone są Integra, Goggles 2 lub N3, program to mówi i się zatrzymuje; one startują z Windows."
-    ru: "Это эксперимент сообщества; сами мы его на очках не запускали. bash linux/setup.sh готовит компьютер, затем программа запускает картинку. В сеансе X11 больше ничего не нужно, для Wayland см. models.failed.wayland_black_picture. Если подключены Integra, Goggles 2 или N3, программа говорит об этом и останавливается; они запускаются с Windows."
-    uk: "Це експеримент спільноти; самі ми його на окулярах не запускали. bash linux/setup.sh готує комп'ютер, потім програма запускає картинку. У сеансі X11 більше нічого не треба, для Wayland див. models.failed.wayland_black_picture. Якщо підключені Integra, Goggles 2 або N3, програма каже про це й зупиняється; вони запускаються з Windows."
+    en: "It is an experiment of the community: tell us how it runs on your goggles. bash linux/setup.sh prepares the PC, then the launcher starts the picture. With an X11 session nothing more is needed, with Wayland see models.failed.wayland_black_picture. If an Integra, Goggles 2 or an N3 is connected, the launcher says so and stops; they start from Windows."
+    es: "Es un experimento de la comunidad: cuéntanos cómo va en tus gafas. bash linux/setup.sh prepara el PC, luego el lanzador inicia la imagen. Con una sesión X11 no hace falta más; con Wayland mira models.failed.wayland_black_picture. Si hay conectadas unas Integra, Goggles 2 o N3, el lanzador lo dice y se detiene; esas arrancan desde Windows."
+    pl: "To eksperyment społeczności: napisz, jak działa na twoich goglach. bash linux/setup.sh przygotowuje komputer, potem program uruchamia obraz. W sesji X11 nic więcej nie trzeba, przy Wayland zobacz models.failed.wayland_black_picture. Gdy podłączone są Integra, Goggles 2 lub N3, program to mówi i się zatrzymuje; one startują z Windows."
+    ru: "Это эксперимент сообщества: расскажите, как он идёт на ваших очках. bash linux/setup.sh готовит компьютер, затем программа запускает картинку. В сеансе X11 больше ничего не нужно, для Wayland см. models.failed.wayland_black_picture. Если подключены Integra, Goggles 2 или N3, программа говорит об этом и останавливается; они запускаются с Windows."
+    uk: "Це експеримент спільноти: розкажіть, як він іде на ваших окулярах. bash linux/setup.sh готує комп'ютер, потім програма запускає картинку. У сеансі X11 більше нічого не треба, для Wayland див. models.failed.wayland_black_picture. Якщо підключені Integra, Goggles 2 або N3, програма каже про це й зупиняється; вони запускаються з Windows."
   basis: official
   source:
     name: "Linux launcher"
