@@ -153,7 +153,7 @@ def test_the_n3_button_has_its_page_and_the_page_promises_nothing():
     assert rel == 'docs/n3-firmware.md' and page.is_file(), rel
     text = page.read_text(encoding='utf-8')
     top = ' '.join(text[:700].split())
-    for must in ('The PC screen on the N3 is in beta, on firmware `01.00.0900`.',
+    for must in ('The PC screen on the N3 is in beta, on firmware `01.00.0900` and `01.00.0400`.',
                  'we have no N3 and have not checked it ourselves'):
         assert must in top, must
     assert 'not supported' not in text

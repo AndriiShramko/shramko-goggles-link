@@ -30,9 +30,9 @@ FIXED = {'try': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/m
                 '#a-room-to-begin-with-no-goggles-no-drone',
          'connect': 'https://fpv-ar.skills.flyreelstudio.eu/en/#connect'}
 MCP = 'https://fpv-ar.skills.flyreelstudio.eu/mcp'      # for agents that take an address; the screen copies it
-SHARE_TEXT = ("Race gates that aren't there, standing in a real room: for a small analog drone and DJI Goggles 3. Still in "
-              "development, open source, and anyone can help build it:")
-SHARE_TITLE = 'Virtual race gates for your own room, in DJI Goggles 3 (open source, in development)'
+SHARE_TEXT = ("Race gates that aren't there, standing in a real room: for a small analog drone and DJI Goggles 3. Open "
+              "source, and anyone can help build it:")
+SHARE_TITLE = 'Virtual race gates for your own room, in DJI Goggles 3 (open source)'
 # Each network's own share address; {url} is share_link(), {text} and {title} the words above in the person's language.
 SHARE = {'whatsapp': 'https://wa.me/?text={text}%20{url}',
          'telegram': 'https://t.me/share/url?url={url}&text={text}',

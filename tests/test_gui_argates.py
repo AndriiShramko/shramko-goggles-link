@@ -140,7 +140,7 @@ def test_the_card_is_the_first_of_the_two_never_over_the_picture_and_starts_hidd
     assert "api.argates.open('video', ggl.lang || 'en')" in scripts(HOME)
     assert buttons['home-argates-connect'].attrs['data-nav'] == 'argates'
     assert buttons['home-argates-watch'].text().strip() == 'Watch the film' == buttons['home-argates-poster'].attrs['aria-label']
-    assert 'In development, and not for flying yet' in ' '.join(card.text().split())
+    assert 'try its sample room on your PC today' in ' '.join(card.text().split())
     ids = [n.attrs.get('id') for n in root.iter()]
     assert ids.index('home-argates') < ids.index('home-moves')
 
@@ -186,15 +186,14 @@ def test_the_program_holds_the_poster_and_no_film():
 
 def test_the_words_say_where_it_is_and_promise_nothing():
     text = ' '.join(parse(SCREEN).text().split())
-    for words in ('In development, and not for flying yet', 'Where it stood on 2 January 2027',
-                  'seven gates stood in a real flat over the live video of a drone that a person carried in the hand',
-                  'They tremble when the picture turns quickly. Nobody has flown with it.',
-                  'try the sample room on a Windows PC, without goggles and without a drone',
-                  'waits for v0.11.0-alpha of Shramko Analog FPV Link. No date yet.', 'It is not for flying.',
-                  'The page says where it is now.', 'The film is a preview on a computer. It was not filmed in the goggles.',
+    for words in ('What is there today', 'try its sample room on your PC today',
+                  'Checked in our own DJI Goggles 3: seven gates stood in a real flat, over the live video of a drone carried by hand.',
+                  'the sample room on a Windows PC, without goggles and without a drone',
+                  'Next: the gates in your own goggles, with v0.11.0-alpha of Shramko Analog FPV Link. Then fast flight.',
+                  'First flights with gates: slowly, and where there is plenty of room.', 'The film is a preview on a computer.',
                   'The code is open'):
         assert words in text, words
-    for gone in ('nothing to install', 'one gate', 'on a table'):
+    for gone in ('nothing to install', 'one gate', 'on a table', 'In development', 'Nobody', 'No date', 'not for flying'):      # owner 2.1.
         assert gone not in text, gone
     ours = {k: v for k, v in table('en').items() if 'argates' in k}
     said = ' '.join(ours.values()).lower()
