@@ -8,7 +8,8 @@ For Goggles 3, Goggles Integra and Goggles 2 on Windows. For the N3 see the end 
 2. The goggles need their own power and some air. Plan breaks (`safety.heat_and_breaks`).
 3. Close other programs for the goggles, also those next to the clock. DJI Assistant 2 must not be open at the same time;
    the window offers to close it and asks first.
-4. The installer comes from the releases page of the repository. It is not signed, so Windows warns. The page names a
+4. The installer comes from the download page of the project, https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/.
+   It is not signed, so Windows warns. The page names a
    checksum to compare (`start.installer_is_not_signed`).
 
 ## The start
@@ -48,5 +49,5 @@ behind a warning that the person reads and answers. Ask for a report in either c
 ## Mac and Linux
 
 Only Goggles 3. The Mac has a beta package (`models.mac`). If the goggles never answer, look at one setting in the goggles
-first: `start.failed.mac_both_settings_off`. Linux runs from the source and needs X11 (`models.linux`,
-`models.failed.wayland_black_picture`).
+first: `start.failed.mac_both_settings_off`. Linux runs from the source, with X11 as it is and
+with Wayland by one option (`models.linux`, `models.failed.wayland_black_picture`).

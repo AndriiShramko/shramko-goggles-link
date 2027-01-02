@@ -49,7 +49,8 @@ ourselves. Rules: `models.goggles_3`, `models.integra`, `models.goggles_2`, `mod
 turn "experimental" into "it does not work", and never into "it works for sure".
 
 **3. Newest version first.** If theirs is older than the one that repairs the fault, the new version is the whole repair
-(`repair.look_whether_it_is_repaired`). The installer stands on the releases page of the repository.
+(`repair.look_whether_it_is_repaired`). The installer stands only on the
+download page of the project, https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/ (GitHub has the notes, not the file).
 
 **4. Find the symptom.** Read [references/symptoms.md](references/symptoms.md). It leads from the message in the window
 to the rule. Get the full rule with `goggles_rules`, by topic or by id. For a first start read
@@ -82,7 +83,7 @@ press it.
 - Every number you name stands in a rule, with what it was measured on. The whole delay from a turn of the head to the
   picture has not been measured: do not name one (`picture.delay_from_the_head_is_not_measured`).
 - "The tests pass" is not "it works". Only the person with the goggles on can say that.
-- No download from a place other than the repository and its releases page.
+- The program comes only from the download page of the project, the source only from its repository.
 
 ## Tools of this base
 
