@@ -204,4 +204,4 @@
     - repair.look_whether_it_is_repaired
     - repair.share_it_once
     - repair.back_to_the_official_version
-    - safety.goggles_files_not_at_home
+    - safety.files_for_goggles_not_at_home

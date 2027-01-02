@@ -68,7 +68,7 @@
   checked: 2027-01-02
   status: verified
 
-- id: safety.goggles_files_not_at_home
+- id: safety.files_for_goggles_not_at_home
   kind: rule
   title:
     en: "The files that go onto the goggles are not for repairs at home"
@@ -254,5 +254,27 @@
     name: "Release notes of 1.7.1, Fixed"
     url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.7.1.md"
     quote: "versions 1.1.0 to 1.7.0 closed Assistant by force after 5 seconds, which can cut a firmware update off."
+  checked: 2027-01-02
+  status: verified
+
+- id: safety.warranty
+  kind: rule
+  title:
+    en: "The program is not from DJI: it may affect the warranty, DJI Care Refresh or the DJI account"
+    es: "El programa no es de DJI: puede afectar a la garantía, a DJI Care Refresh o a la cuenta DJI"
+    pl: "Program nie jest od DJI: może wpłynąć na gwarancję, DJI Care Refresh lub konto DJI"
+    ru: "Программа не от DJI: она может повлиять на гарантию, DJI Care Refresh или учётную запись DJI"
+    uk: "Програма не від DJI: вона може вплинути на гарантію, DJI Care Refresh або обліковий запис DJI"
+  text:
+    en: "Say this before the first Start, so that the person can decide. The goggles are theirs, and so is the risk. How DJI or a seller decides in a real case we cannot say. Removing our files and giving the driver back undoes what the program left, but it is no promise about the warranty."
+    es: "Dilo antes del primer Iniciar, para que la persona pueda decidir. Las gafas son suyas y el riesgo también. Cómo decide DJI o un vendedor en un caso real no lo podemos decir. Quitar nuestros archivos y devolver el controlador deshace lo que dejó el programa, pero no promete nada sobre la garantía."
+    pl: "Powiedz to przed pierwszym Startem, żeby człowiek mógł zdecydować. Gogle są jego i ryzyko też. Jak DJI lub sprzedawca rozstrzygnie w konkretnym przypadku, nie wiemy. Usunięcie naszych plików i oddanie sterownika cofa to, co zostawił program, ale niczego nie obiecuje w sprawie gwarancji."
+    ru: "Скажите это до первого старта, чтобы человек мог решить. Очки его, и риск тоже его. Как DJI или продавец решит в настоящем случае, мы сказать не можем. Удаление наших файлов и возврат драйвера убирают то, что оставила программа, но ничего не обещают насчёт гарантии."
+    uk: "Скажіть це до першого старту, щоб людина могла вирішити. Окуляри її, і ризик теж її. Як DJI або продавець вирішить у справжньому випадку, ми сказати не можемо. Видалення наших файлів і повернення драйвера прибирають те, що лишила програма, але нічого не обіцяють щодо гарантії."
+  basis: official
+  source:
+    name: "FAQ, Does it affect my warranty?"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "It may affect the DJI warranty, DJI Care Refresh or your DJI account."
   checked: 2027-01-02
   status: verified
