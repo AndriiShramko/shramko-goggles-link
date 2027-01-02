@@ -225,6 +225,9 @@ def main(argv=None):
     ap.add_argument('--v360', action='store_true', help='also time ffmpeg v360 on one 8K frame')
     ap.add_argument('--json', help='write the result here')
     args = ap.parse_args(argv)
+    if args.frames <= 0:
+        print('--frames must be > 0', file=sys.stderr)
+        return 2
     try:
         res = bench(args)
     except gl_view.GLUnavailable as e:
