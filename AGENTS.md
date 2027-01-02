@@ -4,6 +4,7 @@
 
 Ask the person you work for, unless they have said it already. The first does not need the second.
 
+- **Only help me use it** (first start, no picture, a lost connection, the way back). Read [base/skills/goggles-link/SKILL.md](base/skills/goggles-link/SKILL.md). The rules it names stand in [base/rules](base/rules), the ready answers in [base/answers.yaml](base/answers.yaml).
 - **Repair or change it on my own PC.** Go to [docs/your-own-copy.md](docs/your-own-copy.md): take the source, run it without a build, make it their own copy, repair it with a test, go back to the official version, move to a new one. No fork, no pull request, no GitHub account. What people see when something breaks, and where it is in the code: [docs/known-faults.md](docs/known-faults.md).
 - **Send a change to the project.** Go to [Helping a first-time contributor](#helping-a-first-time-contributor), or to [CONTRIBUTING.md](CONTRIBUTING.md) if the person has done it before.
 
