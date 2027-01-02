@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "about": "Video tutorials for the ? icons of Shramko Goggles Link. One entry in 'videos' per published video; no video files in this repository. The Analog FPV panel's lessons are in the manifest of shramko-analog-fpv-link.",
+  "style": "docs/tutorials/STYLE.md",
+  "prompts": "docs/tutorials/PROMPT.md",
+  "license": "CC-BY-4.0",
+  "allowed_hosts": ["www.youtube.com", "youtu.be", "vimeo.com"],
+  "url_patterns": ["^https://www\\.youtube\\.com/watch\\?v=[A-Za-z0-9_-]{11}$", "^https://youtu\\.be/[A-Za-z0-9_-]{11}$", "^https://vimeo\\.com/[0-9]{6,12}$"],
+  "related": "https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/docs/tutorials/tutorials.json",
+  "topics": [
+    {"id": "start.first-run", "where": "Download page → ShramkoGogglesLink-Setup-<version>.exe → Home", "title": "Download and first launch", "length_s": 75, "level": "light", "state": "released", "needs": "Windows PC"},
+    {"id": "home.start", "where": "Home → Start", "title": "Show your PC screen in DJI Goggles 3", "length_s": 60, "level": "light", "state": "released", "needs": "DJI Goggles 3, USB-C cable"},
+    {"id": "goggles.integra", "where": "Goggles; on the goggles: More → DJI Virtual Flight", "title": "DJI Goggles Integra: start the picture", "length_s": 60, "level": "light", "state": "released", "needs": "DJI Goggles Integra"},
+    {"id": "picture.quality", "where": "More → Quality", "title": "Pick the picture quality", "length_s": 45, "level": "light", "state": "released", "needs": "Windows PC; goggles for the result"},
+    {"id": "picture.manual", "where": "More → Quality → Manual settings", "title": "Manual settings and back to defaults", "length_s": 75, "level": "medium", "state": "released", "needs": "DJI Goggles 3 or Integra"},
+    {"id": "video360.file", "where": "360 video → Your own 360 file → Play", "title": "Play your own 360 video", "length_s": 60, "level": "light", "state": "test", "needs": "goggles, a small 360 video file"},
+    {"id": "video360.deovr", "where": "360 video → Watch DeoVR 360", "title": "Watch a DeoVR 360 video in the goggles", "length_s": 60, "level": "light", "state": "released", "needs": "goggles, internet"},
+    {"id": "sim.fly", "where": "Simulator → Fly now in your browser", "title": "Fly the FPV simulator in your browser", "length_s": 60, "level": "light", "state": "released", "needs": "Windows PC; radio, gamepad or keyboard"},
+    {"id": "diag.check", "where": "More → Diagnostics", "title": "Diagnostics: check, copy, open the log folder", "length_s": 45, "level": "light", "state": "released", "needs": "Windows PC"},
+    {"id": "report.send", "where": "Report a problem", "title": "Report a problem or send an idea", "length_s": 45, "level": "light", "state": "released", "needs": "Windows PC"},
+    {"id": "community.board", "where": "Community", "title": "Community: the honor board and everyone who helped", "length_s": 60, "level": "light", "state": "released", "needs": "Windows PC"},
+    {"id": "support.fund", "where": "Support the project", "title": "Support the project", "length_s": 40, "level": "light", "state": "released", "needs": "Windows PC"},
+    {"id": "build.with-us", "where": "Build it with us", "title": "Build it with us: code, your AI, your idea", "length_s": 60, "level": "light", "state": "released", "needs": "Windows PC"},
+    {"id": "recv.goggles-to-pc", "where": "Goggles → PC / phone", "title": "Goggles → PC: what exists today and how to help", "length_s": 60, "level": "light", "state": "research", "needs": "Windows PC"},
+    {"id": "about.update", "where": "More → About", "title": "Your version, updates and anonymous statistics", "length_s": 45, "level": "light", "state": "released", "needs": "Windows PC"},
+    {"id": "help.not-found", "where": "Home → Start → the dialog on screen", "title": "Goggles not found or the picture stops: what to do", "length_s": 90, "level": "medium", "state": "released", "needs": "DJI Goggles 3 or Integra"},
+    {"id": "help.remove", "where": "docs/warnings.md → the Setup file with --uninstall, then --restore-usb", "title": "Remove the program and undo its changes", "length_s": 90, "level": "medium", "state": "released", "needs": "DJI Goggles 3, Windows PC"},
+    {"id": "overview", "where": "the whole program", "title": "All of Shramko Goggles Link in three minutes", "length_s": 180, "level": "medium", "state": "released", "needs": "goggles, the program; best after the first lessons exist"}
+  ],
+  "videos": []
+}

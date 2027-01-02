@@ -298,7 +298,7 @@ KEYS = ('analog.row.model_n3_fw', 'analog.row.model_n3', 'analog.row.model_g2', 
 
 
 def test_the_texts_are_in_all_14_languages_beside_the_panel_rows_with_their_values():
-    assert len(tap.LANGS) == 15
+    assert len(tap.LANGS) == 16
     for p in tap.LANGS:
         text = p.read_text(encoding='utf-8')
         data = json.loads(text)

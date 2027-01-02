@@ -12,7 +12,9 @@
 //     exit 1  anything else: invalid arguments, an unreadable input, an alias
 //             between input and output, a recording that recorded nothing, a
 //             writer or verification failure, a refused publication, or a
-//             deliberate interruption (which keeps nothing)
+//             deliberate interruption (which keeps nothing once the writer queue
+//             is free; an append still wedged at the bounded cleanup join can
+//             leave the hidden partial file if the process exits first)
 //
 // The command consumes local H.264 bytes. USB transport is tracked in #262.
 import AVFoundation
@@ -99,7 +101,9 @@ let usage = """
     invalid arguments, an unreadable input, an input that is also the output, a
     recording that could not be started, finalised or verified, a refused
     publication (the finished recording, if any, is reported where it was kept),
-    or an interruption (which keeps nothing).
+    or an interruption (which keeps nothing once the writer queue is free; an
+    append still wedged at the bounded cleanup join can leave the hidden partial
+    file if the process exits before the abandoned cleanup runs).
 
     """
 
@@ -139,7 +143,7 @@ guard let outputURL = arguments.output else {
     fail("--out is required\n\n\(usage)")
 }
 
-// The explicit clock: `--fps` is required and A's optional-input parse
+// The explicit clock: `--fps` is required and the receive library's optional-input parse
 // contract is used unchanged, so an absent value is rejected as `.absent`
 // exactly as the receive library reports it. There is no default rate and
 // every rejection carries its reason. This runs before the input is opened

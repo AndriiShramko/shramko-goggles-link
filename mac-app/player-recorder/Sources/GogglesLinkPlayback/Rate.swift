@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// The explicit rational clock of the receive direction (issue #264, MAC264-A). The
+// The explicit rational clock of the receive direction (issue #264). The
 // caller states the rate; nothing here assumes a device rate, and nothing here rounds
 // through a Double: an integer, an exact decimal or a fraction is parsed digit by digit
 // into a reduced p/q pair, every rejection carries a reason, and the whole-slot rule

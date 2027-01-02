@@ -171,6 +171,12 @@ def _handler_class(stream_dir: str, web_root: str, lan: bool = False):
     return ViewerHandler
 
 
+class _ViewerHTTPServer(http.server.ThreadingHTTPServer):
+    # Python's HTTPServer sets allow_reuse_address = True (SO_REUSEADDR).
+    # On Windows that lets a second process silently bind the same port.
+    allow_reuse_address = (os.name != 'nt')
+
+
 def make_server(stream_dir: str, web_root: str, host: str = LOCAL_HOST, port: int = 0, lan: bool = False):
     """Return a non-running ``ThreadingHTTPServer`` for the viewer + the HLS folder.
 
@@ -179,7 +185,7 @@ def make_server(stream_dir: str, web_root: str, host: str = LOCAL_HOST, port: in
     tests use this); the real port is then ``server.server_address[1]``. Call
     ``serve_forever()`` on it from a thread to run it.
     """
-    return http.server.ThreadingHTTPServer((host, port), _handler_class(stream_dir, web_root, lan))
+    return _ViewerHTTPServer((host, port), _handler_class(stream_dir, web_root, lan))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -199,8 +205,16 @@ def main(argv: list[str] | None = None) -> int:
     if not os.path.isfile(os.path.join(stream_dir, "live.m3u8")):
         print(f"warning: no live.m3u8 in {stream_dir} yet - start ffmpeg first; the viewer will wait.")
 
+    if not (1 <= args.port <= 65535):
+        print(f"Cannot start viewer: port {args.port} is out of range (1-65535). Try --port with another number.")
+        return 1
+
     host = LAN_HOST if args.lan else LOCAL_HOST
-    httpd = make_server(stream_dir, here, host, args.port, args.lan)
+    try:
+        httpd = make_server(stream_dir, here, host, args.port, args.lan)
+    except (OSError, OverflowError):
+        print(f"Cannot start viewer: port {args.port} is already in use. Try --port with another number.")
+        return 1
     port = httpd.server_address[1]
     if args.lan:
         addrs = lan_addresses()

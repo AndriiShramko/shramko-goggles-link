@@ -1,9 +1,9 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Recorder test support for MAC264-D: owned disposable scratch directories, the
-// supplied fixture vectors, small stream drivers over A's public receive API, and
-// the R7 publication-check helpers (Counter, Watcher, concurrentPair) adapted from
-// the R7 SelfTest reference excerpts. The recorder tests reuse the tracked
+// Recorder test support: owned disposable scratch directories, the
+// supplied fixture vectors, small stream drivers over the public receive API, and
+// the publication-check helpers (Counter, Watcher, concurrentPair) adapted from
+// the earlier candidate's self-test (PR #327). The recorder tests reuse the tracked
 // receiver vectors. Missing or unreadable input is a test failure.
 import AVFoundation
 import CoreMedia
@@ -192,7 +192,7 @@ enum RecorderStreams {
     }
 
 
-    /// The samples A's public session emits for `data` at an explicit rate: the
+    /// The samples the public receive session emits for `data` at an explicit rate: the
     /// reference identity (count, PTS, sync, bytes) a recording must reproduce.
     static func samples(_ data: Data, rate: String, limit: String? = nil) throws -> [ReceiveSample] {
         let parsedRate = try VideoRate.parse(rate).get()
@@ -241,7 +241,7 @@ func scratchEntries(_ dir: URL) -> [String] {
     ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
 }
 
-// MARK: - R7 publication-check helpers (adapted from the R7 SelfTest excerpts)
+// MARK: - publication-check helpers (adapted from the earlier self-test)
 
 /// Test state shared by the filesystem race participants.
 final class Locked<Value: Sendable>: @unchecked Sendable {
@@ -267,7 +267,7 @@ extension Locked where Value == Int {
 
 /// A background polling thread with a confirmed lifetime: the stop request and the
 /// "finished" confirmation share one condition lock, and the body owns everything it
-/// touches through its own closure (R7-26..28 control shape).
+/// touches through its own closure.
 final class Watcher: @unchecked Sendable {
     static let live = Counter()
 

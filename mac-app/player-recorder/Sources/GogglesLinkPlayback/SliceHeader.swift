@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// The slice-syntax layer of the receive direction (issue #264, MAC264-A). Sample
+// The slice-syntax layer of the receive direction (issue #264). Sample
 // eligibility is deliberately separate from raw parsing: AnnexBParser cuts the byte
 // stream into access units, and this file reads just enough of each slice header —
 // first_mb_in_slice, slice_type, pic_parameter_set_id, frame_num, and idr_pic_id when

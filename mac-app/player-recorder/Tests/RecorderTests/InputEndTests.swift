@@ -1,6 +1,6 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Input end-of-stream regression for MAC264-D. A named FIFO (mkfifo) is a
+// Input end-of-stream regression for the recorder. A named FIFO (mkfifo) is a
 // supported way of feeding the recorder, and macOS gives no readiness signal
 // when its last writer closes (characterised in the production feed loop).
 // The FIFO cases drive the built `gl-record` executable against a real FIFO

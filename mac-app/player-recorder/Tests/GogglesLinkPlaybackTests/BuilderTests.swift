@@ -1,7 +1,7 @@
 // Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
 //
-// Sample-builder checks for MAC264-A: the R7 E1 pointer-lifetime round trip and the
-// C4 sample-byte invariant reused as XCTest, plus the r2 explicit size entry, the
+// Sample-builder checks for the receive library: the earlier candidate's pointer-lifetime round
+// trip and sample-byte invariant reused as XCTest, plus the explicit size entry, the
 // sync attachments, AVCC framing and the explicit construction failures.
 import CoreMedia
 import Foundation
@@ -52,7 +52,7 @@ final class BuilderTests: XCTestCase {
         _ = try SampleBuilder.formatDescription(sps: [spsBytes], pps: [ppsBytes])
     }
 
-    // R7 E1: the format description round-trips its exact parameter sets across
+    // The format description round-trips its exact parameter sets across
     // many builds with interleaved allocations (functional invariant; the pointer
     // lifetime itself is structural — one owned flat buffer per call).
     func testE1FormatDescriptionRoundTripsParameterSets() throws {
@@ -120,8 +120,8 @@ final class BuilderTests: XCTestCase {
         XCTAssertNil(SampleBuilder.avccData(from: metadataOnly))
     }
 
-    // r2 remediation: exactly one explicit size entry per sample, so a writer's
-    // sample-size table can be built (the predecessor defect returned without it).
+    // Exactly one explicit size entry per sample, so a writer's
+    // sample-size table can be built (without it the earlier defect returned).
     func testSampleCarriesExactlyOneExplicitSizeEntry() throws {
         let format = try makeFormat()
         let avcc = try XCTUnwrap(SampleBuilder.avccData(
@@ -143,7 +143,7 @@ final class BuilderTests: XCTestCase {
         XCTAssertEqual(CMSampleBufferGetNumSamples(sample), 1)
     }
 
-    // C4's invariant: the sample's bytes are the access unit's AVCC bytes —
+    // Invariant: the sample's bytes are the access unit's AVCC bytes —
     // nothing re-encoded, nothing rewritten.
     func testSampleBytesAreTheOriginalAVCCBytes() throws {
         let format = try makeFormat()

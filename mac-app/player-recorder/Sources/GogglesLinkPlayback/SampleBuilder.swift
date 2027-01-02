@@ -4,8 +4,8 @@
 // description a decoder session and a writer input are configured from, and the
 // CMSampleBuffers they both consume (H.264 in length-prefixed form, as CoreMedia wants it).
 //
-// Adapted from the R7 candidate (PR #327, reference only). The r4 (R4-PTR) owned-buffer
-// construction, the r2 explicit sample-size entry, the AVCC length framing and the sync
+// Adapted from an earlier candidate (PR #327, reference only). The owned-buffer
+// construction, the explicit sample-size entry, the AVCC length framing and the sync
 // attachments are preserved exactly; the mutable experiment matrix, the experiment debug
 // commands and the decoded-frame display plumbing are removed — this package builds
 // compressed samples only, and one construction path is the only construction path.
@@ -41,8 +41,8 @@ public enum SampleBuilder {
               !sets.contains(where: \.isEmpty) else { throw BuildError.noParameterSets }
         var description: CMVideoFormatDescription?
         var status: OSStatus = -1
-        // r4 (R4-PTR): the pointers handed to CoreMedia must stay valid for the whole
-        // call. The r3 construction returned pointers out of nested
+        // The pointers handed to CoreMedia must stay valid for the whole
+        // call. An earlier construction returned pointers out of nested
         // `withUnsafeBufferPointer` closures, whose documented validity ends when each
         // closure returns — formally use-after-scope, even though the arrays' storage
         // happened to stay alive. Here every parameter set is copied into one flat,
@@ -121,17 +121,17 @@ public enum SampleBuilder {
         // pictures in decode order), so decode order is presentation order. The MP4
         // muxer needs a decode timestamp to place samples; leaving it invalid is the one
         // thing it refuses late in the write, with an unhelpful -12780, so the decode
-        // timestamp equals the presentation timestamp (R7's default experiment variant,
+        // timestamp equals the presentation timestamp (the earlier candidate's default,
         // now the only path).
         var timing = CMSampleTimingInfo(
             duration: duration,
             presentationTimeStamp: presentationTimeStamp,
             decodeTimeStamp: presentationTimeStamp)
-        // r2 remediation, always on: exactly one explicit size entry per sample. Without
+        // Always on: exactly one explicit size entry per sample. Without
         // it, CMSampleBufferGetSampleSizeArray answers kCMSampleBufferError_
         // RequiredParameterMissing (-12735) and a writer fails partway through building
-        // its sample-size table. R7's experiment matrix proved the size entry alone fixes
-        // that; MAC264-A keeps the fix and drops the switch.
+        // its sample-size table. The earlier candidate's experiments showed the size entry alone
+        // fixes that; the fix is kept here and the switch is gone.
         let singleSize = avcc.count
         var sample: CMSampleBuffer?
         var sampleStatus: OSStatus = -1

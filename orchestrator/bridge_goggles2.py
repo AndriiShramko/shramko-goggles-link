@@ -21,10 +21,11 @@ dropped whole and sending goes on from the next keyframe in the same session; th
 no keyframe within 3 s of a drop, or a frame that grows past the limit after part of it was written, stop the
 stream. These limits are never raised.
 
-goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 puts it in _upstream/goggles-bridge at the commit
-in THIRD_PARTY.md. It is not copied into this tree and its files keep their licence. The installer carries the
-files the manifest lists, unmodified, under BUNDLE_DIR (packaging/ShramkoGogglesLink-Setup.spec calls
-bundle_datas, which refuses the build on any difference); the frozen program checks them again before import.
+goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 (Linux, macOS: fetch_upstreams.sh) puts it in
+_upstream/goggles-bridge at the commit in scripts/upstreams.txt. It is not copied into this tree and its files
+keep their licence. The installer carries the files the manifest lists, unmodified, under BUNDLE_DIR
+(packaging/ShramkoGogglesLink-Setup.spec calls bundle_datas, which refuses the build on any difference); the
+frozen program checks them again before import.
 
 No head tracking on this path: Virtual Flight sends no pose to the PC.
 
@@ -61,6 +62,7 @@ import device_profiles
 import duml
 import bridge_intel
 import integra_native
+import screen_region
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -68,12 +70,13 @@ FLAG = device_profiles.BRIDGE_FLAG
 UPSTREAM_ENV = 'SHRAMKO_GOGGLES_BRIDGE'           # another checkout of goggles-bridge (source runs only; D8)
 UPSTREAM_DIR = REPO / '_upstream' / 'goggles-bridge'
 UPSTREAM_PACKAGE = 'goggles_bridge'
-PINNED_COMMIT = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'      # THIRD_PARTY.md: goggles-bridge 0.3.2
+PINNED_COMMIT = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'      # as in scripts/upstreams.txt: goggles-bridge 0.3.2
 MANIFEST_NAME = 'goggles_bridge.sha256'
 MANIFEST = HERE / MANIFEST_NAME                   # SHA-256 of every file of goggles_bridge/ at PINNED_COMMIT (D13)
 BUNDLE_DIR = 'goggles-bridge'                     # in the frozen bundle: <bundle>/goggles-bridge/goggles_bridge/...
 UPSTREAM_GUI = UPSTREAM_PACKAGE + '/app/'         # upstream's window program: bundled as data, never imported here
-FETCH_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1'      # source runs only
+FETCH_HINT = ('powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1' if os.name == 'nt'
+              else 'bash scripts/fetch_upstreams.sh')                # source runs only
 BUNDLE_HINT = 'Download the installer again from the project page.'                      # frozen build
 DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
 DRIVER_SERVICE = 'libusb0_device'                 # DJI driver 5.0.0.7 on the control interface MI_04
@@ -954,9 +957,12 @@ def make_settings(up, opts, dll, ffmpeg):
     if not opts.get('upstream_capture'):          # lane 181-g2: a Goggles 2 keeps goggles-bridge's own default
         kw.setdefault('capture', DEFAULT_CAPTURE)     # R2: not upstream's gfxcapture (restarts on a still screen)
     try:
-        return up.engine.BridgeSettings(Path(dll), Path(ffmpeg), **kw)
+        settings = up.engine.BridgeSettings(Path(dll), Path(ffmpeg), **kw)
     except ValueError as e:
         raise BridgeError(str(e)) from None
+    if opts.get('region') is not None:            # #41: bridge_command reads it (a frozen dataclass)
+        object.__setattr__(settings, 'region', opts['region'])
+    return settings
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1758,7 +1764,7 @@ def bridge_command(cmd, settings, mode='new', native=False):
     capture and the download are one graph, gfxcapture's pictures downloaded only after its pacing.
     `native` (lead 38, integra_native.FLAG, experimental; only when the monitor is at 1920x1080): with ddagrab and
     NVENC the graph is the Goggles 3 no-resize chain, ddagrab straight into the encoder; anything else unchanged."""
-    out = [str(c) for c in cmd]
+    out = screen_region.grab([str(c) for c in cmd], getattr(settings, 'region', None))    # #41: in every mode
     intel = is_intel(settings)
     if (intel or is_x264(settings)) and '-c:v' in out:
         i = out.index('-c:v')             # the encoder's own part ends where the stream's output begins
@@ -3138,6 +3144,14 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     again after silent waits (SessionHeld). A new ffmpeg that ends before its first picture, after
     the picture was on in this run, uses the same one restart, in a new session. No picture then: mid_stream_end_text()."""
     opts = parse_options(argv)
+    try:                                  # #41: checked again here, the monitor can change while the goggles are awaited
+        opts['region'] = screen_region.from_argv(argv)
+    except screen_region.RegionError as e:
+        raise BridgeError('%s. Nothing was sent to the goggles.' % e) from None
+    if opts['region'] is not None:
+        say(screen_region.text(opts['region']))
+        if opts['region'].monitors > 1:
+            opts['capture'] = 'ddagrab'   # gfxcapture may take another monitor (screen_region.from_argv)
     consent = GOGGLES2_CONSENT_FLAG in argv if goggles2_consent is None else bool(goggles2_consent)
     mode, f1_set, prewarm = enc_mode(), f1_modes(), prewarm_on()
     if mode == 'new60' and opts['fps'] is None:

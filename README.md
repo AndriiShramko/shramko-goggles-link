@@ -102,6 +102,8 @@ Independent videos and posts about Shramko Goggles Link, made by pilots on YouTu
 | [youtu.be/F5EI0GGxYas](https://youtu.be/F5EI0GGxYas) | FracTaL FPV | French | 2026-12-02 | The whole PC screen (simulators, desktop, videos) in DJI Goggles 3 over the USB cable |
 | [youtu.be/_tWLOj29S60](https://youtu.be/_tWLOj29S60) | MichasWelt | German | 2026-12-01 | DJI Goggles 3 with simulators on the PC, flown through the program |
 | [youtu.be/V4_hgj-oJ9I](https://youtu.be/V4_hgj-oJ9I) | FracTaL FPV | French | 2026-12-03 | Follow-up: getting DJI Assistant 2 to see the goggles again after a session (`--uninstall`, reinstall Assistant); tracked in [#103](https://github.com/AndriiShramko/shramko-goggles-link/issues/103) |
+| [youtu.be/kGe4ZliiV4s](https://youtu.be/kGe4ZliiV4s) | Just Fly FPV | Ukrainian | 2026-12-05 | Short how-to: download the program from the site, connect DJI Goggles 3 with a Type-C cable and fly a simulator in the goggles |
+| [youtu.be/97PrMsU-l9A](https://youtu.be/97PrMsU-l9A) | Drones Y juguetes. | Spanish | 2026-12-20 | Walkthrough: installing the program, the first start and the Liftoff simulator in DJI Goggles 3, then analog FPV installed from the program window |
 | [Instagram reel](https://www.instagram.com/p/DgrxoxiqiTc/) | BirazVolkan | Turkish | 2026-12-08 | The whole PC screen, not only an FPV simulator, in DJI Goggles 3 with the free program; Windows, plus the community version for Mac |
 | [Instagram reel](https://www.instagram.com/reel/DgccTDNIjXO/) | misterg_fpv | English | 2026-12-02 | DJI Goggles 3 connected to the PC to fly FPV simulators in the goggles |
 | [Instagram post](https://www.instagram.com/p/DgcuBMxjQj5/) | FracTaL FPV | French | 2026-12-02 | Post about the video review: the PC screen duplicated in the goggles over one USB cable, free and open source |
@@ -132,7 +134,7 @@ DJI goggles have no HDMI input, so you normally cannot show a computer monitor i
 - **One launcher, no manual steps.** It detects the goggles model over USB and runs the right path for you.
 - **DJI Goggles 3 (verified live):** a receiver runs in the goggles over USB-debug (ADB) root; a Windows sender (`eyepiece-pc`) streams NVENC H.264 and the Eyepiece protocol. The root and injected process last until the goggles are powered off; SELinux is set back to enforcing when the program stops (or it prints the recovery steps); files in `/vendor/natartos/` and `/data/local/tmp/` stay until `--uninstall`. It never writes to `/system`.
 - **DJI Goggles Integra (supported since 1.6.1) and Goggles 2 (experimental):** through the goggles' built-in *DJI Virtual Flight* screen; no head tracking. Integra was run on real goggles with the built installer; Goggles 2 only by one contributor on earlier code.
-- **Head tracking:** the goggles' orientation (100 Hz) is forwarded to opentrack (UDP 4242) so you can look around in a simulator.
+- **Head tracking:** the goggles' orientation (100 Hz) is forwarded to opentrack (UDP 4242) so you can look around in a simulator. Setup: [head tracking guide](docs/head-tracking.md).
 - **Companion to our FPV simulator** — fly [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) in your goggles.
 
 ## The program window (new in 1.6.0)

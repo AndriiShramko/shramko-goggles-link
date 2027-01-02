@@ -72,7 +72,10 @@ def label(text):
 
 
 def run(cmd):
-    r = subprocess.run(cmd, capture_output=True)
+    try:
+        r = subprocess.run(cmd, capture_output=True)
+    except OSError:       # not there, or not a program
+        raise SystemExit('FFmpeg was not found (tried: %s). Install it, or use --ffmpeg PATH.' % cmd[0]) from None
     if r.returncode:
         raise SystemExit('ffmpeg failed: %s' % r.stderr.decode('utf-8', 'replace')[-600:])
 

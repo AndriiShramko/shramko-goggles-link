@@ -35,6 +35,7 @@ SCREEN = 'goggles.n3_which_screen'
 # the sentence each language had in WHAT up to 1.10.0 (literal, so the check is not a guess about a language)
 OLD = {'cs': 'nejsou oficiálně podporovány', 'de': 'offiziell nicht unterstützt', 'en': 'not officially supported',
        'es': 'no tienen soporte oficial', 'fr': 'ne sont pas officiellement prises en charge',
+       'hi': 'आधिकारिक रूप से समर्थित नहीं',
        'hu': 'hivatalosan nem támogatott', 'id': 'tidak didukung secara resmi', 'it': 'non è supportato ufficialmente',
        'nl': 'niet officieel ondersteund', 'pl': 'nie są oficjalnie obsługiwane', 'pt-BR': 'não é suportado oficialmente',
        'ru': 'официально не поддерживаются', 'tr': 'resmi olarak desteklenmiyor', 'uk': 'офіційно не підтримуються',

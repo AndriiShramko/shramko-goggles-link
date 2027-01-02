@@ -128,7 +128,7 @@ def test_every_language_has_the_dialog_with_its_own_words(path):
     for k in ('shell.reconnect_title', 'shell.reconnect_body', 'shell.reconnect_retry', 'shell.close'):
         assert d.get(k, '').strip(), k
     body = d['shell.reconnect_body']
-    hint, end = d['py.texts.link_drop_hint'], '。' if path.stem == 'zh-Hans' else '. '
+    hint, end = d['py.texts.link_drop_hint'], {'zh-Hans': '。', 'hi': '। '}.get(path.stem, '. ')
     first, advice = hint[:hint.index(end) + len(end)].strip(), hint[hint.index(end) + len(end):].strip()
     assert advice in body and first not in body          # the coordinator: no second "keeps ending" sentence
     assert d['shell.reconnect_retry'] in body
@@ -142,7 +142,7 @@ def test_the_english_dialog_names_only_what_the_repo_already_advises():
     for words in ('USB port on the PC itself', 'another USB-C cable', 'off and on', '"Try again"', '"Report a problem"'):
         assert words in body
     assert 'because' not in body and 'fps' not in body.lower() and 'bitrate' not in body.lower()
-    assert len([k for k in I18N.glob('*.json')]) == 15
+    assert len([k for k in I18N.glob('*.json')]) == 16
 
 
 def window(tmp_path, monkeypatch, png=None, code=None):

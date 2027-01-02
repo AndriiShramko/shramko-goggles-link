@@ -52,10 +52,23 @@
   video.src = src;
 
   // Show "waiting for a key picture" until the first frame is really on screen.
-  video.addEventListener("playing", function () { waiting.hidden = true; });
+  // The PC may start its stream after the phone opened the page: after an error, try the
+  // same playlist again every few seconds until the picture plays. Only one retry waits
+  // at a time, and none is scheduled once the picture is up.
+  var RETRY_MS = 3000;
+  var retryTimer = null;
+  function retry() {
+    retryTimer = null;
+    video.src = src;
+  }
+  video.addEventListener("playing", function () {
+    waiting.hidden = true;
+    if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; }
+  });
   video.addEventListener("error", function () {
     waiting.hidden = false;
     waiting.textContent = "stream not available — start ffmpeg and serve.py --stream <folder> on the PC first";
+    if (retryTimer === null) { retryTimer = setTimeout(retry, RETRY_MS); }
   });
 
   // Low delay: rejoin the live edge if the playhead falls behind it. 1.06x is far too
