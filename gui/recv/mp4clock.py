@@ -63,7 +63,11 @@ def verify(movie, pictures, remaining):
         raise ValueError('missing MP4 clock scale or duration')
 
     table, = children(media, b'stbl')
-    (pos, end), = children(table, b'stts')
+    (pos, end), (start, limit) = children(table, b'stts', b'stsz')
+    # A recovery decoder may withhold early frames. Count stored samples independently of playback.
+    flags, fixed, count = struct.unpack('>III', read(start, 12, limit))
+    if flags or count != pictures or limit - start != 12 + (0 if fixed else 4 * count):
+        raise ValueError('invalid MP4 clock sample count or size table')
     flags, runs = struct.unpack('>II', read(pos, 8, end))
     pos += 8
     if flags or not runs or end - pos != runs * 8:
