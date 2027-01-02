@@ -78,11 +78,11 @@ def test_an_offer_carries_the_reasons_of_the_run_and_the_prompt_drops_what_is_pe
 def test_every_language_has_the_offer_and_what_is_there_today(lang):
     t = table(lang)
     for key in ('report.agent_title', 'report.agent_problem', 'report.agent_idea', 'argates.know', 'argates.mcp_label',
-                'argates.copy_mcp', 'argates.today_try', 'argates.today_gates', 'argates.today_scan', 'argates.today_fly'):
+                'argates.copy_mcp', 'argates.today_fly', 'argates.today_scan', 'argates.today_gates'):
         assert t.get(key), key
     assert '2027' not in t['argates.today_title'] + t['argates.card_text']      # owner 2.1.2027: what is there, not since when
     for gone in ('argates.today_install', 'argates.today_table', 'argates.today_room', 'argates.today_pc', 'argates.try',
-                 'argates.today_flat', 'argates.today_yours', 'argates.today_now', 'report.want_to_fix_it_yourself_with'):
+                 'argates.today_flat', 'argates.today_yours', 'argates.today_now', 'argates.today_try', 'report.want_to_fix_it_yourself_with'):
         assert gone not in t, gone
     if lang != 'en':
         en = table('en')
