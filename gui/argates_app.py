@@ -43,7 +43,7 @@ from gui import analog_channel as ch
 from gui import analog_runner as ar
 from gui.i18n import tr
 
-# The package of this version of Goggles Link. tools/argates_package.py <zip> writes this block from the released file.
+# The package of this version of Goggles Link. scripts/argates_package.py <zip> writes this block from the released file.
 TEST_SHA = '0' * 64                     # the mark "no released package yet"
 RELEASE = {
     'version': '0.2.0-alpha',

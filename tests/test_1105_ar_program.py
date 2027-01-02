@@ -521,3 +521,56 @@ def test_the_page_presses_through_the_api(make, tmp_path, hub):
     assert api.app_open('xx"')['state'] == 'running' and a.popen.calls[-1][1]['env']['FPVAR_LANG'] == 'en'
     assert api.app_stop()['ok'] and api.app_remove()['code'] == 'open_now'
     assert argates.ArGatesApi(None, None, base=tmp_path)._made is None                 # nothing is read before the page asks
+
+
+# ---- scripts/argates_package.py and the build ------------------------------------------------------------------------------------
+
+def maker():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('argates_package', ROOT / 'scripts' / 'argates_package.py')
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_the_block_of_a_release_is_written_from_the_zip_itself(tmp_path, capsys):
+    m, data = maker(), package()
+    z = tmp_path / ('Shramko-FPV-AR-%s-win64.zip' % VERSION)
+    z.write_bytes(data)
+    r = m.look(z)
+    assert r['sha256'] == hashlib.sha256(data).hexdigest() and r['size'] == len(data) and r['files'] == 3
+    file = tmp_path / 'argates_app.py'
+    file.write_bytes((ROOT / 'gui' / 'argates_app.py').read_bytes())
+    m.write(r, file)
+    space = {'TEST_SHA': app.TEST_SHA}
+    exec(re.search(r'^RELEASE = \{.*?^\}', file.read_text(encoding='utf-8'), re.M | re.S)[0], space)
+    assert space['RELEASE'] == {k: r[k] for k in ('version', 'url', 'size', 'unpacked', 'sha256')} and app.address_ok(r['url'])
+    assert r['url'].endswith('/ar-gates-v%s/%s' % (VERSION, z.name)) and not app.is_test(space['RELEASE'])
+    assert "'sha256': TEST_SHA," not in file.read_text(encoding='utf-8')
+    assert m.main([str(z)]) == 0 and r['sha256'] in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('name, kw', [
+    ('Shramko-FPV-AR-9.9.9-win64.zip', {}), (None, {'more': ['ShramkoFpvAr/../../evil.txt']}), (None, {'more': ['other/x']}),
+    (None, {'start': ['python/other.exe']}), (None, {'start': ['../x.exe']}), (None, {'more': ['ShramkoFpvAr/' + 'd' * 95 + '/' + 'f' * 95]})])
+def test_a_zip_people_could_not_install_is_no_release(tmp_path, capsys, name, kw):
+    z = tmp_path / (name or 'Shramko-FPV-AR-%s-win64.zip' % VERSION)
+    z.write_bytes(package(**kw))
+    assert maker().main([str(z)]) == 1 and 'REFUSED' in capsys.readouterr().err
+
+
+def test_no_installer_is_built_with_the_mark():
+    """The spec's own lines, run with the file as it is now and with a fixed package."""
+    spec = (ROOT / 'packaging' / 'ShramkoGogglesLink-Setup.spec').read_text(encoding='utf-8')
+    lines = re.search(r"^with open\(os\.path\.join\(ROOT, 'gui', 'argates_app\.py'\).*?nothing was built'\)\n", spec, re.M | re.S)[0]
+
+    def build(text, env=()):
+        fake = type('O', (), {'path': os.path, 'environ': dict(env)})
+        exec(lines, {'os': fake, 're': re, 'ROOT': 'x', 'open': lambda *_a, **_k: io.StringIO(text)})
+    marked = "RELEASE = {\n    'sha256': TEST_SHA,\n}\n"
+    with pytest.raises(SystemExit):
+        build(marked)
+    build(marked, {'GGL_AR_TEST_BUILD': 'yes'})
+    build(marked.replace('TEST_SHA', repr('a' * 64)))
+    src = (ROOT / 'gui' / 'argates_app.py').read_text(encoding='utf-8')
+    assert app.is_test(app.RELEASE) == ("    'sha256': TEST_SHA," in src)
