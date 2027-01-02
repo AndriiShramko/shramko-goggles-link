@@ -5,7 +5,8 @@
 
 It looks at the zip as the program on a person's PC will (one folder, no name that leads out, package.json with our name, a
 version and a start that is in it), and at one thing more: every file must fit into the 259 signs of a Windows path in the
-folder of a person with a name of 20 signs. Nothing is unpacked and nothing is started. Exit 0: fine; 1: refused, nothing written."""
+folder of a person with a name of 20 signs, under the longest name the folder ever has there: `<version>.old.part`, on the way
+out. Nothing is unpacked and nothing is started. Exit 0: fine; 1: refused, nothing written."""
 import argparse
 import hashlib
 import json
@@ -23,7 +24,7 @@ from gui import argates_app as app  # noqa: E402
 
 FILE = ROOT / 'gui' / 'argates_app.py'
 URL = 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/download/ar-gates-v%s/%s'
-PERSON = 'C:/Users/' + 'n' * 20 + '/AppData/Local/ShramkoFpvAr/app/%s.part/'
+PERSON = 'C:/Users/' + 'n' * 20 + '/AppData/Local/ShramkoFpvAr/app/%s.old.part/'
 MAX_PATH = 259
 
 

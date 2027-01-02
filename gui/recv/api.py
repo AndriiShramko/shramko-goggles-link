@@ -2,10 +2,12 @@
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 
-One ReceiveSession at a time. A start is refused while the PC -> goggles Session is busy or the AR program flies with
-the goggles (_ar_flies), and gui/stream.py refuses a PC -> goggles start while this receives (gui/recv/session.receiving). The network state is read in a thread of
-its own every few seconds while nothing is received (one PowerShell call), so state() never waits for it. On Windows
-Start reads it once more and, on needs_setup (again after every goggles power-on), runs the network step itself.
+One ReceiveSession at a time. A start is refused while the PC -> goggles Session is busy, the AR program flies with
+the goggles (_ar_flies) or this window opens them for it (_ar_lends; it refuses in turn while working() or receiving),
+and gui/stream.py refuses a PC -> goggles start while this receives (gui/recv/session.receiving). The network state is
+read in a thread of its own every few seconds while nothing is received (one PowerShell call), so state() never waits
+for it. On Windows Start reads it once more and, on needs_setup (again after every goggles power-on), runs the network
+step itself.
 
 Two sources: 'live' (DJI's Live View over the OTG network, gui/recv/source.py) and 'screencast' (tinkerglass' Screen
 Cast mod over tinkerglass' USB mode, gui/recv/screencast.py: the whole goggles screen). state()['sources'] lists
@@ -66,7 +68,8 @@ MESSAGES = tuple('shell.rx_msg_' + k for k in (
     'tg_no_goggles', 'tg_not_installed', 'tg_busy', 'tg_no_frames', 'tg_ended', 'tile_off', 'share_paused',
     'playback', 'playback_copy', 'service_mode', 'consent_needed', 'service_stopping', 'fallback', 'goggles_silent',
     'goggles_off'))
-#: And the one sentence every start of this program has while the AR program flies (gui/stream.py AR_BUSY_TEXT).
+#: And the one sentence every start of this program has while the AR program flies (gui/stream.py AR_BUSY_TEXT); Start
+#: here has it too while the goggles are being opened for the AR program.
 AR_BUSY = 'py.stream.ar_busy'
 #: The sources start() takes: DJI's Live View (OTG network) and tinkerglass' Screen Cast (tinkerglass USB mode).
 SOURCES = ('live', 'screencast')
@@ -84,6 +87,15 @@ FOLDER_KEY = 'recv_folder'
 #: launcher says Windows may take to attach the service-mode interface the first time. Without a limit goggles that are
 #: switched off but charging (on USB, silent) or switched off during the step keep the tab waiting for ever.
 REACH_TOTAL_S = 90.0
+
+
+_WORK = []      # the ReceiveApi whose start() or setup_network() runs now, once for each
+
+
+def working():
+    """True while Start or the network step of this tab runs: gui/argates_goggles.py does not open the goggles for the AR
+    program then. Start has become receiving() (its _Hold or its session) before it ends here."""
+    return bool(_WORK)
 
 
 class _Hold:
@@ -182,6 +194,16 @@ def _ar_flies():
     except ImportError:
         return False
     return argates_goggles.flying()
+
+
+def _ar_lends():
+    """This window opens the goggles for the AR program now (gui/argates_goggles.py lending()); the Mac app: never. Start
+    asks once, after it marked itself in _WORK: an opening that begins later sees that mark and refuses."""
+    try:
+        from gui import argates_goggles
+    except ImportError:
+        return False
+    return argates_goggles.lending()
 
 
 def folder_dialog(start):
@@ -418,12 +440,19 @@ class ReceiveApi(js.ReceiveApi):
         return found
 
     def start(self, opts):
+        _WORK.append(self)              # before _ar_lends(): of the two, whoever marks itself second sees the other
+        try:
+            return self._start(opts)
+        finally:
+            _WORK.remove(self)
+
+    def _start(self, opts):
         opts = opts if isinstance(opts, dict) else {}
         if opts.get('consent') is not True:     # the page's confirm dialog was not accepted: nothing changes
             return _answer(False, 'shell.rx_msg_consent_needed', 'Start needs the consent of the confirm dialog')
         source = opts.get('source') if opts.get('source') in SOURCES else 'live'
         with self._lock:
-            refused = self._refused()
+            refused = self._refused() or (_answer(False, AR_BUSY) if _ar_lends() else None)
             if refused is None:         # no service-mode step runs (a cancelled one counts until it has ended)
                 self._late = self._fallback = self._fallback_rx = None
                 self._cancel.clear()
@@ -568,6 +597,7 @@ class ReceiveApi(js.ReceiveApi):
             if self._setting_up:
                 return _answer(False, 'shell.rx_msg_needs_setup', 'the network step is running')
             self._setting_up = True
+            _WORK.append(self)
         try:
             try:
                 out = self._net_setup() or {}
@@ -575,6 +605,7 @@ class ReceiveApi(js.ReceiveApi):
                 out = {'result': 'failed', 'detail': str(error)}
             self._refresh_net(block=True)
         finally:
+            _WORK.remove(self)
             self._setting_up = False
         result, detail = out.get('result'), out.get('detail', '')
         if result == 'ok':

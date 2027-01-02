@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import pytest
 from test_analog_read import G3, G3_TG, INTEGRA, OTHER, FakeAdb, World, node
@@ -108,6 +109,48 @@ def test_the_window_looks_by_itself_until_it_ends(base, monkeypatch):
     assert not t.is_alive()
 
 
+def test_a_newer_ask_during_the_work_is_told_so_at_once_and_gets_the_result(base, monkeypatch):
+    monkeypatch.setattr(gg, 'POLL_S', 0.01)
+    begun, go, lent, newer = threading.Event(), threading.Event(), [], 'ffffffffffff'
+
+    def lend():
+        lent.append(threading.current_thread().daemon)
+        begun.set()
+        go.wait(20)
+
+    def alive(pid):
+        if pid == 5:
+            raise OverflowError('a strange number')
+        return pid != 4
+
+    def until(what):
+        end = time.monotonic() + 5
+        while not what():
+            assert time.monotonic() < end, answer(base)
+            time.sleep(0.005)
+    door = gg.Door(base, lend=lend, alive=alive)
+    ask(base)
+    t = threading.Thread(target=door.look, daemon=True)
+    t.start()
+    try:
+        assert begun.wait(5) and answer(base)['id'] == ID
+        ask(base, id=newer)
+        until(lambda: answer(base)['id'] == newer)
+        assert answer(base)['state'] == 'working'
+        for pid in (4, 5):                              # its process is gone; its number breaks the look
+            ask(base, id='0000000000', pid=pid)
+            until(lambda: not (base / 'goggles' / 'ask.json').exists())
+        ask(base, id='1111111111')                      # written long ago
+        os.utime(base / 'goggles' / 'ask.json', (1, 1))
+        until(lambda: not (base / 'goggles' / 'ask.json').exists())
+        assert t.is_alive() and answer(base)['id'] == newer
+    finally:
+        go.set()
+        t.join(10)
+    assert answer(base) == {'v': 1, 'id': newer, 'state': 'ready', 'text': gg.TEXTS['ready']}
+    assert lent == [True] and door.look() is False      # one work, on a thread that ends with the window
+
+
 @pytest.mark.parametrize('fault', [RuntimeError('x'), SystemExit('x')])
 def test_one_look_that_breaks_does_not_shut_the_door(base, monkeypatch, fault):
     monkeypatch.setattr(gg, 'POLL_S', 0.01)
@@ -129,7 +172,7 @@ def test_the_goggles_are_opened_with_the_given_adb_and_nothing_else_is_done(tmp_
     w = World(tmp_path)
     got, order = [], []
     w.api._adb_factory = lambda p: got.append(p) or w.adb
-    w.api._reach = lambda adb: order.append(('reach', w.api._slot.holder() is w.api, w.api._state))
+    w.api._reach = lambda adb, *_limit: order.append(('reach', w.api._slot.holder() is w.api, w.api._state))
     assert w.api.lend('copy.exe', before=lambda: order.append('before')) is None
     assert got == ['copy.exe'] and order == ['before', ('reach', True, 'checking')]
     assert w.fp.calls == [] and ('kill_server',) not in w.adb.calls
@@ -159,7 +202,7 @@ def test_goggles_that_did_not_open_are_said_and_the_panel_is_free_again(tmp_path
     w2 = World(tmp_path / 'b', adb=FakeAdb(device='other\r\n'))
     assert w2.api.lend('copy.exe') == 'not_goggles3'
 
-    def breaks(_adb):
+    def breaks(_adb, *_limit):
         raise RuntimeError('x')
     w2.api._reach = breaks
     assert w2.api.lend('copy.exe') == 'error' and w2.api._state == 'idle' and w2.api._slot.holder() is None
@@ -177,6 +220,166 @@ def test_the_windows_own_way_asks_everybody(tmp_path, base, monkeypatch):
     assert gg._lend() == 'many' and seen == [('copy.exe', sl._stop_bundled_adb)]
     monkeypatch.setattr(analog, 'ACTIVE', None)
     assert gg._lend() == 'closed'
+
+
+class Clock:
+    """The launcher's `time`: two minutes take no time here. After an hour the wait is broken off."""
+    strftime, localtime, time = staticmethod(time.strftime), staticmethod(time.localtime), staticmethod(time.time)
+
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    perf_counter = monotonic
+
+    def sleep(self, s):
+        self.now += s
+        if self.now > 3600:
+            raise RuntimeError('an hour')
+
+
+@pytest.fixture
+def asleep(tmp_path, base, monkeypatch):
+    """Goggles 3 on the cable that answer nothing until `wakes`, and the launcher's own reach on a simulated clock."""
+    import goggles_usb
+    import tinkerglass_guard
+    import winpnp
+
+    import shramko_goggles_link as sl
+    w = World(tmp_path, adb=FakeAdb(online=False))
+    s = types.SimpleNamespace(w=w, clock=Clock(), wakes=300.0, mode='stock', answered=[], switched=[])
+
+    class Goggles:
+        adb_mode, driver, iface_summary, asked, pnp_device = False, 'x', [], False, None
+
+        def detect(self):
+            s.clock.now += 15.0                                  # so long it takes with goggles that are silent
+            up = s.clock.now >= s.wakes
+            if up:
+                s.answered.append(s.clock.now)
+            return {'handshake_ok': up, 'device_id': 'zv902' if up else None, 'model': 'DJI Goggles 3', 'firmware': 'x'}
+
+        def enable(self, log=None):
+            s.switched.append(s.clock.now)
+            w.adb.is_online = True
+            return True
+    for where, name, fake in ((sl, 'time', s.clock), (sl, 'assistant_gate', lambda *_a: None),
+                              (sl, '_stop_bundled_adb', lambda: None),
+                              (tinkerglass_guard, 'present', lambda *_a, **_k: False),
+                              (winpnp, 'list_goggles', lambda *_a: list(G3)), (winpnp, 'mode', lambda _n: s.mode),
+                              (winpnp, 'usb_devices', lambda *_a: {}), (winpnp, 'usb_nodes', lambda *_a, **_k: []),
+                              (winpnp, 'known_goggles', lambda *_a: []), (winpnp, 'dji_assistant_processes', lambda: []),
+                              (goggles_usb.Goggles, 'open', staticmethod(lambda *_a, **_k: Goggles())),
+                              (app, 'our_adb', lambda: 'copy.exe'), (analog, 'ACTIVE', w.api),
+                              (stream, '_receiving', lambda: False), (gg, 'POLL_S', 0.01)):
+        monkeypatch.setattr(where, name, fake)
+    w.api._reach = analog._default_reach
+    return s
+
+
+@pytest.mark.parametrize('mode, wakes', [('stock', 300.0), ('absent', 300.0), ('stock', 118.0)])
+def test_goggles_that_sleep_or_are_gone_hold_the_window_two_minutes_and_not_longer(asleep, base, mode, wakes):
+    """118: they wake up in the last round, whose look ends after the limit: nothing is sent to them any more."""
+    import shramko_goggles_link as sl
+    asleep.mode, asleep.wakes = mode, wakes
+    ask(base)
+    assert gg.Door(base).look() is True
+    assert answer(base) == {'v': 1, 'id': ID, 'state': 'no', 'code': 'closed', 'text': gg.TEXTS['closed']}
+    assert asleep.switched == [] and bool(asleep.answered) is (wakes < 120)
+    assert 120 <= asleep.clock.now < 140
+    assert asleep.w.api._slot.holder() is None and asleep.w.api._state == 'idle' and gg.lending() is False
+    assert set(sl.REACH_DEADLINE.values()) == {None}
+
+
+def test_goggles_that_wake_up_in_time_are_opened(asleep, base):
+    asleep.wakes = 60.0
+    ask(base)
+    gg.Door(base).look()
+    assert answer(base)['state'] == 'ready' and len(asleep.switched) == 1
+
+
+def test_the_panels_own_check_waits_as_before(asleep):
+    """The person sits at this window: no limit."""
+    asleep.w.api.check()
+    assert len(asleep.switched) == 1 and asleep.switched[0] >= 300
+
+
+@pytest.fixture
+def tab(tmp_path, base, monkeypatch):
+    """The window with its tab Goggles -> PC; `did`: what the tab went on to; `during[step]()` runs in that step."""
+    import shramko_goggles_link as sl
+    from gui.recv import api as recv
+    w, did, during = World(tmp_path), [], {}
+
+    def step(name, out=None):
+        def f(*_a, **_k):
+            did.append(name)
+            if name in during:
+                during[name]()
+            return out
+        return f
+
+    def link():
+        did.append('source')
+        raise RuntimeError('no goggles in a test')
+    monkeypatch.setattr(app, 'our_adb', lambda: 'copy.exe')
+    monkeypatch.setattr(sl, '_stop_bundled_adb', lambda: None)
+    monkeypatch.setattr(analog, 'ACTIVE', w.api)
+    s = types.SimpleNamespace(w=w, recv=recv, did=did, during=during, usb={'bus': 'Goggles3-X', 'why': ''})
+    s.rx = recv.ReceiveApi(None, None, net_status=lambda: 'needs_setup', net_setup=step('net', {'result': 'cancelled'}),
+                           make_source=link, make_adb_source=link, make_screencast=link, service_goggles=step('adb'),
+                           normal_goggles=lambda: s.usb, reach_service=step('reach'), tg_present=lambda: False,
+                           ffmpeg=lambda: None, folder=tmp_path / 'v', settings_base=tmp_path, platform='win32')
+    yield s
+    s.rx._close(wait=10)
+    if s.rx._reach_thread is not None:
+        s.rx._reach_thread.join(10)
+
+
+@pytest.mark.parametrize('source', ['live', 'screencast'])
+def test_start_of_goggles_to_pc_refuses_while_the_goggles_are_opened_for_the_ar_program(tab, source):
+    got = []
+    tab.w.api._reach = lambda _adb, *_limit: got.append(tab.rx.start({'consent': True, 'source': source}))
+    assert gg._lend() is None
+    assert got == [{'ok': False, 'message': tab.recv.AR_BUSY, 'detail': ''}] and tab.did == []
+    assert gg.lending() is False and tab.recv.working() is False
+
+
+@pytest.mark.parametrize('step, usb', [('adb', True), ('reach', True), ('net', True), ('net', False), ('net', None)])
+def test_the_goggles_are_not_opened_while_goggles_to_pc_is_on_its_way_to_them(tab, step, usb):
+    """Its look with adb, its service-mode step, its network step: after that one, without it, and by its own button."""
+    got = []
+    tab.usb = {'bus': 'Goggles3-X', 'why': ''} if usb else None
+    tab.during[step] = lambda: got.append(gg._lend())
+    if usb is None:
+        tab.rx.setup_network()
+    else:
+        tab.rx.start({'consent': True})
+        if usb:
+            tab.rx._reach_thread.join(10)
+    assert got and set(got) == {'receiving'} and tab.w.reached == []
+    assert stream._receiving() is False
+    assert gg._lend() is None and len(tab.w.reached) == 1       # it is over: the goggles can be had
+
+
+def test_each_of_the_two_marks_itself_before_it_asks_the_other(tab, monkeypatch):
+    seen, hold = [], tab.recv._Hold()
+    monkeypatch.setattr(gg, 'lending', lambda: seen.append(tab.recv.working()) or True)
+    assert tab.rx.start({'consent': True})['message'] == tab.recv.AR_BUSY and seen == [True]
+    monkeypatch.undo()
+    seen.clear()
+
+    def over():                                                  # Start ends between the two questions: it receives by then
+        seen.append(gg.lending())
+        hold.claim()
+        return False
+    monkeypatch.setattr(tab.recv, 'working', over)
+    try:
+        assert gg._lend() == 'receiving' and seen == [True]
+    finally:
+        hold.release()
 
 
 # ---- while the AR program flies ---------------------------------------------------------------------------------------------------

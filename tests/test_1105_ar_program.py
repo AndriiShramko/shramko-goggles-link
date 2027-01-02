@@ -737,6 +737,18 @@ def test_a_zip_people_could_not_install_is_no_release(tmp_path, capsys, name, kw
     assert maker().main([str(z)]) == 1 and 'REFUSED' in capsys.readouterr().err
 
 
+@pytest.mark.parametrize('over', [0, 1])
+def test_the_longest_path_is_the_one_on_the_way_out(tmp_path, capsys, over):
+    """Remove and an update call the folder `<version>.old.part` first: 259 signs fit there too, 260 do not."""
+    top = len('C:/Users/' + 'n' * 20 + '/AppData/Local/ShramkoFpvAr/app/%s.old.part/' % VERSION)
+    file = 'd' * 90 + '/' + 'f' * (259 - top - 91 + over)
+    z = tmp_path / ('Shramko-FPV-AR-%s-win64.zip' % VERSION)
+    z.write_bytes(package(more=['ShramkoFpvAr/' + file]))
+    assert maker().main([str(z)]) == over
+    said = capsys.readouterr()
+    assert ('a path of 260 signs' in said.err) if over else ('the longest path 259 signs' in said.out)
+
+
 def test_no_installer_is_built_with_the_mark():
     """The spec's own lines, run with the file as it is now and with a fixed package."""
     spec = (ROOT / 'packaging' / 'ShramkoGogglesLink-Setup.spec').read_text(encoding='utf-8')
