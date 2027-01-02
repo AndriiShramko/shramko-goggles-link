@@ -142,7 +142,7 @@ extension ReceiveStatus {
     /// The messages that already name the run's adverse recording outcome (record_failed also covers a Record
     /// that could not create its file). A non-zero exit of the helper then only repeats what the status line
     /// says, so the model keeps the line instead of overwriting it with the generic error.
-    public static let recordOutcomeMessages: Set<String> = ["record_failed", "record_refused", "record_incomplete"]
+    public static let recordOutcomeMessages: Set<String> = ["record_failed", "record_refused", "record_incomplete", "record_unknown"]
 
     /// True while `message` is one of the specific recording outcomes (see `recordOutcomeMessages`).
     public var hasRecordOutcome: Bool {
@@ -193,12 +193,19 @@ public enum ReceiveLine: Equatable, Sendable {
             status.recording = object["recording"] as? Bool ?? false
             status.recordFile = object["record_file"] as? String ?? ""
             status.folder = object["folder"] as? String ?? ""
-            status.recordings = (object["recordings"] as? [[String: Any]] ?? []).map { entry in
+            // A malformed entry ends the usable prefix. A blank placeholder would prevent a later
+            // complete snapshot from extending the same history.
+            for item in object["recordings"] as? [Any] ?? [] {
+                guard let entry = item as? [String: Any],
+                      let result = entry["result"] as? String,
+                      ["saved", "failed", "incomplete", "refused", "unknown"].contains(result),
+                      let file = entry["file"] as? String,
+                      let detail = entry["detail"] as? String else { break }
                 var outcome = RecordingOutcome()
-                outcome.result = entry["result"] as? String ?? ""
-                outcome.file = entry["file"] as? String ?? ""
-                outcome.detail = entry["detail"] as? String ?? ""
-                return outcome
+                outcome.result = result
+                outcome.file = file
+                outcome.detail = detail
+                status.recordings.append(outcome)
             }
             return .status(status)
         case "log":
