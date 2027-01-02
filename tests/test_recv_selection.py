@@ -242,7 +242,7 @@ def test_helper_consent_and_effective_start(helper, monkeypatch, tmp_path, bus, 
     monkeypatch.setattr(helper.gl_backend, 'prime_libusb', Mock())
     monkeypatch.setattr(helper, 'add_core_to_path', Mock())
     monkeypatch.setattr(helper, 'take_guard', Mock(return_value=Mock()))
-    monkeypatch.setattr(helper.signal, 'signal', Mock())
+    monkeypatch.setattr(helper, 'signal', Mock())  # Windows has no SIGUSR1 or SIGUSR2
     monkeypatch.setattr(helper, 'relay_problem', lambda *_: 'simulate stock link')
     monkeypatch.setattr(helper, 'find_ffmpeg', lambda: None)
     run = Mock(return_value=0)

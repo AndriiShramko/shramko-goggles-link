@@ -82,7 +82,9 @@ def movie(duration, runs, *, version=0, extended=False, scale=30000, issue=''):
             data += b'\0'
         return box(kind.encode(), data, extended) * (2 if issue == 'two-' + kind else 1)
 
-    table = wrap('minf', wrap('stbl', wrap('stts', stts)))
+    count = sum(n for n, _ in runs) + int(issue == 'wrong-count')
+    stsz = pack('>III', 0, 100, count)
+    table = wrap('minf', wrap('stbl', wrap('stts', stts) + wrap('stsz', stsz)))
     media = wrap('mdia', wrap('mdhd', mdhd) + wrap('hdlr', handler) + table)
     return box(b'mdat', b'sttsmdhd') + wrap('moov', wrap('trak', media))
 
@@ -123,6 +125,7 @@ def test_long_duration_is_exact_and_run_table_is_streamed():
 @pytest.mark.parametrize('issue', [
     'no-moov', 'no-trak', 'no-mdia', 'no-mdhd', 'no-hdlr', 'no-minf', 'no-stbl', 'no-stts',
     'two-moov', 'two-trak', 'two-mdhd', 'two-stts', 'two-stbl', 'two-hdlr',
+    'no-stsz', 'two-stsz', 'short-stsz', 'extra-stsz', 'wrong-count',
     'short-mdhd', 'short-stts', 'extra-mdhd', 'extra-stts', 'audio', 'flags',
 ])
 def test_missing_ambiguous_or_malformed_clock(issue):
