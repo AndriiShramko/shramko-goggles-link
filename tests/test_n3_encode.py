@@ -89,8 +89,8 @@ def test_every_kind_of_pc_ends_at_an_encoder_that_works_there(monkeypatch, cards
     assert got == [want] and "dxgi-nvenc" in why
 
 
-def test_a_locked_screen_starts_with_the_first_card_that_encodes(monkeypatch):
-    assert detect(monkeypatch, Pc(sender="x", cards=("qsv", "x264")))[0] == ["qsv-zc"]
+def test_an_encoder_that_cannot_take_the_screen_is_never_started(monkeypatch):
+    assert detect(monkeypatch, Pc(sender="x", cards=("qsv", "x264")))[0] == []
 
 
 def test_nothing_works_and_the_person_and_the_report_get_every_reason(monkeypatch):
@@ -166,7 +166,7 @@ def test_the_sender_gets_openn3displays_command_line():
     cfg = n3_screen.N3ScreenConfig(transport="usb-adb", output_idx=1)
     assert n3_encode.sender_cmd("s.exe", cfg) == [            # streamer.build_native_sender_cmd, plug and play defaults
         "s.exe", "--host", "127.0.0.1", "--port", "5572", "--fps", "60", "--max-fps", "60", "--width", "1920",
-        "--height", "1080", "--bitrate", "12000000", "--gop", "120", "--reconnect-sec", "10", "--output", "1"]
+        "--height", "1080", "--bitrate", "20000000", "--gop", "60", "--reconnect-sec", "10", "--output", "1"]
     known = set(re.findall(r'a == "(--[a-z-]+)"', SOURCE.read_text(encoding="utf-8")))
     assert {a for a in n3_encode.sender_cmd("s.exe", cfg) if a.startswith("--")} <= known
 
