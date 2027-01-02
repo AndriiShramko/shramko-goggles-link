@@ -125,7 +125,7 @@ class World:
         self.api = an.AnalogApi(
             runner=self.runner, packages=self.pk, channel=lambda: self.chan, usb_nodes=lambda: list(self.nodes),
             guard=lambda: self.guard, assistant=lambda: list(self.assistant), adb_path=tmp_path / 'adb.exe',
-            adb_factory=lambda p: self.adb, adb_version=lambda p: kit.ADB, reach=self.reached.append,
+            adb_factory=lambda p: self.adb, adb_version=lambda p: kit.ADB, reach=lambda adb, *_limit: self.reached.append(adb),
             session_busy=lambda: self.busy, pid_alive=lambda pid: pid in self.alive,
             cli_adb=lambda p, v: self.cli_adb, slot=an.UsbSlot(), emit=emit)
 

@@ -804,6 +804,10 @@ class HomeApi(js.HomeApi):
         except ValueError as e:
             return js.fail('invalid', str(e))
         payload = self._start_payload(opts)
+        if payload.get('path') == 'n3':
+            # 1.10.5 (B-147): the N3 picture has its own button on the Goggles screen; Home and the Simulator tab start
+            # nothing on it (the launcher would refuse it for the Goggles 3 receiver anyway)
+            return dict(js.fail('n3', i18n.tr('py.home.n3', N3_HOME_TEXT)), screen=N3_SCREEN)
         if payload.get('path') == 'bridge':
             if payload.get('risk') is not False:
                 # U5: a Goggles 2 (or a bridge device of unknown risk, or one that answered as a Goggles 2: review 28

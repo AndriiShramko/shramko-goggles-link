@@ -71,7 +71,7 @@ def test_integra_ready_line_is_a_before_start_step_not_a_refusal(monkeypatch):
 
 def test_sim_tab_start_follows_home_for_bridge_goggles():
     html = (UI / 'sim.html').read_text(encoding='utf-8')
-    assert "r.error.code === 'bridge') { say('sim-startmsg', r.error.text, false); ggl.go(r.screen || 'goggles');" in html
+    assert "if (r && !r.ok && r.screen) { say('sim-startmsg', (r.error && r.error.text) || '', false); ggl.go(r.screen);" in html
     assert 'Plug the DJI Goggles 3' not in html and 'id="sim-hint"' in html
 
 

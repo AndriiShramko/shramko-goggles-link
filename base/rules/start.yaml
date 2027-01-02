@@ -1,0 +1,147 @@
+# SPDX-FileCopyrightText: 2026 Andrii Shramko, Shramko Goggles Link, https://github.com/AndriiShramko/shramko-goggles-link
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The first start: cable, power, the driver of Windows, the setting for a Mac.
+
+- id: start.cable_then_power
+  kind: rule
+  title:
+    en: "Plug in the cable first, then switch Goggles 3 on"
+    es: "Conecta primero el cable y después enciende las Goggles 3"
+    pl: "Najpierw podłącz kabel, potem włącz Goggles 3"
+    ru: "Сначала подключите кабель, потом включите Goggles 3"
+    uk: "Спершу підключіть кабель, потім увімкніть Goggles 3"
+  text:
+    en: "Goggles that were switched on before the cable came keep their USB port in the mode for a phone. Then the PC sees nothing, although the goggles are on and the cable is good. Switch them off and on with the cable connected. Nothing else needs an order: the window waits and goes on by itself when the goggles appear."
+    es: "Si las gafas ya estaban encendidas cuando llegó el cable, su puerto USB se queda en el modo para un teléfono. Entonces el PC no ve nada, aunque las gafas estén encendidas y el cable sea bueno. Apágalas y enciéndelas con el cable puesto. Lo demás no necesita orden: la ventana espera y sigue sola cuando aparecen las gafas."
+    pl: "Gogle włączone przed podłączeniem kabla zostawiają port USB w trybie dla telefonu. Komputer nic wtedy nie widzi, choć gogle są włączone, a kabel dobry. Wyłącz je i włącz z podłączonym kablem. Reszta nie wymaga kolejności: okno czeka i samo idzie dalej, gdy gogle się pojawią."
+    ru: "Если очки включили до кабеля, их USB-порт остаётся в режиме для телефона. Тогда компьютер не видит ничего, хотя очки включены и кабель хороший. Выключите и включите их с подключённым кабелем. Остальное порядка не требует: окно ждёт и само идёт дальше, когда очки появятся."
+    uk: "Якщо окуляри ввімкнули до кабелю, їхній USB-порт лишається в режимі для телефона. Тоді комп'ютер не бачить нічого, хоча окуляри ввімкнені й кабель добрий. Вимкніть і ввімкніть їх з підключеним кабелем. Решта порядку не потребує: вікно чекає і саме йде далі, коли окуляри з'являться."
+  basis: official
+  source:
+    name: "README, The window says \"Waiting for the goggles\""
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/README.md"
+    quote: "The goggles were switched on **before** the cable was plugged in. Their USB-C port then stays in the mode meant for a phone"
+  checked: 2027-01-02
+  status: verified
+
+- id: start.switch_them_on
+  kind: rule
+  title:
+    en: "Goggles 3 that lie still fall asleep, and after 10 minutes asleep they switch off"
+    es: "Las Goggles 3 quietas se duermen y, tras 10 minutos dormidas, se apagan"
+    pl: "Goggles 3 leżące bez ruchu zasypiają, a po 10 minutach snu się wyłączają"
+    ru: "Goggles 3, которые лежат без движения, засыпают, а через 10 минут сна выключаются"
+    uk: "Goggles 3, які лежать без руху, засинають, а через 10 хвилин сну вимикаються"
+  text:
+    en: "Then Windows does not see them. Put them on; if the screen stays dark, switch them on: press the power button once, then press it again and hold it for 2 seconds. Goggles that are off and only charge from the PC are listed by Windows but answer nothing: switch them on too, the window goes on by itself."
+    es: "Entonces Windows no las ve. Póntelas; si la pantalla sigue oscura, enciéndelas: pulsa el botón de encendido una vez y luego otra, manteniéndolo 2 segundos. Unas gafas apagadas que solo se cargan del PC aparecen en Windows pero no responden: enciéndelas también, la ventana sigue sola."
+    pl: "Windows ich wtedy nie widzi. Załóż je; jeśli ekran jest ciemny, włącz je: naciśnij przycisk zasilania raz, potem jeszcze raz i przytrzymaj 2 sekundy. Gogle wyłączone, które tylko ładują się z komputera, są na liście Windows, ale nie odpowiadają: też je włącz, okno samo pójdzie dalej."
+    ru: "Тогда Windows их не видит. Наденьте их; если экран тёмный, включите: нажмите кнопку питания один раз, потом ещё раз и держите 2 секунды. Выключенные очки, которые только заряжаются от компьютера, Windows показывает, но они не отвечают: их тоже включите, окно само пойдёт дальше."
+    uk: "Тоді Windows їх не бачить. Надягніть їх; якщо екран темний, увімкніть: натисніть кнопку живлення один раз, потім ще раз і тримайте 2 секунди. Вимкнені окуляри, які лише заряджаються від комп'ютера, Windows показує, але вони не відповідають: їх теж увімкніть, вікно саме піде далі."
+  basis: official
+  source:
+    name: "README, The window says \"Waiting for the goggles\""
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/README.md"
+    quote: "The goggles are asleep or off. Left alone they fall asleep, and after 10 minutes asleep they switch off"
+  checked: 2027-01-02
+  status: verified
+
+- id: start.driver_question
+  kind: rule
+  title:
+    en: "On the first start Windows asks once about the USB driver: the person clicks Yes"
+    es: "En el primer inicio Windows pregunta una vez por el controlador USB: la persona pulsa Sí"
+    pl: "Przy pierwszym starcie Windows raz pyta o sterownik USB: człowiek klika Tak"
+    ru: "При первом старте Windows один раз спросит о USB-драйвере: человек нажимает «Да»"
+    uk: "Під час першого старту Windows один раз спитає про USB-драйвер: людина натискає «Так»"
+  text:
+    en: "If the PC has no driver for the goggles, the program sets up the one that Windows brings along, on one connection of the goggles. DJI Assistant 2 is not needed for it. If Assistant is open, close it, it keeps the goggles to itself. The way back is the button \"Give the USB driver back to DJI\". On Integra and Goggles 2 this step is tested in code; tell us how it went on yours."
+    es: "Si el PC no tiene controlador para las gafas, el programa configura el que trae Windows, en una conexión de las gafas. DJI Assistant 2 no hace falta. Si Assistant está abierto, ciérralo: se queda con las gafas. La vuelta atrás es el botón «Devolver el controlador USB a DJI». En Integra y Goggles 2 este paso está probado en código; cuéntanos cómo fue en las tuyas."
+    pl: "Jeśli komputer nie ma sterownika do gogli, program ustawia ten, który Windows ma w sobie, na jednym połączeniu gogli. DJI Assistant 2 nie jest do tego potrzebny. Jeśli Assistant jest otwarty, zamknij go, bo zajmuje gogle. Powrót to przycisk „Przywróć sterownik USB DJI”. Na Integra i Goggles 2 ten krok sprawdziły testy kodu; napisz, jak poszło na twoich."
+    ru: "Если на компьютере нет драйвера для очков, программа ставит тот, что есть в самой Windows, на одно соединение очков. DJI Assistant 2 для этого не нужен. Если Assistant открыт, закройте его: он занимает очки. Путь назад: кнопка «Вернуть USB-драйвер DJI». Для Integra и Goggles 2 этот шаг проверен в коде; расскажите, как прошло на ваших."
+    uk: "Якщо на комп'ютері немає драйвера для окулярів, програма ставить той, що є в самій Windows, на одне з'єднання окулярів. DJI Assistant 2 для цього не потрібен. Якщо Assistant відкритий, закрийте його: він займає окуляри. Шлях назад: кнопка «Повернути USB-драйвер DJI». Для Integra та Goggles 2 цей крок перевірено в коді; розкажіть, як минуло на ваших."
+  basis: official
+  source:
+    name: "Release notes of 1.10.1, DJI Goggles Integra: no DJI driver on the PC"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.1.md"
+    quote: "Windows asks once: click Yes. A driver that is already there is never replaced."
+  checked: 2027-01-02
+  status: verified
+
+- id: start.first_picture_half_a_minute
+  kind: rule
+  title:
+    en: "On Goggles 3 the first picture comes about half a minute after Start"
+    es: "En las Goggles 3 la primera imagen llega medio minuto después de Iniciar"
+    pl: "Na Goggles 3 pierwszy obraz pojawia się około pół minuty po Starcie"
+    ru: "На Goggles 3 первая картинка появляется примерно через полминуты после «Старт»"
+    uk: "На Goggles 3 перша картинка з'являється приблизно через пів хвилини після «Старт»"
+  text:
+    en: "The window shows the step and the seconds; wait for it. Leave the buttons of the goggles alone while the picture is there: the menu of DJI behind it still gets the presses, and a setting may change that you do not see. Stop with the window on the PC."
+    es: "La ventana muestra el paso y los segundos; espera. No toques los botones de las gafas mientras hay imagen: el menú de DJI, oculto detrás, sigue recibiendo las pulsaciones y puede cambiar un ajuste que no ves. Para, usa la ventana del PC."
+    pl: "Okno pokazuje krok i sekundy; poczekaj. Nie ruszaj przycisków gogli, gdy jest obraz: ukryte pod nim menu DJI nadal odbiera naciśnięcia i może zmienić się ustawienie, którego nie widzisz. Zatrzymuj w oknie na komputerze."
+    ru: "Окно показывает шаг и секунды, подождите. Не трогайте кнопки очков, пока идёт картинка: меню DJI под ней по-прежнему получает нажатия, и может измениться настройка, которую вы не видите. Останавливайте в окне на компьютере."
+    uk: "Вікно показує крок і секунди, зачекайте. Не чіпайте кнопок окулярів, поки йде картинка: меню DJI під нею й далі отримує натискання, і може змінитися налаштування, якого ви не бачите. Зупиняйте у вікні на комп'ютері."
+  basis: measured
+  source:
+    name: "Release notes of 1.6.9, Checks"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.6.9.md"
+    quote: "two runs, picture after 32-35 s each, the goggles back in their own state after each."
+  how:
+    en: "Our Goggles 3 with the installer of 1.6.9, December 2026, switched on one minute before: two runs, the picture after 32 to 35 seconds."
+    es: "Nuestras Goggles 3 con el instalador de 1.6.9, diciembre de 2026, encendidas un minuto antes: dos pruebas, imagen a los 32 a 35 segundos."
+    pl: "Nasze Goggles 3 z instalatorem 1.6.9, grudzień 2026, włączone minutę wcześniej: dwie próby, obraz po 32 do 35 sekundach."
+    ru: "Наши Goggles 3 с установщиком 1.6.9, декабрь 2026, включены за минуту до этого: два запуска, картинка через 32-35 секунд."
+    uk: "Наші Goggles 3 з інсталятором 1.6.9, грудень 2026, увімкнені за хвилину до того: два запуски, картинка через 32-35 секунд."
+  checked: 2027-01-02
+  status: verified
+
+- id: start.installer_is_not_signed
+  kind: rule
+  title:
+    en: "Windows may warn about the installer, because it is not signed: compare its SHA-256 first"
+    es: "Windows puede avisar del instalador porque no está firmado: compara antes su SHA-256"
+    pl: "Windows może ostrzec przed instalatorem, bo nie jest podpisany: najpierw porównaj SHA-256"
+    ru: "Windows может предупредить об установщике, потому что он не подписан: сначала сверьте SHA-256"
+    uk: "Windows може попередити про інсталятор, бо він не підписаний: спершу звірте SHA-256"
+  text:
+    en: "Take the file only from the download page of the project. In a terminal, certutil -hashfile FILE.exe SHA256 shows a long number; the same number stands on the download page. Are they equal, choose More info, then Run anyway. Are they different, the file is not whole or not ours: do not start it, download it again."
+    es: "Coge el archivo solo de la página de descarga del proyecto. En un terminal, certutil -hashfile ARCHIVO.exe SHA256 muestra un número largo; el mismo está en la página de descarga. Si son iguales, elige Más información y Ejecutar de todas formas. Si son distintos, el archivo no está entero o no es nuestro: no lo inicies, descárgalo otra vez."
+    pl: "Bierz plik tylko ze strony pobierania projektu. W terminalu certutil -hashfile PLIK.exe SHA256 pokazuje długą liczbę; taka sama jest na stronie pobierania. Jeśli są równe, wybierz Więcej informacji, potem Uruchom mimo to. Jeśli się różnią, plik jest niepełny albo nie nasz: nie uruchamiaj go, pobierz ponownie."
+    ru: "Берите файл только со страницы загрузки проекта. В терминале certutil -hashfile ФАЙЛ.exe SHA256 покажет длинное число; такое же стоит на странице загрузки. Совпали: выберите «Подробнее», затем «Выполнить в любом случае». Не совпали: файл неполный или не наш, не запускайте его, скачайте заново."
+    uk: "Беріть файл лише зі сторінки завантаження проєкту. У терміналі certutil -hashfile ФАЙЛ.exe SHA256 покаже довге число; таке саме стоїть на сторінці завантаження. Збіглися: виберіть «Докладніше», потім «Усе одно запустити». Не збіглися: файл неповний або не наш, не запускайте його, завантажте знову."
+  basis: official
+  source:
+    name: "How it works and safety, The installer and Windows SmartScreen"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/warnings.md"
+    quote: "The installer is not code-signed, so SmartScreen may show a notice. Choose **More info, Run anyway**."
+  checked: 2027-01-02
+  status: verified
+
+- id: start.failed.mac_both_settings_off
+  kind: failed
+  title:
+    en: "With both sharing settings off, Goggles 3 did not answer a Mac for days"
+    es: "Con los dos ajustes de compartir apagados, unas Goggles 3 no respondieron a un Mac durante días"
+    pl: "Przy obu wyłączonych ustawieniach udostępniania Goggles 3 przez kilka dni nie odpowiadały Macowi"
+    ru: "Когда обе настройки трансляции выключены, Goggles 3 днями не отвечали Mac"
+    uk: "Коли обидва налаштування трансляції вимкнені, Goggles 3 днями не відповідали Mac"
+  text:
+    en: "The goggles were on USB and never answered. One owner with firmware 01.00.1600 found it out (issue #154). We know it from this owner."
+    es: "Las gafas estaban en el USB y nunca respondían. Lo descubrió un dueño con el firmware 01.00.1600 (issue #154). Lo sabemos por él."
+    pl: "Gogle były na USB i nigdy nie odpowiadały. Odkrył to właściciel z firmware 01.00.1600 (zgłoszenie #154). Wiemy to od niego."
+    ru: "Очки были на USB и ни разу не ответили. Это нашёл владелец с прошивкой 01.00.1600 (обращение #154). Мы знаем это от него."
+    uk: "Окуляри були на USB і жодного разу не відповіли. Це знайшов власник із прошивкою 01.00.1600 (звернення #154). Ми знаємо це від нього."
+  instead:
+    en: "With the cable unplugged, switch one of them on in the goggles: OTG Wired Connection to Computer (Settings > About, near the end of the list), or Wireless Streaming with the goggles in a Wi-Fi network. The goggles keep it. To go back, switch it off in the same place."
+    es: "Con el cable desconectado, activa uno de ellos en las gafas: OTG Wired Connection to Computer (Settings > About, casi al final de la lista), o Wireless Streaming con las gafas en una red Wi-Fi. Las gafas lo recuerdan. Para volver atrás, apágalo en el mismo sitio."
+    pl: "Przy odłączonym kablu włącz na goglach jedno z nich: OTG Wired Connection to Computer (Settings > About, blisko końca listy) albo Wireless Streaming z goglami w sieci Wi-Fi. Gogle to zapamiętają. Aby cofnąć, wyłącz to w tym samym miejscu."
+    ru: "При отключённом кабеле включите в очках одну из них: OTG Wired Connection to Computer (Settings > About, почти в конце списка) или Wireless Streaming, когда очки в сети Wi-Fi. Очки это запомнят. Вернуть назад: выключите там же."
+    uk: "При відключеному кабелі ввімкніть в окулярах одне з них: OTG Wired Connection to Computer (Settings > About, майже в кінці списку) або Wireless Streaming, коли окуляри в мережі Wi-Fi. Окуляри це запам'ятають. Повернути назад: вимкніть там само."
+  basis: official
+  source:
+    name: "macOS, Before the first start: one setting on the goggles"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/mac/README.md"
+    quote: "with both off nothing came for days, with one of them on everything started. We have not checked it on our own goggles."
+  checked: 2027-01-02
+  status: verified

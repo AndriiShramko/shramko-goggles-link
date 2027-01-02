@@ -214,6 +214,16 @@ class UsbSlot:
         return self._owner
 
 
+def _ar_flies():
+    """The AR program of this PC flies with the goggles (gui/argates_goggles.py). The Mac app carries this file without that
+    one (mac-app/scripts/build_app.sh ANALOG_CORE): there is no AR program there."""
+    try:
+        from gui import argates_goggles
+    except ImportError:
+        return False
+    return argates_goggles.flying()
+
+
 SLOT = UsbSlot()
 ACTIVE = None                   # the window's AnalogApi (set_active; Desktop.analog, stage 6b)
 _SHUTDOWN = [None, None]        # the window's ShutdownBlockReasonCreate/Destroy hooks (gui/host.py)
@@ -221,6 +231,7 @@ POLL_S = 1.0                    # Update: how often the USB list is read while t
 READ_FRESH_S = 60.0             # 172 item 7: an older read is checked again before Stop ends a Try another run left
 UPDATE_WAIT_S = 15 * 60.0       # Update: how long the window waits for that power cycle
 STAY_MORE_S = 60.0              # after NOT SURE THAT IT IS OVER: "one more minute" (the package's contract)
+LEND_S = 120.0                  # lend(): goggles that sleep or are off the cable are waited for no longer than this
 WAIT_STEP_S = 0.5               # how often a closing window looks whether the writing is over (AnalogApi.wait_over)
 STAY_FROM = (0, 8, 0)           # the analog version whose try, end, install and remove write to the system memory
 _CLOSE = [None]                 # gui/host.py: what the person's answer to the close question goes to
@@ -976,12 +987,16 @@ def _default_adb_version(path):
     return ch.parse_adb_version(r.stdout or '')
 
 
-def _default_reach(adb):
+def _default_reach(adb, limit_s=None):
     """Service mode as the PC screen's Start raises it (the launcher's own path, Windows), except that the panel never
-    closes DJI Assistant 2: on a busy claim with it open the reach ends and the panel refuses (lead item 3)."""
+    closes DJI Assistant 2: on a busy claim with it open the reach ends and the panel refuses (lead item 3). `limit_s`:
+    the whole reach ends after that many seconds (lend()); None, the panel's own steps: no limit."""
     import shramko_goggles_link as sl
     try:
-        sl.reach_service_mode(adb, close_assistant=False)
+        if limit_s is None:
+            sl.reach_service_mode(adb, close_assistant=False)
+        else:
+            sl.reach_within(adb, 1, {'close_assistant': False}, limit_s, total_s=limit_s)
     except sl.Fatal as e:
         try:
             assistant = bool(_default_assistant())
@@ -1018,8 +1033,8 @@ def _default_ask_model(bus):
 class AnalogApi:
     """jsapi namespace `analog` (see the module text). Everything that touches the PC or the goggles is injectable:
     `usb_nodes()`, `guard()` (tinkerglass_guard.present), `assistant()` (DJI Assistant 2 processes, read only),
-    `adb_path`, `adb_factory(path)`, `adb_version(path)`, `reach(adb)`, `ask_model(bus)` (item 6: the identity request
-    to an e3t candidate), `channel()` -> ChannelView, `packages`
+    `adb_path`, `adb_factory(path)`, `adb_version(path)`, `reach(adb[, limit_s])` (the seconds: lend() only),
+    `ask_model(bus)` (item 6: the identity request to an e3t candidate), `channel()` -> ChannelView, `packages`
     (PackageStore), `runner` (analog_runner.Runner; its `adb_devices` and `on_event` are set here), `session_busy()`
     (the PC screen's Session.busy), `pid_alive(pid)`, `cli_adb(path, version)` (analog_runner.adb_copy)."""
 
@@ -1239,8 +1254,9 @@ class AnalogApi:
         return fail(code, **self.snapshot(code))
 
     # -- gates before any adb --------------------------------------------------------------------------------------------
-    def _gate(self):
-        """The reasons not to touch the goggles now, asked without adb. Fills self._gates for the row."""
+    def _gate(self, for_ar=False):
+        """The reasons not to touch the goggles now, asked without adb. Fills self._gates for the row. `for_ar`: the AR
+        program itself asks (`lend`), so its own flight is no reason."""
         g = {'pc_screen': False, 'dji_assistant': False, 'lock_held': False}
         self._gates = g
         if self._no_more():
@@ -1260,6 +1276,9 @@ class AnalogApi:
         ar.sweep_lock(self._runner.lock_path, self._pid_alive)      # B-124: a marker of a run that is over never blocks the buttons
         pid = lock_owner(self._runner.lock_path)
         if pid is not None and (pid < 0 or self._pid_alive(pid)):
+            g['lock_held'] = True
+            return 'lock_held'
+        if not for_ar and _ar_flies():                  # the AR program flies with them (the same row and text)
             g['lock_held'] = True
             return 'lock_held'
         return None
@@ -1360,11 +1379,11 @@ class AnalogApi:
             return []
         return [serial]
 
-    def _reach_chosen(self, adb):
+    def _reach_chosen(self, adb, *limit_s):
         """Service mode on the chosen Goggles 3 only. Before it, adb's device list (the adb server only): a device in
         it that is not the chosen goggles in ADB mode by the USB list (more than one, or one while the goggles are in
         stock mode) refuses, so the reach's own adb reads never ask another device. The reach runs with the chosen bus
-        name pinned (`pinned`): the USB open and the DUML go to that device only."""
+        name pinned (`pinned`): the USB open and the DUML go to that device only. `limit_s`: lend()'s only."""
         rows = one_adb_rows(adb)
         if len(rows) > 1 or (rows and not self._usb.get('adb')):
             raise NotRead('adb_other', '%d adb devices' % len(rows))
@@ -1381,7 +1400,40 @@ class AnalogApi:
             if model != GOGGLES3_CODE:
                 raise NotRead('not_goggles3' if model in MODEL_NAMES else 'model_unread', str(model or ''))
         with pinned(self._bus):
-            self._reach(adb)
+            self._reach(adb, *limit_s)
+
+    def lend(self, adb_path, before=None):
+        """The AR program on this PC asks for the goggles (gui/argates_goggles.py): service mode on the one Goggles 3,
+        through this panel's own gates, its slot and its pinned reach. `adb_path`: another adb than the bundled one, whose
+        server would end with this window; `before()` runs first, with the slot taken. The reach ends after LEND_S: whoever
+        asked waits at another program, and nothing goes to goggles that wake up later. None, or why not."""
+        with self._lock:
+            if self._state in BUSY_STATES:
+                return 'busy'
+            self._look_usb()
+            why = self._gate(for_ar=True)
+            if why is None and self._usb['usb'] != 'goggles3':
+                why = 'usb_' + self._usb['usb']
+            if why is None and not self._slot.take(self, self._session_busy):
+                why = 'pc_screen'
+            if why is not None:
+                return why
+            was = self._state
+            self._set('checking')
+        try:
+            if before is not None:
+                before()
+            adb = self._adb_factory(adb_path)
+            self._reach_chosen(adb, LEND_S)
+            adb.serial, adb.transport = one_adb(adb)
+            return None if strict_device(getprop(adb, 'ro.product.device')) == GOGGLES3_DEVICE else 'not_goggles3'
+        except NotRead as e:
+            return e.why
+        except Exception:  # noqa: BLE001 - whatever broke, the panel is not left in `checking`
+            return 'error'
+        finally:
+            self._set(was)
+            self._slot.release(self)
 
     def _bundled_version(self):
         if self._adb_ver is None:

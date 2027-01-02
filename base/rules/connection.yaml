@@ -1,0 +1,244 @@
+# SPDX-FileCopyrightText: 2026 Andrii Shramko, Shramko Goggles Link, https://github.com/AndriiShramko/shramko-goggles-link
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The goggles are not found, do not open their access, or the connection ends.
+
+- id: connection.waiting_for_the_goggles
+  kind: rule
+  title:
+    en: "\"Waiting for the goggles\" means that Windows does not see them on USB at all"
+    es: "«Esperando a las gafas» significa que Windows no las ve en el USB"
+    pl: "„Czekam na gogle” znaczy, że Windows w ogóle nie widzi ich na USB"
+    ru: "«Жду очки» значит, что Windows вообще не видит их на USB"
+    uk: "«Чекаю на окуляри» означає, що Windows узагалі не бачить їх на USB"
+  text:
+    en: "Look in this order. Are the goggles on and awake? Were they switched on with the cable already in? Is it the USB-C cable from their box, in a port of the PC itself, not in a hub? A cable that only charges shows nothing or \"Unknown USB Device\". After 12 seconds the window says what Windows sees, and it goes on by itself when the goggles appear."
+    es: "Mira en este orden. ¿Están las gafas encendidas y despiertas? ¿Se encendieron con el cable ya puesto? ¿Es el cable USB-C de su caja, en un puerto del propio PC y no en un hub? Un cable que solo carga no muestra nada o «Unknown USB Device». A los 12 segundos la ventana dice qué ve Windows, y sigue sola cuando aparecen las gafas."
+    pl: "Sprawdź po kolei. Czy gogle są włączone i nie śpią? Czy włączono je przy podłączonym już kablu? Czy to kabel USB-C z ich pudełka, w porcie samego komputera, a nie w hubie? Kabel tylko do ładowania nie pokaże nic albo „Unknown USB Device”. Po 12 sekundach okno mówi, co widzi Windows, i samo idzie dalej, gdy gogle się pojawią."
+    ru: "Смотрите по порядку. Очки включены и не спят? Их включили, когда кабель уже был подключён? Это кабель USB-C из их коробки, в порту самого компьютера, а не в хабе? Кабель только для зарядки не покажет ничего или «Unknown USB Device». Через 12 секунд окно говорит, что видит Windows, и само идёт дальше, когда очки появятся."
+    uk: "Дивіться за порядком. Окуляри ввімкнені й не сплять? Їх увімкнули, коли кабель уже був підключений? Це кабель USB-C з їхньої коробки, у порту самого комп'ютера, а не в хабі? Кабель лише для заряджання не покаже нічого або «Unknown USB Device». Через 12 секунд вікно каже, що бачить Windows, і саме йде далі, коли окуляри з'являться."
+  basis: official
+  source:
+    name: "README, The window says \"Waiting for the goggles\""
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/README.md"
+    quote: "Then Windows does not see the goggles on USB at all, and no program can change that from the PC side."
+  checked: 2027-01-02
+  status: verified
+
+- id: connection.phone_program_in_the_way
+  kind: rule
+  title:
+    en: "Windows sees the goggles, the program does not: close programs that show or control a phone"
+    es: "Windows ve las gafas y el programa no: cierra los programas que muestran o controlan un teléfono"
+    pl: "Windows widzi gogle, a program nie: zamknij programy, które pokazują lub sterują telefonem"
+    ru: "Windows видит очки, а программа нет: закройте программы, которые показывают телефон или управляют им"
+    uk: "Windows бачить окуляри, а програма ні: закрийте програми, які показують телефон або керують ним"
+  text:
+    en: "Such programs bring their own tool for the connection, called adb, in another version, and the two fight over the goggles. Close them, also the ones next to the clock, then press Start again. Since 1.8.4 the window names this cause. Nothing has to be changed on the goggles for it."
+    es: "Esos programas traen su propia herramienta de conexión, llamada adb, en otra versión, y las dos se pelean por las gafas. Ciérralos, también los que están junto al reloj, y pulsa Iniciar otra vez. Desde la 1.8.4 la ventana nombra esta causa. En las gafas no hay que cambiar nada."
+    pl: "Takie programy mają własne narzędzie połączenia, zwane adb, w innej wersji i oba walczą o gogle. Zamknij je, także te przy zegarze, potem znów naciśnij Start. Od 1.8.4 okno podaje tę przyczynę. Na goglach nie trzeba niczego zmieniać."
+    ru: "Такие программы приносят свой инструмент соединения, adb, другой версии, и две версии борются за очки. Закройте их, и те, что возле часов, тоже, потом снова нажмите «Старт». С 1.8.4 окно называет эту причину. На очках ничего менять не нужно."
+    uk: "Такі програми приносять свій інструмент з'єднання, adb, іншої версії, і дві версії борються за окуляри. Закрийте їх, і ті, що біля годинника, теж, потім знову натисніть «Старт». Від 1.8.4 вікно називає цю причину. На окулярах нічого змінювати не треба."
+  basis: official
+  source:
+    name: "Release notes of 1.8.4, Another program's adb"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.4.md"
+    quote: "When another program on the PC runs its own adb of a different version, the two adb versions fight over the connection."
+  checked: 2027-01-02
+  status: verified
+
+- id: connection.first_driver_setup_takes_minutes
+  kind: rule
+  title:
+    en: "Windows \"has not set up a driver\" for Goggles 3 yet: wait, the first time takes minutes"
+    es: "Windows aún «no ha configurado un controlador» para las Goggles 3: espera, la primera vez tarda minutos"
+    pl: "Windows „nie skonfigurował jeszcze sterownika” dla Goggles 3: czekaj, za pierwszym razem trwa to minuty"
+    ru: "Windows «ещё не настроила драйвер» для Goggles 3: подождите, в первый раз это занимает минуты"
+    uk: "Windows «ще не налаштувала драйвер» для Goggles 3: зачекайте, першого разу це триває хвилини"
+  text:
+    en: "Since 1.8.4 the program waits up to 5 minutes and goes on by itself. After a while it suggests what to try: another USB port on the PC itself, not a hub or the front of the case; the goggles off and on; a restart of the PC. Older versions stopped at once with a text that did not help."
+    es: "Desde la 1.8.4 el programa espera hasta 5 minutos y sigue solo. Al cabo de un rato sugiere qué probar: otro puerto USB del propio PC, no un hub ni el frontal de la caja; apagar y encender las gafas; reiniciar el PC. Las versiones anteriores paraban enseguida con un texto que no ayudaba."
+    pl: "Od 1.8.4 program czeka do 5 minut i sam idzie dalej. Po chwili podpowiada, co zrobić: inny port USB w samym komputerze, nie hub ani przód obudowy; wyłączyć i włączyć gogle; uruchomić komputer ponownie. Starsze wersje od razu się zatrzymywały z tekstem, który nie pomagał."
+    ru: "С 1.8.4 программа ждёт до 5 минут и идёт дальше сама. Через некоторое время она подсказывает, что попробовать: другой USB-порт самого компьютера, не хаб и не переднюю панель; выключить и включить очки; перезагрузить компьютер. Прежние версии сразу останавливались с текстом, который не помогал."
+    uk: "Від 1.8.4 програма чекає до 5 хвилин і йде далі сама. Через деякий час вона підказує, що спробувати: інший USB-порт самого комп'ютера, не хаб і не передню панель; вимкнути й увімкнути окуляри; перезавантажити комп'ютер. Попередні версії одразу зупинялися з текстом, який не допомагав."
+  basis: official
+  source:
+    name: "Release notes of 1.8.4, Goggles that Windows has not set up yet"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.4.md"
+    quote: "waits, because the first driver setup on a PC can take a few minutes."
+  checked: 2027-01-02
+  status: verified
+
+- id: connection.developer_access_does_not_come
+  kind: rule
+  title:
+    en: "Goggles 3 are found but do not open their access: off and on, a port on the PC itself, Start"
+    es: "Las Goggles 3 aparecen, pero no abren su acceso: apagar y encender, puerto del propio PC, Iniciar"
+    pl: "Goggles 3 są widoczne, ale nie otwierają dostępu: wyłącz i włącz, port w komputerze, Start"
+    ru: "Goggles 3 найдены, но не открывают доступ: выключить и включить, порт самого компьютера, «Старт»"
+    uk: "Goggles 3 знайдено, але вони не відкривають доступ: вимкнути й увімкнути, порт комп'ютера, «Старт»"
+  text:
+    en: "Goggles that are still starting do not answer yet. The program waits and tries 3 times by itself. If they still do not answer, switch them off and on, put the cable into a port on the PC itself and press Start again. Close DJI Assistant 2. On a Mac look at the setting in start.failed.mac_both_settings_off first. If nothing helps, press \"Report a problem\"."
+    es: "Unas gafas que aún arrancan todavía no responden. El programa espera y lo intenta solo 3 veces. Si siguen sin responder, apágalas y enciéndelas, pon el cable en un puerto del propio PC y pulsa Iniciar. Cierra DJI Assistant 2. En un Mac mira antes el ajuste de start.failed.mac_both_settings_off. Si nada ayuda, pulsa «Informar de un problema»."
+    pl: "Gogle, które jeszcze się uruchamiają, nie odpowiadają. Program czeka i sam próbuje 3 razy. Jeśli nadal nie odpowiadają, wyłącz je i włącz, wepnij kabel w port samego komputera i znów naciśnij Start. Zamknij DJI Assistant 2. Na Macu najpierw sprawdź ustawienie ze start.failed.mac_both_settings_off. Gdy nic nie pomaga, naciśnij „Zgłoś problem”."
+    ru: "Очки, которые ещё запускаются, пока не отвечают. Программа ждёт и сама пробует 3 раза. Если они всё равно молчат, выключите и включите их, вставьте кабель в порт самого компьютера и снова нажмите «Старт». Закройте DJI Assistant 2. На Mac сначала проверьте настройку из start.failed.mac_both_settings_off. Если ничего не помогает, нажмите «Сообщить о проблеме»."
+    uk: "Окуляри, які ще запускаються, поки не відповідають. Програма чекає й сама пробує 3 рази. Якщо вони й далі мовчать, вимкніть і ввімкніть їх, вставте кабель у порт самого комп'ютера й знову натисніть «Старт». Закрийте DJI Assistant 2. На Mac спершу перевірте налаштування зі start.failed.mac_both_settings_off. Якщо нічого не допомагає, натисніть «Повідомити про проблему»."
+  basis: official
+  source:
+    name: "Release notes of 1.8.5, Goggles that do not answer the USB handshake yet"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.5.md"
+    quote: "it stops with advice: switch the goggles off and on, plug the cable into a USB port on the PC itself (not a hub or the front panel), and start again."
+  checked: 2027-01-02
+  status: verified
+
+- id: connection.first_file_refused
+  kind: rule
+  title:
+    en: "Some Goggles 3 refuse the first file (\"Permission denied\"): off and on, once more, then send the report"
+    es: "Algunas Goggles 3 rechazan el primer archivo («Permission denied»): apaga y enciende, otra vez, y luego envía el informe"
+    pl: "Niektóre Goggles 3 odrzucają pierwszy plik („Permission denied”): wyłącz i włącz, jeszcze raz, potem wyślij raport"
+    ru: "Некоторые Goggles 3 отказывают в первом файле («Permission denied»): выключить и включить, ещё раз, потом отчёт"
+    uk: "Деякі Goggles 3 відмовляють у першому файлі («Permission denied»): вимкнути й увімкнути, ще раз, потім звіт"
+  text:
+    en: "The program stops there, installs nothing and changes no protection. People reported it with firmware 01.00.1300, 01.00.1400 and 01.00.1600, while others use the same versions without trouble. Do not look for a way around the refusal. Switch the goggles off and on, try once more, and if it comes again press \"Report a problem\": the report carries the facts that we need to repair it."
+    es: "El programa se detiene ahí, no instala nada y no cambia ninguna protección. Lo han comunicado personas con firmware 01.00.1300, 01.00.1400 y 01.00.1600, mientras otras usan esas versiones sin problemas. No busques cómo saltarte el rechazo. Apaga y enciende las gafas, prueba una vez más y, si vuelve, pulsa «Informar de un problema»: el informe lleva los datos que necesitamos para arreglarlo."
+    pl: "Program zatrzymuje się w tym miejscu, nic nie instaluje i nie zmienia żadnej ochrony. Zgłaszano to na firmware 01.00.1300, 01.00.1400 i 01.00.1600, a inni używają tych wersji bez kłopotu. Nie szukaj obejścia tej odmowy. Wyłącz i włącz gogle, spróbuj jeszcze raz, a gdy się powtórzy, naciśnij „Zgłoś problem”: raport zawiera dane, których potrzebujemy do naprawy."
+    ru: "Программа на этом останавливается, ничего не ставит и не меняет ни одной защиты. Об этом писали люди с прошивками 01.00.1300, 01.00.1400 и 01.00.1600, а у других те же версии работают. Не ищите, как обойти отказ. Выключите и включите очки, попробуйте ещё раз, и если повторится, нажмите «Сообщить о проблеме»: в отчёте есть данные, которые нужны нам для починки."
+    uk: "Програма на цьому зупиняється, нічого не ставить і не змінює жодного захисту. Про це писали люди з прошивками 01.00.1300, 01.00.1400 і 01.00.1600, а в інших ті самі версії працюють. Не шукайте, як обійти відмову. Вимкніть і ввімкніть окуляри, спробуйте ще раз, і якщо повториться, натисніть «Повідомити про проблему»: у звіті є дані, потрібні нам для виправлення."
+  basis: official
+  source:
+    name: "FAQ, What does the program do when the picture stops, or the goggles refuse the setup?"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "the program stops there, installs nothing, does not change SELinux or `/vendor`, reads a fixed set of read-only facts into the log and names the report file to send us. This does not fix the refusal: the cause is not known."
+  checked: 2027-01-02
+  recheck_by: 2027-04-02
+  status: verified
+
+- id: connection.ends_again_and_again
+  kind: rule
+  title:
+    en: "The connection ends again and again: first look for another program, then port, cable, off and on"
+    es: "La conexión se corta una y otra vez: primero busca otro programa, luego puerto, cable, apagar y encender"
+    pl: "Połączenie ciągle się urywa: najpierw szukaj innego programu, potem port, kabel, wyłącz i włącz"
+    ru: "Соединение обрывается снова и снова: сначала ищите другую программу, потом порт, кабель, перезапуск очков"
+    uk: "З'єднання обривається знову й знову: спершу шукайте іншу програму, потім порт, кабель, перезапуск окулярів"
+  text:
+    en: "Does another program for the goggles run on them or on the PC? See beside.wtfosg3_still_running. If not: a USB port on the PC itself, not a hub; another USB-C data cable; the goggles off and on. At the second short connection in a row the window gives this advice, at the fifth it stops and offers \"Try again\". If it goes on, send a report: we work on this fault, and the log shows where it broke."
+    es: "¿Hay otro programa para las gafas en ellas o en el PC? Mira beside.wtfosg3_still_running. Si no: un puerto USB del propio PC, no un hub; otro cable USB-C de datos; apagar y encender las gafas. A la segunda conexión corta seguida la ventana da este consejo, a la quinta se detiene y ofrece «Reintentar». Si continúa, envía un informe: trabajamos en este fallo y el registro muestra dónde se cortó."
+    pl: "Czy na goglach lub komputerze działa inny program do gogli? Zobacz beside.wtfosg3_still_running. Jeśli nie: port USB w samym komputerze, nie hub; inny kabel USB-C do danych; wyłącz i włącz gogle. Przy drugim krótkim połączeniu z rzędu okno daje tę radę, przy piątym zatrzymuje się i proponuje „Spróbuj ponownie”. Jeśli to trwa, wyślij raport: pracujemy nad tym błędem, a dziennik pokazuje, gdzie się urwało."
+    ru: "Работает ли на очках или на компьютере другая программа для очков? См. beside.wtfosg3_still_running. Если нет: USB-порт самого компьютера, не хаб; другой кабель USB-C для данных; выключить и включить очки. На втором коротком соединении подряд окно даёт этот совет, на пятом останавливается и предлагает «Попробовать снова». Если продолжается, пришлите отчёт: мы работаем над этой ошибкой, а журнал показывает, где оборвалось."
+    uk: "Чи працює на окулярах або на комп'ютері інша програма для окулярів? Див. beside.wtfosg3_still_running. Якщо ні: USB-порт самого комп'ютера, не хаб; інший кабель USB-C для даних; вимкнути й увімкнути окуляри. На другому короткому з'єднанні поспіль вікно дає цю пораду, на п'ятому зупиняється й пропонує «Спробувати знову». Якщо триває, надішліть звіт: ми працюємо над цією помилкою, а журнал показує, де обірвалося."
+  basis: official
+  source:
+    name: "Release notes of 1.10.4, Known open problems"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.4.md"
+    quote: "Goggles 3 can still lose the PC by themselves, and we have not found the cause."
+  version: "Shramko Goggles Link 1.10.4"
+  checked: 2027-01-02
+  recheck_by: 2027-04-02
+  status: verified
+
+- id: connection.another_program_message
+  kind: rule
+  title:
+    en: "\"Another program is working on the goggles\" at every Start: install 1.9.1 or newer"
+    es: "«Another program is working on the goggles» en cada inicio: instala la 1.9.1 o una más nueva"
+    pl: "„Another program is working on the goggles” przy każdym starcie: zainstaluj 1.9.1 lub nowszą"
+    ru: "«Another program is working on the goggles» при каждом старте: поставьте 1.9.1 или новее"
+    uk: "«Another program is working on the goggles» під час кожного старту: поставте 1.9.1 або новішу"
+  text:
+    en: "After a crash, versions 1.7.1 to 1.9.0 could take their own leftover marker for a running program, for good. Newer versions clear it at the next start. Does a newer version still say it, then look for a second window of this program or an open Analog FPV panel, and let it finish. Nothing is running? Restart the PC."
+    es: "Tras un fallo, las versiones 1.7.1 a 1.9.0 podían tomar su propia marca olvidada por un programa en marcha, para siempre. Las nuevas la borran en el siguiente inicio. Si una versión nueva aún lo dice, busca una segunda ventana de este programa o un panel Analog FPV abierto y deja que termine. ¿No hay nada en marcha? Reinicia el PC."
+    pl: "Po awarii wersje od 1.7.1 do 1.9.0 mogły na stałe brać własny zapomniany znacznik za działający program. Nowsze usuwają go przy następnym starcie. Jeśli nowsza wersja nadal to mówi, poszukaj drugiego okna tego programu albo otwartego panelu Analog FPV i pozwól mu skończyć. Nic nie działa? Uruchom komputer ponownie."
+    ru: "После сбоя версии с 1.7.1 по 1.9.0 могли навсегда принять собственную забытую метку за работающую программу. Новые убирают её при следующем старте. Если и новая версия так пишет, поищите второе окно этой программы или открытую панель Analog FPV и дайте ей закончить. Ничего не работает? Перезагрузите компьютер."
+    uk: "Після збою версії від 1.7.1 до 1.9.0 могли назавжди прийняти власну забуту мітку за запущену програму. Новіші прибирають її під час наступного старту. Якщо й новіша версія так пише, пошукайте друге вікно цієї програми або відкриту панель Analog FPV і дайте їй закінчити. Нічого не працює? Перезавантажте комп'ютер."
+  basis: official
+  source:
+    name: "Release notes of 1.9.1, What is fixed"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.9.1.md"
+    quote: "If the program refused to start with this message, install 1.9.1 and press Start. There is nothing to delete by hand."
+  checked: 2027-01-02
+  status: verified
+
+- id: connection.integra_refuses_for_a_while
+  kind: rule
+  title:
+    en: "Integra and Goggles 2 refuse a new connection for a while after a loss: wait a minute"
+    es: "Integra y Goggles 2 rechazan por un rato una conexión nueva tras un corte: espera un minuto"
+    pl: "Integra i Goggles 2 po zerwaniu przez chwilę odrzucają nowe połączenie: odczekaj minutę"
+    ru: "Integra и Goggles 2 после обрыва какое-то время отказывают в новом соединении: подождите минуту"
+    uk: "Integra і Goggles 2 після обриву якийсь час відмовляють у новому з'єднанні: зачекайте хвилину"
+  text:
+    en: "Older versions ended with a line like \"Goggles rejected 0b/1a: d6\". Since 1.8.6 the program waits and tries again by itself for about a minute, and the window says so. If the goggles still refuse: wait a minute and press Start; if that does not help, switch them off and on. Checked with imitated goggles; a report from your real ones helps."
+    es: "Las versiones antiguas terminaban con una línea como «Goggles rejected 0b/1a: d6». Desde la 1.8.6 el programa espera y lo intenta solo durante cerca de un minuto, y la ventana lo dice. Si aún rechazan: espera un minuto y pulsa Iniciar; si no ayuda, apágalas y enciéndelas. Comprobado con gafas simuladas; ayuda un informe de las tuyas reales."
+    pl: "Starsze wersje kończyły się wierszem w rodzaju „Goggles rejected 0b/1a: d6”. Od 1.8.6 program czeka i przez około minutę sam próbuje ponownie, okno to mówi. Jeśli gogle nadal odmawiają: odczekaj minutę i naciśnij Start; gdy nie pomoże, wyłącz je i włącz. Sprawdzone na goglach udawanych; pomoże raport z twoich prawdziwych."
+    ru: "Старые версии заканчивали строкой вроде «Goggles rejected 0b/1a: d6». С 1.8.6 программа ждёт и около минуты пробует снова сама, окно об этом говорит. Если очки всё равно отказывают: подождите минуту и нажмите «Старт»; не помогло, выключите и включите их. Проверено на имитации очков; отчёт с ваших настоящих поможет."
+    uk: "Старі версії закінчували рядком на кшталт «Goggles rejected 0b/1a: d6». Від 1.8.6 програма чекає і близько хвилини пробує знову сама, вікно про це каже. Якщо окуляри й далі відмовляють: зачекайте хвилину й натисніть «Старт»; не допомогло, вимкніть і ввімкніть їх. Перевірено на імітації окулярів; звіт із ваших справжніх допоможе."
+  basis: official
+  source:
+    name: "Release notes of 1.8.6, Integra and Goggles 2: a connection that is lost and refused"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.6.md"
+    quote: "wait a minute and press Start again, and if that does not help, switch the goggles off and on."
+  checked: 2027-01-02
+  status: verified
+
+- id: connection.failed.cable_advice_beside_wtfosg3
+  kind: failed
+  title:
+    en: "Advising another cable was wrong while wtfosG3 still ran on the goggles"
+    es: "Aconsejar otro cable fue un error mientras wtfosG3 seguía activo en las gafas"
+    pl: "Rada, by zmienić kabel, była błędna, gdy na goglach wciąż działał wtfosG3"
+    ru: "Советовать другой кабель было ошибкой, пока на очках ещё работал wtfosG3"
+    uk: "Радити інший кабель було помилкою, поки на окулярах ще працював wtfosG3"
+  text:
+    en: "One owner of Goggles 3 had a good picture at 90 to 97 pictures a second, and 17 to 29 seconds later the connection ended, again and again. Our window spoke of the cable and the port. wtfosG3 is the likely cause; we know it from the reports of one owner."
+    es: "Un dueño de Goggles 3 tenía buena imagen, de 90 a 97 por segundo, y entre 17 y 29 segundos después la conexión se cortaba, una y otra vez. Nuestra ventana hablaba del cable y del puerto. wtfosG3 es la causa probable; lo sabemos por los informes de un solo dueño."
+    pl: "Właściciel Goggles 3 miał dobry obraz, 90 do 97 na sekundę, a po 17 do 29 sekundach połączenie się urywało, raz za razem. Nasze okno mówiło o kablu i porcie. Prawdopodobną przyczyną jest wtfosG3; wiemy to z raportów jednego właściciela."
+    ru: "У владельца Goggles 3 была хорошая картинка, 90-97 кадров в секунду, а через 17-29 секунд соединение обрывалось, снова и снова. Наше окно говорило про кабель и порт. Вероятная причина в wtfosG3; мы знаем это из отчётов одного владельца."
+    uk: "У власника Goggles 3 була добра картинка, 90-97 кадрів на секунду, а через 17-29 секунд з'єднання обривалося, знову й знову. Наше вікно говорило про кабель і порт. Імовірна причина у wtfosG3; ми знаємо це зі звітів одного власника."
+  instead:
+    en: "Switch the goggles off and on, do not start the other program again, then press Start. Since 1.10.2 the window says so before it installs anything."
+    es: "Apaga y enciende las gafas, no vuelvas a iniciar el otro programa y pulsa Iniciar. Desde la 1.10.2 la ventana lo dice antes de instalar nada."
+    pl: "Wyłącz i włącz gogle, nie uruchamiaj ponownie tamtego programu i naciśnij Start. Od 1.10.2 okno mówi to, zanim cokolwiek zainstaluje."
+    ru: "Выключите и включите очки, не запускайте снова другую программу, потом нажмите «Старт». С 1.10.2 окно говорит это до установки чего-либо."
+    uk: "Вимкніть і ввімкніть окуляри, не запускайте знову іншу програму, потім натисніть «Старт». Від 1.10.2 вікно каже це до встановлення чогось."
+  basis: official
+  source:
+    name: "Release notes of 1.10.2, The picture comes, and some seconds later the goggles disconnect"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.2.md"
+    quote: "The program saw wtfosG3 and named it, but it started the picture all the same, and after the drops it told the owner to change the cable and the USB port."
+  checked: 2027-01-02
+  status: verified
+
+- id: connection.failed.new_session_after_a_lost_capture
+  kind: failed
+  title:
+    en: "On the Integra, opening a new connection after the screen capture broke was refused 2 of 2 times"
+    es: "En las Integra, abrir otra conexión tras romperse la captura de pantalla fue rechazado 2 de 2 veces"
+    pl: "Na Integra otwarcie nowego połączenia po zerwaniu przechwytywania ekranu odrzucono 2 razy na 2"
+    ru: "На Integra новое соединение после обрыва захвата экрана получило отказ 2 раза из 2"
+    uk: "На Integra нове з'єднання після обриву захоплення екрана отримало відмову 2 рази з 2"
+  text:
+    en: "Windows can end the capture of the screen in the middle of a stream: a game changes to exclusive full screen, the PC is locked, Windows asks for permission. Our first repair then opened a new connection to the goggles, and they refused it."
+    es: "Windows puede cortar la captura de pantalla en plena transmisión: un juego pasa a pantalla completa exclusiva, el PC se bloquea, Windows pide permiso. Nuestro primer arreglo abría entonces una conexión nueva con las gafas, y ellas la rechazaban."
+    pl: "Windows może zakończyć przechwytywanie ekranu w trakcie transmisji: gra przechodzi w wyłączny pełny ekran, komputer się blokuje, Windows pyta o zgodę. Nasza pierwsza poprawka otwierała wtedy nowe połączenie z goglami, a one je odrzucały."
+    ru: "Windows может прервать захват экрана посреди трансляции: игра уходит в эксклюзивный полный экран, компьютер блокируется, Windows спрашивает разрешения. Наша первая починка открывала тогда новое соединение с очками, и они отказывали."
+    uk: "Windows може обірвати захоплення екрана посеред трансляції: гра йде в ексклюзивний повний екран, комп'ютер блокується, Windows питає дозволу. Наше перше виправлення відкривало тоді нове з'єднання з окулярами, і вони відмовляли."
+  instead:
+    en: "Keep the connection and start only the capture again, as the program does since 1.8.5: 3 of 3 times the picture was sent again after about 6 seconds."
+    es: "Mantén la conexión y reinicia solo la captura, como hace el programa desde la 1.8.5: 3 de 3 veces la imagen volvió a enviarse a los 6 segundos, más o menos."
+    pl: "Zostaw połączenie i uruchom ponownie tylko przechwytywanie, jak robi program od 1.8.5: 3 razy na 3 obraz szedł znów po około 6 sekundach."
+    ru: "Оставьте соединение и запустите заново только захват, как программа делает с 1.8.5: 3 раза из 3 картинка снова пошла примерно через 6 секунд."
+    uk: "Лишіть з'єднання й запустіть заново тільки захоплення, як програма робить від 1.8.5: 3 рази з 3 картинка знову пішла приблизно через 6 секунд."
+  basis: measured
+  source:
+    name: "Status, What 1.8.5 changes"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/STATUS.md"
+    quote: "The first form (a new `BridgeEngine`) got d6 on a live Integra 2 of 2 times."
+  how:
+    en: "Our own Integra, December 2026. We ended the capture ourselves and counted the pictures that were sent."
+    es: "Nuestras Integra, diciembre de 2026. La captura la cortamos nosotros y contamos las imágenes enviadas."
+    pl: "Nasze Integra, grudzień 2026. Przechwytywanie przerwaliśmy sami i liczyliśmy wysłane obrazy."
+    ru: "Наши Integra, декабрь 2026. Захват мы обрывали сами и считали отправленные кадры."
+    uk: "Наші Integra, грудень 2026. Захоплення ми обривали самі й рахували надіслані кадри."
+  checked: 2027-01-02
+  status: verified

@@ -160,17 +160,22 @@
 
 <!-- 1.10.3 (owner 29.12): AR gates, the first of the two cards. Closed once = gone for good (the menu entry stays). The
      poster and "Watch the film" open the film in the browser, "Connect it to my AI" goes to the line for the agent on its
-     screen; the buttons pass a kind, never an address (gui/argates.py). -->
+     screen; the buttons pass a kind, never an address (gui/argates.py). 1.10.5: the first button installs and opens the
+     program itself; the [data-agapp] parts are drawn by screens/argates.html, which has the same button. -->
 <div class="card mm" id="home-argates" data-when="checking nogoggles ready ended error" hidden>
   <button class="poster" id="home-argates-poster" type="button" data-agw aria-label="Watch the film" title="Watch the film" data-i18n-aria-label="argates.watch" data-i18n-title="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#playsign"/></svg></span></button>
   <div>
     <span class="newbadge" data-i18n="argates.badge">New</span>
-    <h2 data-i18n="argates.card_title">AR gates in your own room</h2>
-    <p data-i18n="argates.card_text">Virtual race gates over the live video of your analog drone, in DJI Goggles 3. In development, and not for flying yet: so far we have drawn one gate in the goggles, a thin line, on a table.</p>
+    <h2 data-i18n="argates.card_title">An AR race game in your own room</h2>
+    <p data-i18n="argates.card_text">Race gates in your own real room, over the live picture of your drone. Scan the room with the drone in a few minutes, pick a track and fly. In a hurry? Try it at once without a scan.</p>
     <div class="acts">
-      <button class="go" id="home-argates-watch" type="button" data-agw><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the film</span></button>
+      <button class="go" type="button" data-agapp="go" disabled><svg class="i lg" aria-hidden="true"><use href="icons.svg#gate"/></svg><span data-i18n="argates.app_install">Install and open</span></button>
+      <button class="btn" type="button" data-agapp="stop" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#stop"/></svg><span data-i18n="argates.app_stop">Stop</span></button>
+      <button class="btn" id="home-argates-watch" type="button" data-agw><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the film</span></button>
       <button class="btn" id="home-argates-connect" type="button" data-nav="argates"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="argates.connect">Connect it to my AI</span></button>
     </div>
+    <div class="agbar" data-agapp="bar" hidden><i></i></div>
+    <p class="agline" data-agapp="line" role="status" hidden></p>
     <p class="bad" id="home-argates-msg" role="status" hidden></p>
   </div>
   <button class="btn x" id="home-argates-hide" type="button" aria-label="Close this card" title="Close this card" data-i18n-aria-label="moves.card_close" data-i18n-title="moves.card_close"><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg></button>

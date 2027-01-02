@@ -42,7 +42,9 @@ PLANNED = {
                'clean_up': '(self)', 'retry_restore': '(self)', 'more': '(self)', 'report_context': '(self)',
                'snapshot': '(self)'},
     'moves': {'state': '(self)', 'hide_card': '(self)', 'open': '(self, kind)', 'news': '(self, lang)'},   # 1.10.0
-    'argates': {'state': "(self, lang='en')", 'hide_card': '(self)', 'open': "(self, kind, lang='en')"},    # 1.10.3
+    'argates': {'state': "(self, lang='en')", 'hide_card': '(self)', 'open': "(self, kind, lang='en')",     # 1.10.3
+                'app': "(self, lang='en')", 'app_install': "(self, lang='en')", 'app_stop': '(self)',      # 1.10.5: the program
+                'app_open': "(self, lang='en')", 'app_remove': '(self)'},
     'receive': {'state': '(self)', 'start': '(self, opts)', 'stop': '(self)', 'record': '(self, on)',   # 181-recv
                 'setup_network': '(self)', 'choose_folder': '(self)', 'open_folder': '(self)'},
 }

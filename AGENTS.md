@@ -4,12 +4,13 @@
 
 Ask the person you work for, unless they have said it already. The first does not need the second.
 
+- **Only help me use it** (first start, no picture, a lost connection, the way back). Read [base/skills/goggles-link/SKILL.md](base/skills/goggles-link/SKILL.md). The rules it names stand in [base/rules](base/rules), the ready answers in [base/answers.yaml](base/answers.yaml).
 - **Repair or change it on my own PC.** Go to [docs/your-own-copy.md](docs/your-own-copy.md): take the source, run it without a build, make it their own copy, repair it with a test, go back to the official version, move to a new one. No fork, no pull request, no GitHub account. What people see when something breaks, and where it is in the code: [docs/known-faults.md](docs/known-faults.md).
 - **Send a change to the project.** Go to [Helping a first-time contributor](#helping-a-first-time-contributor), or to [CONTRIBUTING.md](CONTRIBUTING.md) if the person has done it before.
 
 ## The project in short
 
-Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** or **DJI Goggles Integra** over the USB cable (1080p, up to 100 fps), with head tracking on Goggles 3. A double-click opens a program window (`--cli` or any option gives the console as before). Verified live on **Goggles 3**; **DJI Goggles Integra is supported** since 1.6.1 (run on our own Integra, no head tracking); **Goggles 2 is an experiment** (the window starts it only after a risk box; not checked by us on the released code); **the N3 is experimental** (on firmware 01.00.0900 the PC screen and, since 1.9.0, the Analog FPV Try each start in one button over USB, built from the chain N3 pilots fly with; not run by us on an N3). AGPL-3.0-or-later. Current version and what changed: [docs/STATUS.md](docs/STATUS.md).
+Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** or **DJI Goggles Integra** over the USB cable (1080p, up to 100 fps), with head tracking on Goggles 3. A double-click opens a program window (`--cli` or any option gives the console as before). Verified live on **Goggles 3**; **DJI Goggles Integra is supported** since 1.6.1 (run on our own Integra, no head tracking); **Goggles 2 is an experiment** (the window starts it only after a risk box; not checked by us on the released code); **the N3 is experimental** (the PC screen starts on firmware 01.00.0900 and 01.00.0400, the Analog FPV Try since 1.9.0 on 01.00.0900, each in one button over USB, built from the chain N3 pilots fly with; not run by us on an N3). AGPL-3.0-or-later. Current version and what changed: [docs/STATUS.md](docs/STATUS.md).
 
 To set it up from source and see a picture, with a copy-paste prompt: [AGENT_SETUP.md](AGENT_SETUP.md). What is needed, with versions: [the list](docs/your-own-copy.md#what-you-need).
 

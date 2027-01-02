@@ -38,7 +38,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
 # Always three numbers, in an early version and in a changed copy too (the build scripts read this line as it is); what
 # kind of build it is stands in __build__: '' = the official release, 'alpha.1' = our early version, 'my' = a copy its
 # owner changed. Both kinds keep getting the goggles-safety notices.
-__version__ = '1.10.4'
+__version__ = '1.10.5'
 __build__ = ''
 
 HERE = Path(__file__).resolve().parent
@@ -2085,7 +2085,7 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
         # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
         # switch; the thread waits for dead-man's exit. Without --web360 STOPPING is never set: a no-op.
         park_if_deadman_stopping()
-        reach_total(silent_since)   # the Goggles -> PC tab's Start only (REACH_DEADLINE 'until'); else a no-op
+        reach_total(silent_since)   # the Goggles -> PC tab's Start and the panel's lend only (REACH_DEADLINE 'until')
         assistant_gate()      # no question in a round: it may have been opened after the start, to update the goggles
         if tinkerglass_guard.present(log=log_only):  # read-only; before every adb query and DUML packet of this round
             log_only('tinkerglass guard: the goggles are in its USB mode; nothing was sent and nothing installed')
@@ -2642,6 +2642,9 @@ def main(argv=None, hooks=None):
     sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
     # every mode from here on talks to the goggles: a question only for a person at a console: the window asks
     # before it starts a session (the hidden elevated copy of --restore-usb never comes here: restore_usb_elevated)
+    if _ar_flies():                      # as the window's Start and the Analog FPV panel: nothing beside a flight
+        from gui import stream
+        raise Fatal(stream.AR_BUSY_TEXT + '\n  Nothing was sent to the goggles.')
     assistant_gate(None if hooks is not None else console_person())
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
         if hooks is None:
@@ -3151,7 +3154,8 @@ MODS_SEEN = {'state': None, 'tries': 0, 'notes': (), 'wtfos': False}  # lane 190
 # before every later one. Goggles gone from USB, or on USB but silent (switched off, only charging), stop the clock:
 # the wait is 1.7.3's, without a limit and without a count; when they answer again the clock starts from the beginning.
 # 'until' (a time.monotonic value): the Goggles -> PC tab's Start (gui/recv/api.py) bounds the whole reach, whatever the
-# goggles do (switched off but charging answers nothing, and the wait for them has no end); None for every other caller.
+# goggles do (switched off but charging answers nothing, and the wait for them has no end), and so does the window when it
+# opens them for the AR program (gui/analog.py lend); None for every other caller.
 # 'cancel' (a threading.Event): the same tab's Stop or window close (G8 59c28050 F1); set, the reach ends at its next check.
 # 'silent' (a threading.Event, review aba57bae #1): the same tab's goggles-off flag, set by reach_silent.
 REACH_DEADLINE = {'at': None, 's': None, 'until': None, 'cancel': None, 'silent': None}
@@ -3333,8 +3337,9 @@ def reach_total(silent_since=None):
     """REACH_DEADLINE 'until' passed: ServiceModeTimeout at the top of the next round of reach_service_mode, whatever
     the goggles do; its 'cancel' set (the tab's Stop): ServiceModeCancelled. Also checked just before the service-mode
     command, so neither a Stop nor the end of the time limit is followed by one. Not set (every caller but the Goggles
-    -> PC tab's Start): a no-op. `silent_since`: the reach loop's own silent detection (on USB, no answer to detect(),
-    the branch that tells the console "most likely switched off and only charging"); set, the timeout says that."""
+    -> PC tab's Start and gui/analog.py lend): a no-op. `silent_since`: the reach loop's own silent detection (on USB,
+    no answer to detect(), the branch that tells the console "most likely switched off and only charging"); set, the
+    timeout says that."""
     reach_stopped()
     until = REACH_DEADLINE.get('until')
     if until is not None and time.monotonic() >= until:
@@ -3346,10 +3351,10 @@ def reach_total(silent_since=None):
 def reach_within(adb, rounds, bridge_kw, limit_s, total_s=None, cancel=None, silent=None):
     """reach_service_mode as before; with `limit_s` (a round after a stream) it ends with ServiceModeTimeout once the
     goggles answered that long on USB without going into service mode (reach_clock). With `total_s` (the Goggles -> PC
-    tab's Start) the whole call ends with ServiceModeTimeout after that many seconds (reach_total); with `cancel` (the
-    same tab's Stop, a threading.Event) it ends with ServiceModeCancelled at the next check once the event is set; with
-    `silent` (that tab's goggles-off flag, a threading.Event) reach_silent sets and clears it. The limits never outlive
-    this call, so no other caller of reach_service_mode ever sees them."""
+    tab's Start, gui/analog.py lend) the whole call ends with ServiceModeTimeout after that many seconds (reach_total);
+    with `cancel` (the same tab's Stop, a threading.Event) it ends with ServiceModeCancelled at the next check once the
+    event is set; with `silent` (that tab's goggles-off flag, a threading.Event) reach_silent sets and clears it. The
+    limits never outlive this call, so no other caller of reach_service_mode ever sees them."""
     REACH_DEADLINE.update(at=None, s=limit_s, until=None if total_s is None else time.monotonic() + total_s,
                           cancel=cancel, silent=silent)
     try:
@@ -3579,6 +3584,15 @@ def _owns_console():
         return False
 
 
+def _ar_flies():
+    """The AR program of this PC flies with the goggles (gui/argates_goggles.py flying(): its ours.json and fly.lock)."""
+    try:
+        from gui import argates_goggles
+    except ImportError:                 # the Mac app: no AR program in it
+        return False
+    return argates_goggles.flying()
+
+
 def _analog_run_live():
     """True while an analog step of this PC still runs (its journal, gui/analog_runner.py) or when that cannot be
     asked: its adb must not lose the server in the middle of a write to the goggles (1.7.1 spec A0 "Journal").
@@ -3592,9 +3606,11 @@ def _analog_run_live():
         return True
     try:
         from gui import analog_runner
-        return analog_runner.journal_live() is not None
+        if analog_runner.journal_live() is not None:
+            return True
     except Exception:  # noqa: BLE001
         return True
+    return _ar_flies()                  # the AR program flies over this adb server
 
 
 ANALOG_GATE_TEXTS = {   # review 7f: the console PC screen asks the Analog FPV panel's gate too (gui/analog.py)

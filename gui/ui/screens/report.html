@@ -19,6 +19,12 @@
   #scr-report summary{cursor:pointer;color:var(--muted);font-size:13px;display:inline-flex;align-items:center;gap:6px;list-style:none}
   #scr-report summary::-webkit-details-marker{display:none}
   #scr-report pre{background:var(--panel2);border-radius:10px;padding:12px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}
+  #scr-report .agent{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:14px;
+    display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+  #scr-report .agent div{flex:1 1 300px;min-width:0}
+  #scr-report .agent strong{display:block;margin-bottom:4px}
+  #scr-report .agent span{font-size:13px;line-height:1.45;color:var(--muted)}
+  #scr-report .banner>span{flex:1 1 240px;min-width:0}
   #scr-report .btn{display:inline-flex;align-items:center;gap:10px;border:0;border-radius:12px;padding:14px 30px;font-size:17px;
     font-weight:600;cursor:pointer;background:var(--accent2);color:#fff}
   #scr-report .btn.small{padding:8px 16px;font-size:14px;background:var(--chip);border:1px solid var(--line);color:var(--txt)}
@@ -40,6 +46,7 @@
 <div class="banner" id="rp-offer" hidden>
   <svg class="i lg warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="rp-offer-text"></span>
   <button class="btn small" id="rp-offer-go" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span data-i18n="report.see_the_report">See the report</span></button>
+  <button class="btn small" id="rp-offer-build" type="button" data-build hidden><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="report.build_it_with_us">Build it with us</span></button>
 </div>
 
 <div class="card" data-stage="start">
@@ -71,6 +78,12 @@
     <pre id="rp-pre"></pre>
     <div class="note" id="rp-sha"></div>
   </details>
+  <div class="agent">
+    <div><strong data-i18n="report.agent_title">Do not want to wait for us?</strong>
+      <span data-for="Problem" data-i18n="report.agent_problem">Your own AI agent can try the repair on this PC today. It is a try and may not work; your installed program stays as it is. If it works and you let the agent share it with us, you are on the list of contributors by name.</span>
+      <span data-for="Idea" data-i18n="report.agent_idea" hidden>Your own AI agent can try to build your idea on this PC today. It is a try and may not work; your installed program stays as it is. If it works and you let the agent share it with us, you are on the list of contributors by name.</span></div>
+    <button class="btn small" id="rp-build-ready" type="button" data-build data-mine><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="report.build_it_with_us">Build it with us</span></button>
+  </div>
   <div class="bar">
     <button class="btn" id="rp-send" type="button" disabled><svg class="i lg" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="report.send">Send</span></button>
     <span class="need" id="rp-need" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#warn"/></svg><span></span></span>
@@ -86,8 +99,12 @@
 <div class="card" data-stage="done" hidden>
   <div class="line"><svg class="i lg good" id="rp-doneicon" aria-hidden="true"><use href="icons.svg#check"/></svg><b id="rp-donetext" data-i18n="report.sent">Sent.</b></div>
   <!-- u161-ux S2 item 9.3: the same Build it with us panel, its prompt with this report's problem line -->
-  <div class="msg" id="rp-buildline"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="report.want_to_fix_it_yourself_with">Want to fix it yourself with your AI?</span>
-    <button class="btn small" id="rp-build-us" type="button" data-build><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="report.build_it_with_us">Build it with us</span></button></div>
+  <div class="agent">
+    <div><strong data-i18n="report.agent_title">Do not want to wait for us?</strong>
+      <span data-for="Problem" data-i18n="report.agent_problem">Your own AI agent can try the repair on this PC today. It is a try and may not work; your installed program stays as it is. If it works and you let the agent share it with us, you are on the list of contributors by name.</span>
+      <span data-for="Idea" data-i18n="report.agent_idea" hidden>Your own AI agent can try to build your idea on this PC today. It is a try and may not work; your installed program stays as it is. If it works and you let the agent share it with us, you are on the list of contributors by name.</span></div>
+    <button class="btn small" id="rp-build-us" type="button" data-build data-mine><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="report.build_it_with_us">Build it with us</span></button>
+  </div>
   <div class="bar">
     <button class="btn small" id="rp-again" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span data-i18n="report.build_a_new_report">Build a new report</span></button>
   </div>
@@ -112,6 +129,10 @@
     m.lastElementChild.textContent = text || '';
   }
   function res(text, cls){ line('rp-res', text, cls); }
+  // 1.10.5: the offer of the person's own agent: the words follow Problem / Idea, the panel gets what they typed
+  function offerAgent(){
+    document.querySelectorAll('#scr-report [data-for]').forEach(el => { el.hidden = el.dataset.for !== kind; });
+  }
   function note(){ const t = $('rp-text').value.trim(); return t ? (kind === 'Idea' ? 'Idea: ' : 'Problem: ') + t : ''; }
   // 1.8.0 (owner 17.12): the e-mail is required. The same simple form check as gui/report.py CONTACT_RE (no DNS);
   // Send stays off without it and the line beside Send says why.
@@ -168,7 +189,6 @@
     const r = await api.report.send();
     if (!r || !r.ok) { res(r && r.error && r.error.text || ggl.t('report.not_sent'), 'bad'); return; }
     if (r.sent || r.queued) {
-      $('rp-build-us').dataset.problem = $('rp-text').value.trim();
       $('rp-donetext').textContent = r.text || (r.sent ? ggl.t('report.sent') : ggl.t('report.saved_in_the_queue'));
       setIcon($('rp-doneicon'), r.sent ? IC.ok : IC.saved);
       $('rp-doneicon').classList.toggle('good', !!r.sent); $('rp-doneicon').classList.toggle('warn', !r.sent);
@@ -180,9 +200,13 @@
     }
   }
   document.querySelectorAll('#rp-kind input[name="rp-kind"]').forEach(b => b.addEventListener('change', () => {
-    if (b.checked) { kind = b.value; autoIdea = false; later(); }
+    if (b.checked) { kind = b.value; autoIdea = false; offerAgent(); later(); }
   }));
   $('rp-text').addEventListener('input', later);
+  // runs before the shell's own data-build click, which reads data-problem
+  document.querySelectorAll('#scr-report [data-mine]').forEach(b => b.addEventListener('click', () => {
+    b.dataset.problem = $('rp-text').value.trim();
+  }));
   $('rp-contact').addEventListener('input', later);
   $('rp-diag').addEventListener('change', () => applyDiag().catch(e => res(String(e), 'bad')));
   $('rp-copy').addEventListener('click', () => {
@@ -195,6 +219,9 @@
     if (!p) return;
     offer = p;
     $('rp-offer-text').textContent = p.text || '';
+    // 1.10.5: after an error or a run with trouble the person's own agent can try too, the reasons as the problem
+    $('rp-offer-build').hidden = p.trigger !== 'error' && p.trigger !== 'trouble';
+    $('rp-offer-build').dataset.problem = p.problem || '';
     $('rp-offer').hidden = false;
   }, true);
   // u161-ux S2 item 1: the bar's Report a problem (and the red status line) open the report at once, the note
@@ -212,6 +239,7 @@
     kind = ctx.error ? 'Problem' : ctx.request ? 'Idea' : (autoIdea ? 'Problem' : kind);
     autoIdea = !ctx.error && !!ctx.request;
     document.querySelectorAll('#rp-kind input[name="rp-kind"]').forEach(b => (b.checked = b.value === kind));
+    offerAgent();
     // G8 1.8.4 N1: compare with the trimmed automatic text, as cur is trimmed (a request whose last field is empty
     // ends with a space, "run_log: ", and its note stayed after a later error)
     const cur = t.value.trim(), prev = lastAuto.trim();

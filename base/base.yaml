@@ -1,0 +1,130 @@
+# SPDX-FileCopyrightText: 2026 Andrii Shramko, Shramko Goggles Link, https://github.com/AndriiShramko/shramko-goggles-link
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The words of the base "PC screen in DJI goggles" for people's AI agents. The rules are in rules/<topic>.yaml, the order of work in skills/goggles-link/.
+id: goggles-link
+prefix: goggles
+repo: AndriiShramko/shramko-goggles-link
+name:
+  en: "PC screen in DJI goggles over USB"
+  es: "Pantalla del PC en gafas DJI por USB"
+  pl: "Ekran komputera w goglach DJI przez USB"
+  ru: "Экран ПК в очках DJI по USB"
+  uk: "Екран ПК в окулярах DJI через USB"
+card:
+  en: "Show your PC screen or simulator in DJI goggles over USB. Your AI finds why it does not start, sets it up with you and can repair your copy of the program."
+  es: "La pantalla del PC o el simulador en tus gafas DJI por USB. Tu IA busca por qué no arranca, lo configura contigo y puede reparar tu copia del programa."
+  pl: "Ekran komputera lub symulator w goglach DJI przez USB. Twoje AI znajdzie, czemu nie startuje, ustawi to z Tobą i może naprawić Twoją kopię programu."
+  ru: "Экран компьютера или симулятор в очках DJI по USB. Ваш ИИ найдёт, почему не запускается, настроит вместе с вами и может починить вашу копию программы."
+  uk: "Екран комп'ютера або симулятор в окулярах DJI через USB. Ваш ШІ знайде, чому не запускається, налаштує разом з вами й може полагодити вашу копію."
+title:
+  en: "PC screen in DJI goggles over USB: help for your AI"
+  es: "Pantalla del PC en gafas DJI por USB: ayuda para tu IA"
+  pl: "Ekran PC w goglach DJI przez USB: pomoc dla Twojego AI"
+  ru: "Экран ПК в очках DJI по USB: помощь вашему ИИ"
+  uk: "Екран ПК в окулярах DJI через USB: поміч вашому ШІ"
+description:
+  en: "DJI Goggles 3, Integra, Goggles 2 and N3 as a PC screen over USB: first start, no picture, lost connection, and how your AI agent repairs it."
+  es: "DJI Goggles 3, Integra, Goggles 2 y N3 como pantalla del PC por USB: primer inicio, sin imagen, conexión perdida y cómo lo repara tu agente de IA."
+  pl: "DJI Goggles 3, Integra, Goggles 2 i N3 jako ekran komputera przez USB: pierwszy start, brak obrazu, zerwane połączenie i naprawa z agentem AI."
+  ru: "DJI Goggles 3, Integra, Goggles 2 и N3 как экран компьютера по USB: первый старт, нет картинки, обрыв связи и как это чинит ваш ИИ-агент."
+  uk: "DJI Goggles 3, Integra, Goggles 2 і N3 як екран комп'ютера через USB: перший старт, немає картинки, обрив зв'язку і як це лагодить ваш ШІ."
+h1:
+  en: "Your PC screen in DJI goggles, with your AI beside you"
+  es: "La pantalla de tu PC en gafas DJI, con tu IA al lado"
+  pl: "Ekran komputera w goglach DJI, z Twoim AI obok"
+  ru: "Экран компьютера в очках DJI, и ваш ИИ рядом"
+  uk: "Екран комп'ютера в окулярах DJI, і ваш ШІ поруч"
+lead:
+  en: "Shramko Goggles Link is a free open program that sends the screen of your PC into DJI goggles over the USB cable. Here your AI gets what its makers know: what works on which goggles, what to do when it fails, what was tried in vain, how to go back, and how to repair it and share the repair."
+  es: "Shramko Goggles Link es un programa libre y gratuito que envía la pantalla del PC a las gafas DJI por el cable USB. Aquí tu IA recibe lo que saben sus autores: qué funciona en qué gafas, qué hacer si falla, qué se probó en vano, cómo volver atrás y cómo repararlo y compartir el arreglo."
+  pl: "Shramko Goggles Link to darmowy, otwarty program, który wysyła ekran komputera do gogli DJI kablem USB. Tu Twoje AI dostaje wiedzę autorów: co działa na których goglach, co robić, gdy zawodzi, co próbowano na próżno, jak to cofnąć oraz jak go naprawić i podzielić się poprawką."
+  ru: "Shramko Goggles Link это бесплатная открытая программа: она отправляет экран компьютера в очки DJI по USB-кабелю. Здесь ваш ИИ получает то, что знают авторы: что работает на каких очках, что делать при сбое, что пробовали зря, как вернуть назад, как починить и поделиться починкой."
+  uk: "Shramko Goggles Link це безкоштовна відкрита програма: вона надсилає екран комп'ютера в окуляри DJI USB-кабелем. Тут ваш ШІ отримує те, що знають автори: що працює на яких окулярах, що робити при збої, що пробували дарма, як повернути назад, як полагодити й поділитися."
+asks:
+  en:
+    - "My DJI goggles are plugged in, but the program only says that it is waiting for them. What do I do?"
+    - "What does this program do to my goggles, and how do I get them back as they were?"
+    - "The picture breaks off when my game starts. Can you find out why and repair it on my PC?"
+  es:
+    - "Mis gafas DJI están conectadas, pero el programa solo dice que las espera. ¿Qué hago?"
+    - "¿Qué les hace este programa a mis gafas y cómo las dejo como estaban?"
+    - "La imagen se corta cuando arranca mi juego. ¿Puedes averiguar por qué y arreglarlo en mi PC?"
+  pl:
+    - "Gogle DJI są podłączone, a program tylko pisze, że na nie czeka. Co mam zrobić?"
+    - "Co ten program robi z moimi goglami i jak przywrócić je do poprzedniego stanu?"
+    - "Obraz się urywa, gdy włączam grę. Możesz sprawdzić dlaczego i naprawić to na moim komputerze?"
+  ru:
+    - "Очки DJI подключены, а программа только пишет, что ждёт их. Что делать?"
+    - "Что эта программа делает с моими очками и как вернуть их в прежнее состояние?"
+    - "Картинка обрывается, когда запускается игра. Можешь найти почему и починить это на моём компьютере?"
+  uk:
+    - "Окуляри DJI підключені, а програма лише пише, що чекає на них. Що робити?"
+    - "Що ця програма робить з моїми окулярами і як повернути їх до попереднього стану?"
+    - "Картинка обривається, коли запускається гра. Можеш знайти чому й полагодити це на моєму комп'ютері?"
+missing:
+  en: ["a repair of goggles that are broken: that is for DJI", "changes to the files that run on the goggles", "changing or rolling back the firmware of DJI", "a download of the installer that breaks off", "a phone as the source of the picture", "the radio side of Analog FPV, and flying with the AR gates", "the full delay from a turn of the head to the picture", "our own checks on Goggles 2 and N3"]
+  es: ["reparar gafas averiadas: eso es cosa de DJI", "cambios en los archivos que corren en las gafas", "cambiar o volver atrás el firmware de DJI", "una descarga del instalador que se corta: nuestros documentos no nombran la causa", "un teléfono como fuente de la imagen", "la parte de radio de Analog FPV y volar con las puertas AR", "el retraso completo del giro de cabeza a la imagen", "una comprobación propia en Goggles 2 y N3"]
+  pl: ["naprawa uszkodzonych gogli: to sprawa DJI", "zmiany w plikach, które działają na goglach", "zmiana lub cofanie firmware DJI", "pobieranie instalatora, które się urywa: nasze dokumenty nie podają przyczyny", "telefon jako źródło obrazu", "część radiowa Analog FPV i latanie z bramkami AR", "całe opóźnienie od obrotu głowy do obrazu", "nasze własne próby na Goggles 2 i N3"]
+  ru: ["ремонт сломанных очков: это к DJI", "изменения файлов, которые работают на очках", "смена или откат прошивки DJI", "загрузка установщика, которая обрывается: наши документы причину не называют", "телефон как источник картинки", "радиочасть Analog FPV и полёты с AR-воротами", "полная задержка от поворота головы до картинки", "наша собственная проверка на Goggles 2 и N3"]
+  uk: ["ремонт зламаних окулярів: це до DJI", "зміни файлів, які працюють на окулярах", "зміна або відкат прошивки DJI", "завантаження інсталятора, яке обривається: наші документи причини не називають", "телефон як джерело картинки", "радіочастина Analog FPV і польоти з AR-воротами", "повна затримка від повороту голови до картинки", "наша власна перевірка на Goggles 2 і N3"]
+topics:
+  - id: safety
+    name: {en: "Your goggles stay yours", es: "Tus gafas siguen siendo tuyas", pl: "Bezpieczeństwo gogli", ru: "Безопасность очков", uk: "Безпека окулярів"}
+    about:
+      en: "What the program does to the goggles and the PC, what is never done, what needs a yes, and the way back."
+      es: "Qué hace el programa con las gafas y el PC, qué no se hace nunca, qué necesita un sí y el camino de vuelta."
+      pl: "Co program robi z goglami i komputerem, czego nigdy nie robi, co wymaga zgody i jak wrócić."
+      ru: "Что программа делает с очками и компьютером, чего не делают никогда, на что нужно согласие и путь назад."
+      uk: "Що програма робить з окулярами й комп'ютером, чого не роблять ніколи, на що потрібна згода і шлях назад."
+  - id: models
+    name: {en: "Which goggles, which computers", es: "Qué gafas, qué ordenadores", pl: "Jakie gogle, jakie komputery", ru: "Какие очки, какие компьютеры", uk: "Які окуляри, які комп'ютери"}
+    about:
+      en: "Goggles 3, Integra, Goggles 2 and N3; Windows, Mac and Linux: what works and how surely we know it."
+      es: "Goggles 3, Integra, Goggles 2 y N3; Windows, Mac y Linux: qué funciona y con qué seguridad lo sabemos."
+      pl: "Goggles 3, Integra, Goggles 2 i N3; Windows, Mac i Linux: co działa i na ile pewnie to wiemy."
+      ru: "Goggles 3, Integra, Goggles 2 и N3; Windows, Mac и Linux: что работает и насколько точно мы это знаем."
+      uk: "Goggles 3, Integra, Goggles 2 і N3; Windows, Mac і Linux: що працює і наскільки певно ми це знаємо."
+  - id: start
+    name: {en: "The first start", es: "El primer inicio", pl: "Pierwszy start", ru: "Первый старт", uk: "Перший старт"}
+    about:
+      en: "Cable, power button, the question of Windows about the driver, the installer, one setting for a Mac."
+      es: "Cable, botón de encendido, la pregunta de Windows por el controlador, el instalador, un ajuste para Mac."
+      pl: "Kabel, przycisk zasilania, pytanie Windows o sterownik, instalator, jedno ustawienie dla Maca."
+      ru: "Кабель, кнопка питания, вопрос Windows о драйвере, установщик, одна настройка для Mac."
+      uk: "Кабель, кнопка живлення, запитання Windows про драйвер, інсталятор, одне налаштування для Mac."
+  - id: connection
+    name: {en: "Not found, or the connection ends", es: "No aparecen o se corta la conexión", pl: "Brak gogli albo zerwane połączenie", ru: "Не находятся или связь обрывается", uk: "Не знаходяться або зв'язок обривається"}
+    about:
+      en: "The messages of the window when the goggles are not found, do not answer or go away, and what helps."
+      es: "Los mensajes de la ventana cuando las gafas no aparecen, no responden o se van, y qué ayuda."
+      pl: "Komunikaty okna, gdy gogli nie widać, nie odpowiadają albo znikają, i co pomaga."
+      ru: "Сообщения окна, когда очки не находятся, не отвечают или пропадают, и что помогает."
+      uk: "Повідомлення вікна, коли окуляри не знаходяться, не відповідають або зникають, і що допомагає."
+  - id: picture
+    name: {en: "The picture: stops, slow, late, colours", es: "La imagen: se para, lenta, tarde, colores", pl: "Obraz: staje, wolny, spóźniony, kolory", ru: "Картинка: встаёт, тормозит, цвета", uk: "Картинка: стає, гальмує, кольори"}
+    about:
+      en: "Games in full screen, 4K monitors, few pictures a second, delay, colours, old graphics cards."
+      es: "Juegos a pantalla completa, monitores 4K, pocas imágenes por segundo, retraso, colores, tarjetas viejas."
+      pl: "Gry na pełnym ekranie, monitory 4K, mało obrazów na sekundę, opóźnienie, kolory, stare karty."
+      ru: "Игры в полном экране, мониторы 4K, мало кадров, задержка, цвета, старые видеокарты."
+      uk: "Ігри в повному екрані, монітори 4K, мало кадрів, затримка, кольори, старі відеокарти."
+  - id: beside
+    name: {en: "Other programs on the same goggles", es: "Otros programas en las mismas gafas", pl: "Inne programy na tych samych goglach", ru: "Другие программы на тех же очках", uk: "Інші програми на тих самих окулярах"}
+    about:
+      en: "Analog FPV, the AR gates, wtfosG3, tinkerglass and others: what may stay, what comes first."
+      es: "Analog FPV, las puertas AR, wtfosG3, tinkerglass y otros: qué puede quedarse, qué va primero."
+      pl: "Analog FPV, bramki AR, wtfosG3, tinkerglass i inne: co może zostać, co ma pierwszeństwo."
+      ru: "Analog FPV, AR-ворота, wtfosG3, tinkerglass и другие: что может остаться, что закончить сначала."
+      uk: "Analog FPV, AR-ворота, wtfosG3, tinkerglass та інші: що може лишитися, що завершити спершу."
+  - id: repair
+    name: {en: "Repair it and share the repair", es: "Repararlo y compartir el arreglo", pl: "Napraw i podziel się poprawką", ru: "Починить и поделиться", uk: "Полагодити й поділитися"}
+    about:
+      en: "Your own copy of the program, what an agent may change, back to the official version, becoming a contributor."
+      es: "Tu propia copia del programa, qué puede cambiar un agente, volver a la versión oficial, ser colaborador."
+      pl: "Własna kopia programu, co agent może zmienić, powrót do oficjalnej wersji, zostanie współtwórcą."
+      ru: "Своя копия программы, что агент может менять, возврат к официальной версии, как стать участником."
+      uk: "Власна копія програми, що агент може змінювати, повернення до офіційної версії, як стати учасником."
+note: >
+  Checked on the day each rule names. Unofficial, not from DJI. Every step on the goggles needs the person's own yes, and the way back said before it.
+agent: >
+  Use it when your person wants the PC screen or a simulator in DJI Goggles 3, Integra, Goggles 2 or N3, or Shramko Goggles Link fails: "the goggles are not found", "the picture stops", "las gafas no aparecen", "se corta la imagen", "program nie widzi gogli", "очки не находятся", "картинка пропала", "окуляри не знаходяться". Also for a repair of their own copy, and for what it does to the goggles and how to undo it.
