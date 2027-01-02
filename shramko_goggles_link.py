@@ -2642,6 +2642,9 @@ def main(argv=None, hooks=None):
     sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
     # every mode from here on talks to the goggles: a question only for a person at a console: the window asks
     # before it starts a session (the hidden elevated copy of --restore-usb never comes here: restore_usb_elevated)
+    if _ar_flies():                      # as the window's Start and the Analog FPV panel: nothing beside a flight
+        from gui import stream
+        raise Fatal(stream.AR_BUSY_TEXT + '\n  Nothing was sent to the goggles.')
     assistant_gate(None if hooks is not None else console_person())
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
         if hooks is None:
@@ -3579,6 +3582,15 @@ def _owns_console():
         return False
 
 
+def _ar_flies():
+    """The AR program of this PC flies with the goggles (gui/argates_goggles.py flying(): its ours.json and fly.lock)."""
+    try:
+        from gui import argates_goggles
+    except ImportError:                 # the Mac app: no AR program in it
+        return False
+    return argates_goggles.flying()
+
+
 def _analog_run_live():
     """True while an analog step of this PC still runs (its journal, gui/analog_runner.py) or when that cannot be
     asked: its adb must not lose the server in the middle of a write to the goggles (1.7.1 spec A0 "Journal").
@@ -3592,9 +3604,11 @@ def _analog_run_live():
         return True
     try:
         from gui import analog_runner
-        return analog_runner.journal_live() is not None
+        if analog_runner.journal_live() is not None:
+            return True
     except Exception:  # noqa: BLE001
         return True
+    return _ar_flies()                  # the AR program flies over this adb server
 
 
 ANALOG_GATE_TEXTS = {   # review 7f: the console PC screen asks the Analog FPV panel's gate too (gui/analog.py)

@@ -29,6 +29,11 @@ _py_spec = importlib.util.spec_from_file_location('python_pin', os.path.join(ROO
 _py_pin = importlib.util.module_from_spec(_py_spec)
 _py_spec.loader.exec_module(_py_pin)
 _py_pin.require_python()
+# And it stops while gui/argates_app.py still holds the mark "no released package yet" in the place of the AR program's SHA-256
+# (scripts/argates_package.py <zip> --write puts the real one there). Only a build nobody gets may keep it: GGL_AR_TEST_BUILD=yes.
+with open(os.path.join(ROOT, 'gui', 'argates_app.py'), encoding='utf-8') as _f:
+    if re.search(r"^    'sha256': TEST_SHA,", _f.read(), re.M) and os.environ.get('GGL_AR_TEST_BUILD') != 'yes':
+        raise SystemExit('the package of the AR program is not fixed yet: scripts/argates_package.py <zip> --write; nothing was built')
 ADB_DIR = os.environ.get('SHRAMKO_ADB_DIR') or r'C:\dev\_tools\platform-tools'
 
 with open(os.path.join(ROOT, 'shramko_goggles_link.py'), encoding='utf-8') as _f:
@@ -92,6 +97,7 @@ hiddenimports += ['gui.sim', 'gui.community', 'gui.ecosystem']
 hiddenimports += ['gui.report', 'gui.update', 'gui.links']
 hiddenimports += ['gui.moves']   # 1.10.0: Million Moves (the card on Home, its screen)
 hiddenimports += ['gui.argates']   # 1.10.3: AR gates (the card on Home, its screen)
+hiddenimports += ['gui.argates_app', 'gui.argates_goggles']   # 1.10.5: the AR program on this PC, and who has the goggles
 hiddenimports += ['gui.stats']   # 1.6.9: optional anonymous version statistics (started by gui.host)
 hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
 hiddenimports += ['gui.goggles_versions']    # 1.10.4: the About screen's versions; its data rides with gui/ui

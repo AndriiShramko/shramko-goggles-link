@@ -1,6 +1,7 @@
 """1.10.5: where a person reports or asks, the window offers their own AI agent (the Build it with us panel), and the
 AR gates texts say what anyone can try today and what comes next. No goggles, no adb, no USB, no network."""
 import json
+import re
 
 import pytest
 
@@ -76,25 +77,23 @@ def test_an_offer_carries_the_reasons_of_the_run_and_the_prompt_drops_what_is_pe
 @pytest.mark.parametrize('lang', LANGS)
 def test_every_language_has_the_offer_and_what_is_there_today(lang):
     t = table(lang)
-    for key in ('report.agent_title', 'report.agent_problem', 'report.agent_idea', 'argates.try', 'argates.know',
-                'argates.mcp_label', 'argates.copy_mcp', 'argates.today_flat', 'argates.today_try',
-                'argates.today_yours', 'argates.today_now'):
+    for key in ('report.agent_title', 'report.agent_problem', 'report.agent_idea', 'argates.know', 'argates.mcp_label',
+                'argates.copy_mcp', 'argates.today_fly', 'argates.today_scan', 'argates.today_gates'):
         assert t.get(key), key
     assert '2027' not in t['argates.today_title'] + t['argates.card_text']      # owner 2.1.2027: what is there, not since when
-    assert 'v0.11.0-alpha' in t['argates.today_yours'] and 'Shramko Analog FPV Link' in t['argates.today_yours']
-    for gone in ('argates.today_install', 'argates.today_table', 'argates.today_room', 'argates.today_pc',
-                 'report.want_to_fix_it_yourself_with'):
+    for gone in ('argates.today_install', 'argates.today_table', 'argates.today_room', 'argates.today_pc', 'argates.try',
+                 'argates.today_flat', 'argates.today_yours', 'argates.today_now', 'argates.today_try', 'report.want_to_fix_it_yourself_with'):
         assert gone not in t, gone
     if lang != 'en':
         en = table('en')
-        for key in ('report.agent_problem', 'report.agent_idea', 'py.report.offer_error', 'argates.today_flat'):
-            assert t[key] != en[key], key
+        ours = [k for k in en if re.match(r'(py\.)?argates\.(app|today|remove|goggles|card|what)', k)]
+        for key in ['report.agent_problem', 'report.agent_idea', 'py.report.offer_error', 'py.stream.ar_busy', *ours]:
+            assert t[key] != en[key] or key == 'argates.app_stop', key
+        assert len(ours) > 35
 
 
-def test_the_two_new_buttons_and_the_address_for_agents(tmp_path):
-    assert argates.address('try') == ('https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/ar-gates/'
-                                      'README.md#a-room-to-begin-with-no-goggles-no-drone')
+def test_the_button_and_the_address_for_agents(tmp_path):
     assert argates.address('connect', 'ru') == 'https://fpv-ar.skills.flyreelstudio.eu/en/#connect'
     assert argates.ArGatesApi(None, None, base=tmp_path).state('de')['mcp'] == 'https://fpv-ar.skills.flyreelstudio.eu/mcp'
     src = (SCREENS / 'argates.html').read_text(encoding='utf-8')
-    assert 'data-ag="try"' in src and 'data-ag="connect"' in src and "copy('ag-copy-mcp', 'ag-mcp'" in src
+    assert 'data-ag="try"' not in src and 'data-ag="connect"' in src and "copy('ag-copy-mcp', 'ag-mcp'" in src

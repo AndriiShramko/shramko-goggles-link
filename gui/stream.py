@@ -29,7 +29,7 @@ import threading
 import time
 import traceback
 
-from gui import i18n
+from gui import argates_goggles, i18n
 from gui import jsapi as js
 
 try:            # gui/texts.py comes with lane u161-ux (train 1.6.1); this branch alone does not have it yet
@@ -88,6 +88,7 @@ ENDED_TEXT = 'The session ended.'
 # FA2-2a (G8 A2, lead 26): the program's exit never ends the process while a session thread still runs.
 CLOSING_TEXT = 'The program is closing: nothing new is started.'
 RECEIVING_TEXT = 'The Goggles → PC tab is receiving the goggles\' picture. Stop it there first.'   # lane 181-recv
+AR_BUSY_TEXT = 'Shramko FPV AR is flying with these goggles. End the flight there, then press Start again.'
 ANALOG_BUSY_TEXT = 'The Analog FPV panel is using the goggles. Start again when it is done.'
 ANALOG_AFTER_TRY_TEXT = ('Analog FPV may still run on the goggles. Switch the goggles off and on (or press End in '
                          'Analog FPV), then press Check my goggles and start again.')
@@ -393,6 +394,7 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           WTFOS_RUNNING_TEXT: 'wtfos_running',                                                # B-001
           ANALOG_PAUSE_TEXT: 'analog_pause',                                                  # 172-keep-screen
           ANALOG_PAUSE_END_TEXT: 'analog_pause_end',                                          # 172-c m5
+          AR_BUSY_TEXT: 'ar_busy',
           RECEIVING_TEXT: 'receiving'}                                                        # lane 181-recv
 for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS), ('step.un.', UNINSTALL_STEPS),
                    ('step.usb.', RESTORE_STEPS), ('step.n3.', N3_STEPS), ('step.n3a.', N3_ANALOG_STEPS)):
@@ -1210,6 +1212,8 @@ class Session(js.Session):
                 return js.fail('busy', shown(STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT))
             if _receiving():        # lane 181-recv: the Goggles -> PC tab receives; one use of the goggles at a time
                 return js.fail('receiving', shown(RECEIVING_TEXT))
+            if argates_goggles.flying():
+                return js.fail('ar_busy', shown(AR_BUSY_TEXT))
             import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
             import winpnp
             try:

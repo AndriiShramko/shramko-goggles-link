@@ -76,6 +76,11 @@ EVENTS = {
                    "'last': dict|None, 'row': dict, 'news': dict|None, 'read': dict, 'goggles': str|None, "
                    "'stay_on': None|{'state': 'on'|'unsure', 'text': str|None, 'left_s': float|None}, 'charge_first': bool} "
                    "(gui/analog.py AnalogApi.snapshot; the drawer renders it with ggl.on('analog', …))",
+    # 1.10.5: the AR program on this PC, while it is fetched, unpacked, opened or closed (gui/argates_app.py)
+    'argates':     "what argates.app() answers: {'state': 'none'|'fetching'|'checking'|'unpacking'|'ready'|'running'|'failed', "
+                   "'offered': bool, 'version': str, 'installed': str|None, 'newer': bool, 'open': bool, 'left': bool, "
+                   "'size_mb': int, "
+                   "'done_mb': int, 'percent': int, 'test': bool, 'code' and 'text': str (only when failed)}",
     # lane 1103: the window is to close while the analog package writes to the goggles' system memory
     'close_ask':   "{}: ask the person; the answer goes to analog.close_window(yes)",
 }
@@ -377,8 +382,29 @@ class MovesApi:
 
 
 class ArGatesApi:
-    """1.10.3 (gui/argates.py): AR gates, the author's open project Shramko FPV AR. Never touches the goggles and reads no
-    network. Contract default: nothing to show, so a window without the lane has no card."""
+    """1.10.3 (gui/argates.py): AR gates, the author's open project Shramko FPV AR. 1.10.5: its program on this PC, one button
+    (gui/argates_app.py: the app_* methods, each answering at once; the steps come as `argates` events). Contract default:
+    nothing to show, so a window without the lane has no card."""
+
+    def app(self, lang='en'):
+        """ok(...) as the event `argates`: what there is on this PC and what goes on. Reads the disk only."""
+        raise NotImplementedError
+
+    def app_install(self, lang='en'):
+        """The button "Install and open": fetch (or go on fetching), check, unpack, open. ok(...) as app()."""
+        raise NotImplementedError
+
+    def app_stop(self):
+        """Stop: what was fetched stays and the next app_install goes on from it. ok(...) as app()."""
+        raise NotImplementedError
+
+    def app_open(self, lang='en'):
+        """Start the program, or bring its open window to the front. It runs apart from this window. ok(...) as app()."""
+        raise NotImplementedError
+
+    def app_remove(self):
+        """Delete the program; the person's rooms and tracks stay. Not while it is open. ok(...) as app()."""
+        raise NotImplementedError
 
     def state(self, lang='en'):
         """ok(card=bool (the card on Home is shown until the person closes it), link=url (the project's page in `lang`, English
@@ -391,7 +417,7 @@ class ArGatesApi:
         raise NotImplementedError
 
     def open(self, kind, lang='en'):
-        """Open the whitelisted `kind` (gui/argates.KINDS: 'code', 'tasks', 'page', 'video' and the networks 'whatsapp',
+        """Open the whitelisted `kind` (gui/argates.KINDS: 'code', 'tasks', 'page', 'video', 'connect' and the networks 'whatsapp',
         'telegram', 'facebook', 'x', 'reddit', 'linkedin') in the default browser; the page never passes a URL.
         ok(kind=..., url=...) | fail('unknown' | 'no_browser', ...)."""
         raise NotImplementedError
