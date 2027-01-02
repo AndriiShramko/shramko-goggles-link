@@ -3,6 +3,7 @@
 Tests use plain asserts; pytest is only the runner (gate G4).
 Tests never open USB devices and never call adb against a real device.
 """
+import ctypes
 import os
 import shutil
 import subprocess
@@ -90,6 +91,28 @@ def _popen_without_real_adb(self, args, *a, **kw):
 
 
 subprocess.Popen.__init__ = _popen_without_real_adb
+
+
+# 02.01.2027: the sweep of every page call (test_gui_adversary.py) ran the real network step of the Goggles -> PC tab, and
+# Windows asked the owner for administrator rights. The program asks in one place, winpnp.run_elevated_exe (verb 'runas',
+# ShellExecuteExW); in every test shell32 answers there as after a No, and Windows is not asked. This lies under that
+# function, so a fake in its place, or a fake shell32 under it, works as before. A child process has no such patch.
+_REAL_DLL_ITEM = ctypes.CDLL.__getitem__
+
+
+def _shell_execute(*_a, **_k):
+    """ShellExecute(Ex)A/W of a test: not started, ERROR_CANCELLED (1223: the person chose No)."""
+    ctypes.set_last_error(1223)
+    return 0
+
+
+def _dll_function(self, name):
+    if name in ('ShellExecuteExW', 'ShellExecuteExA', 'ShellExecuteW', 'ShellExecuteA'):
+        return _shell_execute
+    return _REAL_DLL_ITEM(self, name)
+
+
+ctypes.CDLL.__getitem__ = _dll_function          # dll.Name asks it too (CDLL.__getattr__), and so does ctypes.windll
 
 
 @pytest.fixture(autouse=True, scope='session')
