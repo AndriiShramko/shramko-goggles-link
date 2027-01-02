@@ -254,7 +254,7 @@ def test_a_file_of_another_size_is_deleted(make, hub, more):
 
 @pytest.mark.parametrize('kw', [
     {'more': ['ShramkoFpvAr/../../evil.txt']}, {'more': ['/evil.txt']}, {'more': ['C:/evil.txt']},
-    {'more': ['ShramkoFpvAr\\evil.txt']}, {'more': ['other/evil.txt']}, {'links': ['ShramkoFpvAr/link']},
+    {'more': ['ShramkoFpvAr\\..\\..\\evil.txt']}, {'more': ['other/evil.txt']}, {'links': ['ShramkoFpvAr/link']},
     {'more': ['ShramkoFpvAr/CON']}, {'version': '../../x'}, {'version': '0.1.0'}, {'start': []},
     {'start': ['../evil.exe']}, {'start': ['C:/Windows/System32/cmd.exe']}, {'start': ['python/other.exe']}])
 def test_a_zip_that_wants_out_of_its_folder_is_refused_whole(make, hub, tmp_path, kw):

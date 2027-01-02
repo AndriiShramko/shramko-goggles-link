@@ -30,6 +30,7 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
+from gui import argates_goggles
 from gui import jsapi as js
 from gui import texts
 
@@ -914,6 +915,8 @@ def main(argv):
     program.server = server
     if program.devices is not None:
         program.devices.start()                   # read-only PnP listing, every 2 s while no session runs
+    if os.name == 'nt':
+        argates_goggles.start()                   # the AR program asks this window for the goggles
     start_update_check(program, argv)             # the console's daily update check, in the background (gui/update.py)
     start_version_stats(argv)                     # opt-in anonymous version ping, off by default (gui/stats.py)
     code = 0

@@ -19,7 +19,7 @@ import gui.links as links
 SCREEN = SCREENS / 'argates.html'
 NETS = {'whatsapp': 'wa.me', 'telegram': 't.me', 'facebook': 'www.facebook.com', 'x': 'x.com', 'reddit': 'www.reddit.com',
         'linkedin': 'www.linkedin.com'}
-FIXED = {'try', 'connect'}                  # 1.10.5: fixed addresses of the sample room and of the agent's door
+FIXED = {'connect'}                         # 1.10.5: the fixed address of the agent's door
 KINDS = {'code', 'tasks', 'page', 'video'} | FIXED | set(NETS)
 LANGS = sorted(p.stem for p in (UI / 'i18n').glob('*.json'))
 SITE = 'drony-bydgoszcz.flyreelstudio.eu'
@@ -51,8 +51,7 @@ def our_page(lang):
 def test_every_kind_has_one_address_and_nothing_else_opens(tmp_path):
     a, opens = api(tmp_path)
     assert set(argates.KINDS) == KINDS
-    where = dict(NETS, code=SITE, tasks=SITE, page=SITE, video=SITE, connect='fpv-ar.skills.flyreelstudio.eu',
-                 **{'try': 'github.com'})
+    where = dict(NETS, code=SITE, tasks=SITE, page=SITE, video=SITE, connect='fpv-ar.skills.flyreelstudio.eu')
     for kind in sorted(KINDS):
         r = a.open(kind, 'en')
         p = urllib.parse.urlsplit(r['url'])
@@ -83,16 +82,11 @@ def test_a_language_leads_to_its_page_its_film_and_its_words(tmp_path, lang):
         assert dict(q) == words and len(q) == len(words), kind
 
 
-# 1.10.5, the one exception by the owner's order: the Try button opens the sample room's page on GitHub itself
-SAMPLE_ROOM_IN_SOURCE = "'https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/ar-gates/README.md'"
-
-
 def test_no_address_of_the_place_where_the_film_or_the_code_is():
     """Owner 29.12: the film goes to YouTube later; 30.12: the code moved to another repository a day before the release. The
-    program holds only our own permanent addresses of both."""
+    program holds only our own permanent addresses of both. The package of the program itself: gui/argates_app.py RELEASE."""
     for name in ('gui/argates.py', 'gui/ui/screens/argates.html'):
-        assert not re.search(r'youtu|github\.com|githubusercontent', (UI.parent.parent / name).read_text(encoding='utf-8').replace(
-            SAMPLE_ROOM_IN_SOURCE, ''), re.I), name
+        assert not re.search(r'youtu|github\.com|githubusercontent', (UI.parent.parent / name).read_text(encoding='utf-8'), re.I), name
 
 
 @pytest.mark.parametrize('bad', [None, 5, ['ru'], '../ru', 'ru/../../x', 'https://evil.example', 'xx', ''])
@@ -133,14 +127,16 @@ def test_the_card_is_the_first_of_the_two_never_over_the_picture_and_starts_hidd
     card = next(n for n in root.iter() if n.attrs.get('id') == 'home-argates')
     assert 'hidden' in card.attrs
     assert {s for s in STATES if shown_in(card, s)} == {'checking', 'nogoggles', 'ready', 'ended', 'error'}
-    buttons = {n.attrs.get('id'): n for n in card.iter() if n.tag == 'button'}
-    assert list(buttons) == ['home-argates-poster', 'home-argates-watch', 'home-argates-connect', 'home-argates-hide']
+    buttons = {n.attrs.get('id') or n.attrs.get('data-agapp'): n for n in card.iter() if n.tag == 'button'}
+    # the first button of the row installs and opens; Stop stands in its place while the program is fetched
+    assert list(buttons) == ['home-argates-poster', 'go', 'stop', 'home-argates-watch', 'home-argates-connect', 'home-argates-hide']
+    assert 'go' in buttons['go'].cls() and buttons['go'].text().strip() == 'Install and open' and 'hidden' in buttons['stop'].attrs
     # the poster and the button open the film in the browser, the third one opens the screen
     assert [k for k, b in buttons.items() if 'data-agw' in b.attrs] == ['home-argates-poster', 'home-argates-watch']
     assert "api.argates.open('video', ggl.lang || 'en')" in scripts(HOME)
     assert buttons['home-argates-connect'].attrs['data-nav'] == 'argates'
     assert buttons['home-argates-watch'].text().strip() == 'Watch the film' == buttons['home-argates-poster'].attrs['aria-label']
-    assert 'try its sample room on your PC today' in ' '.join(card.text().split())
+    assert 'Open the sample room, put up gates, pick a race track, scan your own room' in ' '.join(card.text().split())
     ids = [n.attrs.get('id') for n in root.iter()]
     assert ids.index('home-argates') < ids.index('home-moves')
 
@@ -186,14 +182,13 @@ def test_the_program_holds_the_poster_and_no_film():
 
 def test_the_words_say_where_it_is_and_promise_nothing():
     text = ' '.join(parse(SCREEN).text().split())
-    for words in ('What is there today', 'try its sample room on your PC today',
-                  'Checked in our own DJI Goggles 3: seven gates stood in a real flat, over the live video of a drone carried by hand.',
-                  'the sample room on a Windows PC, without goggles and without a drone',
-                  'Next: the gates in your own goggles, with v0.11.0-alpha of Shramko Analog FPV Link. Then fast flight.',
-                  'First flights with gates: slowly, and where there is plenty of room.', 'The film is a preview on a computer.',
+    for words in ('What you can do today', 'Open the sample room', 'without goggles and without a drone', 'Put up gates',
+                  'pick a ready race track', 'Scan your own room with the drone', 'any drone whose picture is in your DJI Goggles 3',
+                  'Begin slowly, and where there is plenty of room.', 'The film is a preview on a computer.',
                   'The code is open'):
         assert words in text, words
-    for gone in ('nothing to install', 'one gate', 'on a table', 'In development', 'Nobody', 'No date', 'not for flying'):      # owner 2.1.
+    for gone in ('nothing to install', 'one gate', 'on a table', 'In development', 'Nobody', 'No date', 'not for flying', 'alpha',
+                 'not yet', 'live video of'):      # owner 2.1.
         assert gone not in text, gone
     ours = {k: v for k, v in table('en').items() if 'argates' in k}
     said = ' '.join(ours.values()).lower()
@@ -201,7 +196,8 @@ def test_the_words_say_where_it_is_and_promise_nothing():
                   'not supported', 'revolution', 'amazing'):
         assert never not in said, never
     assert not re.search(r'\b\d+ ?ms\b', said)
-    assert all(ours.values()) and len(ours) == 34
+    assert all(ours.values())
+    assert not {'argates.try', 'argates.today_flat', 'argates.today_yours', 'argates.today_now'} & set(ours)
 
 
 @pytest.mark.parametrize('lang', LANGS)
@@ -233,4 +229,4 @@ def test_the_window_uses_this_module():
     assert isinstance(a, argates.ArGatesApi) and isinstance(a, js.ArGatesApi)
     assert "argates = lane_handler('argates', 'ArGatesApi'" in Path(host.__file__).read_text(encoding='utf-8')
     spec = (UI.parent.parent / 'packaging' / 'ShramkoGogglesLink-Setup.spec').read_text(encoding='utf-8')
-    assert "'gui.argates'" in spec and "(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui')" in spec
+    assert all("'gui.%s'" % m in spec for m in ('argates', 'argates_app', 'argates_goggles')) and "(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui')" in spec

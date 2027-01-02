@@ -3591,8 +3591,8 @@ def _analog_run_live():
     except Exception:  # noqa: BLE001
         return True
     try:
-        from gui import analog_runner
-        return analog_runner.journal_live() is not None
+        from gui import analog_runner, argates_goggles
+        return analog_runner.journal_live() is not None or argates_goggles.flying()      # or the AR program flies over it
     except Exception:  # noqa: BLE001
         return True
 

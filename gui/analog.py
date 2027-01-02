@@ -42,6 +42,7 @@ from pathlib import Path
 
 from gui import analog_channel as ch
 from gui import analog_runner as ar
+from gui import argates_goggles
 
 GOGGLES3_DEVICE = 'e3t_zv902'
 GOGGLES3_CODE = 'zv902'             # the model code of its USB identity answer "E3T ZV902" (item 6)
@@ -1239,8 +1240,9 @@ class AnalogApi:
         return fail(code, **self.snapshot(code))
 
     # -- gates before any adb --------------------------------------------------------------------------------------------
-    def _gate(self):
-        """The reasons not to touch the goggles now, asked without adb. Fills self._gates for the row."""
+    def _gate(self, for_ar=False):
+        """The reasons not to touch the goggles now, asked without adb. Fills self._gates for the row. `for_ar`: the AR
+        program itself asks (`lend`), so its own flight is no reason."""
         g = {'pc_screen': False, 'dji_assistant': False, 'lock_held': False}
         self._gates = g
         if self._no_more():
@@ -1260,6 +1262,9 @@ class AnalogApi:
         ar.sweep_lock(self._runner.lock_path, self._pid_alive)      # B-124: a marker of a run that is over never blocks the buttons
         pid = lock_owner(self._runner.lock_path)
         if pid is not None and (pid < 0 or self._pid_alive(pid)):
+            g['lock_held'] = True
+            return 'lock_held'
+        if not for_ar and argates_goggles.flying():     # the AR program flies with them (the same row and text)
             g['lock_held'] = True
             return 'lock_held'
         return None
@@ -1382,6 +1387,38 @@ class AnalogApi:
                 raise NotRead('not_goggles3' if model in MODEL_NAMES else 'model_unread', str(model or ''))
         with pinned(self._bus):
             self._reach(adb)
+
+    def lend(self, adb_path, before=None):
+        """The AR program on this PC asks for the goggles (gui/argates_goggles.py): service mode on the one Goggles 3,
+        through this panel's own gates, its slot and its pinned reach. `adb_path`: another adb than the bundled one, whose
+        server would end with this window; `before()` runs first, with the slot taken. None, or why not."""
+        with self._lock:
+            if self._state in BUSY_STATES:
+                return 'busy'
+            self._look_usb()
+            why = self._gate(for_ar=True)
+            if why is None and self._usb['usb'] != 'goggles3':
+                why = 'usb_' + self._usb['usb']
+            if why is None and not self._slot.take(self, self._session_busy):
+                why = 'pc_screen'
+            if why is not None:
+                return why
+            was = self._state
+            self._set('checking')
+        try:
+            if before is not None:
+                before()
+            adb = self._adb_factory(adb_path)
+            self._reach_chosen(adb)
+            adb.serial, adb.transport = one_adb(adb)
+            return None if strict_device(getprop(adb, 'ro.product.device')) == GOGGLES3_DEVICE else 'not_goggles3'
+        except NotRead as e:
+            return e.why
+        except Exception:  # noqa: BLE001 - whatever broke, the panel is not left in `checking`
+            return 'error'
+        finally:
+            self._set(was)
+            self._slot.release(self)
 
     def _bundled_version(self):
         if self._adb_ver is None:
