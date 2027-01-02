@@ -55,11 +55,11 @@
     ru: "При первом старте Windows один раз спросит о USB-драйвере: человек нажимает «Да»"
     uk: "Під час першого старту Windows один раз спитає про USB-драйвер: людина натискає «Так»"
   text:
-    en: "If the PC has no driver for the goggles, the program sets up the one that Windows brings along, on one connection of the goggles. DJI Assistant 2 is not needed for it. If Assistant is open, close it, it keeps the goggles to itself. The way back is the button \"Give the USB driver back to DJI\". On Integra and Goggles 2 this step has been tested in code, we have not run it on the goggles."
-    es: "Si el PC no tiene controlador para las gafas, el programa configura el que trae Windows, en una conexión de las gafas. DJI Assistant 2 no hace falta. Si Assistant está abierto, ciérralo: se queda con las gafas. La vuelta atrás es el botón «Devolver el controlador USB a DJI». En Integra y Goggles 2 este paso está probado en código, no lo hemos hecho con las gafas."
-    pl: "Jeśli komputer nie ma sterownika do gogli, program ustawia ten, który Windows ma w sobie, na jednym połączeniu gogli. DJI Assistant 2 nie jest do tego potrzebny. Jeśli Assistant jest otwarty, zamknij go, bo zajmuje gogle. Powrót to przycisk „Przywróć sterownik USB DJI”. Na Integra i Goggles 2 ten krok sprawdziły testy kodu, sami nie robiliśmy go na goglach."
-    ru: "Если на компьютере нет драйвера для очков, программа ставит тот, что есть в самой Windows, на одно соединение очков. DJI Assistant 2 для этого не нужен. Если Assistant открыт, закройте его: он занимает очки. Путь назад: кнопка «Вернуть USB-драйвер DJI». Для Integra и Goggles 2 этот шаг проверен в коде, на очках мы его не запускали."
-    uk: "Якщо на комп'ютері немає драйвера для окулярів, програма ставить той, що є в самій Windows, на одне з'єднання окулярів. DJI Assistant 2 для цього не потрібен. Якщо Assistant відкритий, закрийте його: він займає окуляри. Шлях назад: кнопка «Повернути USB-драйвер DJI». Для Integra та Goggles 2 цей крок перевірено в коді, на окулярах ми його не запускали."
+    en: "If the PC has no driver for the goggles, the program sets up the one that Windows brings along, on one connection of the goggles. DJI Assistant 2 is not needed for it. If Assistant is open, close it, it keeps the goggles to itself. The way back is the button \"Give the USB driver back to DJI\". On Integra and Goggles 2 this step is tested in code; tell us how it went on yours."
+    es: "Si el PC no tiene controlador para las gafas, el programa configura el que trae Windows, en una conexión de las gafas. DJI Assistant 2 no hace falta. Si Assistant está abierto, ciérralo: se queda con las gafas. La vuelta atrás es el botón «Devolver el controlador USB a DJI». En Integra y Goggles 2 este paso está probado en código; cuéntanos cómo fue en las tuyas."
+    pl: "Jeśli komputer nie ma sterownika do gogli, program ustawia ten, który Windows ma w sobie, na jednym połączeniu gogli. DJI Assistant 2 nie jest do tego potrzebny. Jeśli Assistant jest otwarty, zamknij go, bo zajmuje gogle. Powrót to przycisk „Przywróć sterownik USB DJI”. Na Integra i Goggles 2 ten krok sprawdziły testy kodu; napisz, jak poszło na twoich."
+    ru: "Если на компьютере нет драйвера для очков, программа ставит тот, что есть в самой Windows, на одно соединение очков. DJI Assistant 2 для этого не нужен. Если Assistant открыт, закройте его: он занимает очки. Путь назад: кнопка «Вернуть USB-драйвер DJI». Для Integra и Goggles 2 этот шаг проверен в коде; расскажите, как прошло на ваших."
+    uk: "Якщо на комп'ютері немає драйвера для окулярів, програма ставить той, що є в самій Windows, на одне з'єднання окулярів. DJI Assistant 2 для цього не потрібен. Якщо Assistant відкритий, закрийте його: він займає окуляри. Шлях назад: кнопка «Повернути USB-драйвер DJI». Для Integra та Goggles 2 цей крок перевірено в коді; розкажіть, як минуло на ваших."
   basis: official
   source:
     name: "Release notes of 1.10.1, DJI Goggles Integra: no DJI driver on the PC"
@@ -127,11 +127,11 @@
     ru: "Когда обе настройки трансляции выключены, Goggles 3 днями не отвечали Mac"
     uk: "Коли обидва налаштування трансляції вимкнені, Goggles 3 днями не відповідали Mac"
   text:
-    en: "The goggles were on USB and never answered. One owner with firmware 01.00.1600 found it out (issue #154). We know it from this owner and have not checked it on our own goggles."
-    es: "Las gafas estaban en el USB y nunca respondían. Lo descubrió un dueño con el firmware 01.00.1600 (issue #154). Lo sabemos por él y no lo hemos comprobado en nuestras gafas."
-    pl: "Gogle były na USB i nigdy nie odpowiadały. Odkrył to właściciel z firmware 01.00.1600 (zgłoszenie #154). Wiemy to od niego, na naszych goglach tego nie sprawdziliśmy."
-    ru: "Очки были на USB и ни разу не ответили. Это нашёл владелец с прошивкой 01.00.1600 (обращение #154). Мы знаем это от него и на своих очках не проверяли."
-    uk: "Окуляри були на USB і жодного разу не відповіли. Це знайшов власник із прошивкою 01.00.1600 (звернення #154). Ми знаємо це від нього й на своїх окулярах не перевіряли."
+    en: "The goggles were on USB and never answered. One owner with firmware 01.00.1600 found it out (issue #154). We know it from this owner."
+    es: "Las gafas estaban en el USB y nunca respondían. Lo descubrió un dueño con el firmware 01.00.1600 (issue #154). Lo sabemos por él."
+    pl: "Gogle były na USB i nigdy nie odpowiadały. Odkrył to właściciel z firmware 01.00.1600 (zgłoszenie #154). Wiemy to od niego."
+    ru: "Очки были на USB и ни разу не ответили. Это нашёл владелец с прошивкой 01.00.1600 (обращение #154). Мы знаем это от него."
+    uk: "Окуляри були на USB і жодного разу не відповіли. Це знайшов власник із прошивкою 01.00.1600 (звернення #154). Ми знаємо це від нього."
   instead:
     en: "With the cable unplugged, switch one of them on in the goggles: OTG Wired Connection to Computer (Settings > About, near the end of the list), or Wireless Streaming with the goggles in a Wi-Fi network. The goggles keep it. To go back, switch it off in the same place."
     es: "Con el cable desconectado, activa uno de ellos en las gafas: OTG Wired Connection to Computer (Settings > About, casi al final de la lista), o Wireless Streaming con las gafas en una red Wi-Fi. Las gafas lo recuerdan. Para volver atrás, apágalo en el mismo sitio."

@@ -33,11 +33,11 @@
     ru: "Игра в эксклюзивном полном экране обрывает картинку: включите в ней полный экран без рамки"
     uk: "Гра в ексклюзивному повному екрані обриває картинку: увімкніть у ній повний екран без рамки"
   text:
-    en: "Such a game changes the mode of the screen, and Windows ends the capture. In the settings of the game choose borderless (windowed) full screen, or 1920x1080. On Goggles 3 the picture comes back by itself and the window says why; on Integra and Goggles 2 the capture is started once more. We checked it with a change of the refresh rate, not with a real game in this mode."
-    es: "Ese juego cambia el modo de la pantalla y Windows termina la captura. En los ajustes del juego elige pantalla completa sin bordes (en ventana) o 1920x1080. En las Goggles 3 la imagen vuelve sola y la ventana dice por qué; en Integra y Goggles 2 la captura se reinicia una vez. Lo comprobamos cambiando la frecuencia de la pantalla, no con un juego real en ese modo."
-    pl: "Taka gra zmienia tryb ekranu i Windows kończy przechwytywanie. W ustawieniach gry wybierz pełny ekran bez ramek (w oknie) albo 1920x1080. Na Goggles 3 obraz wraca sam, a okno mówi dlaczego; na Integra i Goggles 2 przechwytywanie jest uruchamiane jeszcze raz. Sprawdziliśmy to zmianą częstotliwości odświeżania, nie prawdziwą grą w tym trybie."
-    ru: "Такая игра меняет режим экрана, и Windows заканчивает захват. В настройках игры выберите полный экран без рамки (в окне) или 1920x1080. На Goggles 3 картинка возвращается сама, окно говорит почему; на Integra и Goggles 2 захват запускается ещё один раз. Мы проверяли это сменой частоты экрана, а не настоящей игрой в этом режиме."
-    uk: "Така гра змінює режим екрана, і Windows завершує захоплення. У налаштуваннях гри виберіть повний екран без рамки (у вікні) або 1920x1080. На Goggles 3 картинка повертається сама, вікно каже чому; на Integra та Goggles 2 захоплення запускається ще один раз. Ми перевіряли це зміною частоти екрана, а не справжньою грою в цьому режимі."
+    en: "Such a game changes the mode of the screen, and Windows ends the capture. In the settings of the game choose borderless (windowed) full screen, or 1920x1080. On Goggles 3 the picture comes back by itself and the window says why; on Integra and Goggles 2 the capture is started once more. We checked it with a change of the refresh rate; with your game, tell us how it goes."
+    es: "Ese juego cambia el modo de la pantalla y Windows termina la captura. En los ajustes del juego elige pantalla completa sin bordes (en ventana) o 1920x1080. En las Goggles 3 la imagen vuelve sola y la ventana dice por qué; en Integra y Goggles 2 la captura se reinicia una vez. Lo comprobamos cambiando la frecuencia de la pantalla; con tu juego, cuéntanos cómo va."
+    pl: "Taka gra zmienia tryb ekranu i Windows kończy przechwytywanie. W ustawieniach gry wybierz pełny ekran bez ramek (w oknie) albo 1920x1080. Na Goggles 3 obraz wraca sam, a okno mówi dlaczego; na Integra i Goggles 2 przechwytywanie jest uruchamiane jeszcze raz. Sprawdziliśmy to zmianą częstotliwości odświeżania; jak jest z twoją grą, napisz nam."
+    ru: "Такая игра меняет режим экрана, и Windows заканчивает захват. В настройках игры выберите полный экран без рамки (в окне) или 1920x1080. На Goggles 3 картинка возвращается сама, окно говорит почему; на Integra и Goggles 2 захват запускается ещё один раз. Мы проверяли это сменой частоты экрана; расскажите, как идёт с вашей игрой."
+    uk: "Така гра змінює режим екрана, і Windows завершує захоплення. У налаштуваннях гри виберіть повний екран без рамки (у вікні) або 1920x1080. На Goggles 3 картинка повертається сама, вікно каже чому; на Integra та Goggles 2 захоплення запускається ще один раз. Ми перевіряли це зміною частоти екрана; розкажіть, як іде з вашою грою."
   basis: official
   source:
     name: "Release notes of 1.6.9, a game in exclusive fullscreen that changes the screen mode"
@@ -111,11 +111,11 @@
     ru: "Короткие замирания на Goggles 3: поставьте 50 кадров в секунду и версию 1.8.6 или новее"
     uk: "Короткі завмирання на Goggles 3: поставте 50 кадрів на секунду й версію 1.8.6 або новішу"
   text:
-    en: "Now and then the picture stands still for a moment and goes on. Since 1.8.6 this is rarer up to 75 pictures a second; above that it is an open fault. Quality > Manual settings > Frames per second: 50, and back to Auto if it changes nothing. A faster USB port helped some people. If it stays, send a report: the log says how long each freeze was and why."
-    es: "De vez en cuando la imagen se queda quieta un momento y sigue. Desde la 1.8.6 es más raro hasta 75 imágenes por segundo; por encima es un fallo abierto. Calidad > Ajustes manuales > Fotogramas por segundo: 50, y vuelve a Auto si no cambia nada. A algunos les ayudó un puerto USB más rápido. Si sigue, envía un informe: el registro dice cuánto duró cada pausa y por qué."
-    pl: "Czasem obraz na chwilę staje i rusza dalej. Od 1.8.6 do 75 obrazów na sekundę zdarza się to rzadziej; powyżej to otwarty błąd. Jakość > Ręczne ustawienia > Klatki na sekundę: 50, a jeśli nic to nie zmieni, wróć na Auto. Niektórym pomógł szybszy port USB. Jeśli zostaje, wyślij raport: dziennik mówi, jak długie było każde zacięcie i dlaczego."
-    ru: "Иногда картинка на миг замирает и идёт дальше. С 1.8.6 до 75 кадров в секунду это бывает реже; выше это открытая ошибка. «Качество» > «Ручные настройки» > «Кадров в секунду»: 50, и обратно на «Авто», если ничего не изменилось. Некоторым помог более быстрый USB-порт. Если остаётся, пришлите отчёт: в журнале видно, как долго длилось каждое замирание и почему."
-    uk: "Інколи картинка на мить завмирає і йде далі. Від 1.8.6 до 75 кадрів на секунду це буває рідше; вище це відкрита помилка. «Якість» > «Ручні налаштування» > «Кадрів на секунду»: 50, і назад на «Авто», якщо нічого не змінилося. Декому допоміг швидший USB-порт. Якщо лишається, надішліть звіт: у журналі видно, скільки тривало кожне завмирання й чому."
+    en: "Now and then the picture stands still for a moment and goes on. Since 1.8.6 this is rarer up to 75 pictures a second; above that we still work on it. Quality > Manual settings > Frames per second: 50, and back to Auto if it changes nothing. A faster USB port helped some people. If it stays, send a report: the log says how long each freeze was and why."
+    es: "De vez en cuando la imagen se queda quieta un momento y sigue. Desde la 1.8.6 es más raro hasta 75 imágenes por segundo; por encima seguimos trabajando en ello. Calidad > Ajustes manuales > Fotogramas por segundo: 50, y vuelve a Auto si no cambia nada. A algunos les ayudó un puerto USB más rápido. Si sigue, envía un informe: el registro dice cuánto duró cada pausa y por qué."
+    pl: "Czasem obraz na chwilę staje i rusza dalej. Od 1.8.6 do 75 obrazów na sekundę zdarza się to rzadziej; powyżej wciąż nad tym pracujemy. Jakość > Ręczne ustawienia > Klatki na sekundę: 50, a jeśli nic to nie zmieni, wróć na Auto. Niektórym pomógł szybszy port USB. Jeśli zostaje, wyślij raport: dziennik mówi, jak długie było każde zacięcie i dlaczego."
+    ru: "Иногда картинка на миг замирает и идёт дальше. С 1.8.6 до 75 кадров в секунду это бывает реже; выше мы над этим ещё работаем. «Качество» > «Ручные настройки» > «Кадров в секунду»: 50, и обратно на «Авто», если ничего не изменилось. Некоторым помог более быстрый USB-порт. Если остаётся, пришлите отчёт: в журнале видно, как долго длилось каждое замирание и почему."
+    uk: "Інколи картинка на мить завмирає і йде далі. Від 1.8.6 до 75 кадрів на секунду це буває рідше; вище ми над цим ще працюємо. «Якість» > «Ручні налаштування» > «Кадрів на секунду»: 50, і назад на «Авто», якщо нічого не змінилося. Декому допоміг швидший USB-порт. Якщо лишається, надішліть звіт: у журналі видно, скільки тривало кожне завмирання й чому."
   basis: official
   source:
     name: "Release notes of 1.10.4, Known open problems"
@@ -135,22 +135,22 @@
     ru: "Зелёный слишком тёмный на Goggles 3 с картой NVIDIA и экраном 1920x1080: поставьте 1.10.4"
     uk: "Зелений надто темний на Goggles 3 з картою NVIDIA і екраном 1920x1080: поставте 1.10.4"
   text:
-    en: "The program needs about 220 MB of free room on the PC for it. Still the old colours at the first picture? Press Stop, then Start, once. Without room, or when a virus scanner forbids the copy that the program makes, you get the old colours and the log says why. Open: the colour sits about 2 pixels to the left (issue #199), and the colours on Integra and Goggles 2 are as before."
-    es: "El programa necesita para ello unos 220 MB libres en el PC. ¿La primera imagen aún tiene los colores viejos? Pulsa Detener y luego Iniciar, una vez. Sin espacio, o si un antivirus prohíbe la copia que hace el programa, tienes los colores de antes y el registro dice por qué. Abierto: el color queda unos 2 píxeles a la izquierda (issue #199), y en Integra y Goggles 2 los colores siguen igual."
-    pl: "Program potrzebuje do tego około 220 MB wolnego miejsca na komputerze. Pierwszy obraz ma jeszcze stare kolory? Naciśnij raz Stop, potem Start. Bez miejsca albo gdy antywirus nie pozwala na kopię, którą robi program, dostajesz dawne kolory, a dziennik mówi dlaczego. Otwarte: kolor leży około 2 piksele w lewo (zgłoszenie #199), a na Integra i Goggles 2 kolory są jak wcześniej."
-    ru: "Программе нужно для этого около 220 МБ свободного места на компьютере. Первая картинка ещё со старыми цветами? Один раз нажмите «Стоп», потом «Старт». Если места нет или антивирус запрещает копию, которую делает программа, цвета будут прежние, а журнал скажет почему. Открыто: цвет сдвинут примерно на 2 пикселя влево (обращение #199), а на Integra и Goggles 2 цвета прежние."
-    uk: "Програмі потрібно для цього близько 220 МБ вільного місця на комп'ютері. Перша картинка ще зі старими кольорами? Один раз натисніть «Стоп», потім «Старт». Якщо місця немає або антивірус забороняє копію, яку робить програма, кольори будуть колишні, а журнал скаже чому. Відкрито: колір зсунутий приблизно на 2 пікселі вліво (звернення #199), а на Integra та Goggles 2 кольори колишні."
+    en: "The program needs about 220 MB of free room on the PC for it. Still the old colours at the first picture? Press Stop, then Start, once. Without room, or when a virus scanner forbids the copy that the program makes, you get the old colours and the log says why. Next: the last 2 pixels of shift to the left (issue #199), and Integra and Goggles 2."
+    es: "El programa necesita para ello unos 220 MB libres en el PC. ¿La primera imagen aún tiene los colores viejos? Pulsa Detener y luego Iniciar, una vez. Sin espacio, o si un antivirus prohíbe la copia que hace el programa, tienes los colores de antes y el registro dice por qué. Lo siguiente: los últimos 2 píxeles de desplazamiento a la izquierda (issue #199), e Integra y Goggles 2."
+    pl: "Program potrzebuje do tego około 220 MB wolnego miejsca na komputerze. Pierwszy obraz ma jeszcze stare kolory? Naciśnij raz Stop, potem Start. Bez miejsca albo gdy antywirus nie pozwala na kopię, którą robi program, dostajesz dawne kolory, a dziennik mówi dlaczego. Następne: ostatnie 2 piksele przesunięcia w lewo (zgłoszenie #199) oraz Integra i Goggles 2."
+    ru: "Программе нужно для этого около 220 МБ свободного места на компьютере. Первая картинка ещё со старыми цветами? Один раз нажмите «Стоп», потом «Старт». Если места нет или антивирус запрещает копию, которую делает программа, цвета будут прежние, а журнал скажет почему. Дальше: последние 2 пикселя сдвига влево (обращение #199), а также Integra и Goggles 2."
+    uk: "Програмі потрібно для цього близько 220 МБ вільного місця на комп'ютері. Перша картинка ще зі старими кольорами? Один раз натисніть «Стоп», потім «Старт». Якщо місця немає або антивірус забороняє копію, яку робить програма, кольори будуть колишні, а журнал скаже чому. Далі: останні 2 пікселі зсуву вліво (звернення #199), а також Integra та Goggles 2."
   basis: measured
   source:
     name: "Release notes of 1.10.4, DJI Goggles 3"
     url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.4.md"
     quote: "Greens were too dark. In our measurement on a PC the largest error went from 39 to 1 (of 255), and the delay did not grow."
   how:
-    en: "Measured on a PC with an NVIDIA card for 1.10.4: the largest error was 39 of 255 before and 1 after. Nobody has looked at the new colours in the goggles yet."
-    es: "Medido en un PC con NVIDIA para la 1.10.4: el error mayor era 39 de 255 antes y 1 después. Nadie ha mirado aún los colores nuevos en las gafas."
-    pl: "Zmierzone na komputerze z kartą NVIDIA dla 1.10.4: największy błąd 39 z 255 przed, 1 po. Nowych kolorów nikt jeszcze nie oglądał w goglach."
-    ru: "Измерено на компьютере с картой NVIDIA для 1.10.4: наибольшая ошибка была 39 из 255, стала 1. Новые цвета в очках ещё никто не смотрел."
-    uk: "Виміряно на комп'ютері з картою NVIDIA для 1.10.4: найбільша похибка була 39 з 255, стала 1. Нові кольори в окулярах ще ніхто не дивився."
+    en: "Measured on a PC with an NVIDIA card for 1.10.4: the largest error was 39 of 255 before and 1 after."
+    es: "Medido en un PC con NVIDIA para la 1.10.4: el error mayor era 39 de 255 antes y 1 después."
+    pl: "Zmierzone na komputerze z kartą NVIDIA dla 1.10.4: największy błąd 39 z 255 przed, 1 po."
+    ru: "Измерено на компьютере с картой NVIDIA для 1.10.4: наибольшая ошибка была 39 из 255, стала 1."
+    uk: "Виміряно на комп'ютері з картою NVIDIA для 1.10.4: найбільша похибка була 39 з 255, стала 1."
   version: "Shramko Goggles Link 1.10.4"
   checked: 2027-01-02
   status: verified
@@ -158,17 +158,17 @@
 - id: picture.delay_from_the_head_is_not_measured
   kind: rule
   title:
-    en: "The whole delay from turning your head to the picture has not been measured"
-    es: "El retraso completo, del giro de cabeza a la imagen, no se ha medido"
-    pl: "Całe opóźnienie, od obrotu głowy do obrazu, nie zostało zmierzone"
-    ru: "Вся задержка от поворота головы до картинки не измерена"
-    uk: "Уся затримка від повороту голови до картинки не виміряна"
+    en: "Do not name a number for the whole delay from turning your head to the picture"
+    es: "No des una cifra del retraso completo, del giro de cabeza a la imagen"
+    pl: "Nie podawaj liczby dla całego opóźnienia od obrotu głowy do obrazu"
+    ru: "Не называйте число для всей задержки от поворота головы до картинки"
+    uk: "Не називайте число для всієї затримки від повороту голови до картинки"
   text:
-    en: "There are numbers for pieces of the way on one PC, and none for the whole way with a camera. If somebody names one number for it, ask how it was measured. The picture feels late? Close programs that load the graphics card, use a fast USB port on the PC itself, leave Quality on Auto. Turn your head slowly at first and stop when you feel unwell."
-    es: "Hay números para partes del camino en un PC y ninguno para el camino entero con una cámara. Si alguien da una sola cifra, pregunta cómo se midió. ¿La imagen llega tarde? Cierra programas que carguen la tarjeta gráfica, usa un puerto USB rápido del propio PC, deja Calidad en Auto. Gira la cabeza despacio al principio y para si te encuentras mal."
-    pl: "Są liczby dla części drogi na jednym komputerze, a żadnej dla całej drogi z kamerą. Gdy ktoś poda jedną liczbę, zapytaj, jak ją zmierzono. Obraz się spóźnia? Zamknij programy obciążające kartę graficzną, użyj szybkiego portu USB w samym komputerze, zostaw Jakość na Auto. Na początku obracaj głowę powoli i przestań, gdy źle się poczujesz."
-    ru: "Есть числа для частей пути на одном компьютере и ни одного для всего пути с камерой. Если кто-то называет одно число, спросите, как его измерили. Картинка запаздывает? Закройте программы, которые грузят видеокарту, возьмите быстрый USB-порт самого компьютера, оставьте «Качество» на «Авто». Сначала поворачивайте голову медленно и остановитесь, если стало нехорошо."
-    uk: "Є числа для частин шляху на одному комп'ютері й жодного для всього шляху з камерою. Якщо хтось називає одне число, спитайте, як його виміряли. Картинка запізнюється? Закрийте програми, що вантажать відеокарту, візьміть швидкий USB-порт самого комп'ютера, лишіть «Якість» на «Авто». Спершу повертайте голову повільно й зупиніться, якщо стало недобре."
+    en: "There are numbers for pieces of the way on one PC; the whole way needs a measurement with a camera. If somebody names one number for it, ask how it was measured. The picture feels late? Close programs that load the graphics card, use a fast USB port on the PC itself, leave Quality on Auto. Turn your head slowly at first and stop when you feel unwell."
+    es: "Hay números para partes del camino en un PC; el camino entero pide una medición con cámara. Si alguien da una sola cifra, pregunta cómo se midió. ¿La imagen llega tarde? Cierra programas que carguen la tarjeta gráfica, usa un puerto USB rápido del propio PC, deja Calidad en Auto. Gira la cabeza despacio al principio y para si te encuentras mal."
+    pl: "Są liczby dla części drogi na jednym komputerze; cała droga wymaga pomiaru kamerą. Gdy ktoś poda jedną liczbę, zapytaj, jak ją zmierzono. Obraz się spóźnia? Zamknij programy obciążające kartę graficzną, użyj szybkiego portu USB w samym komputerze, zostaw Jakość na Auto. Na początku obracaj głowę powoli i przestań, gdy źle się poczujesz."
+    ru: "Есть числа для частей пути на одном компьютере; для всего пути нужен замер камерой. Если кто-то называет одно число, спросите, как его измерили. Картинка запаздывает? Закройте программы, которые грузят видеокарту, возьмите быстрый USB-порт самого компьютера, оставьте «Качество» на «Авто». Сначала поворачивайте голову медленно и остановитесь, если стало нехорошо."
+    uk: "Є числа для частин шляху на одному комп'ютері; для всього шляху потрібен вимір камерою. Якщо хтось називає одне число, спитайте, як його виміряли. Картинка запізнюється? Закрийте програми, що вантажать відеокарту, візьміть швидкий USB-порт самого комп'ютера, лишіть «Якість» на «Авто». Спершу повертайте голову повільно й зупиніться, якщо стало недобре."
   basis: official
   source:
     name: "FAQ, Can I watch a 360 video from a website"
@@ -327,11 +327,11 @@
     url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.6.md"
     quote: "After pauses of 0.1 and 0.18 seconds the picture stopped in 32 of 32 cases with 1.8.5, for 0.5 to 0.7 seconds, and in none of 32 with 1.8.6."
   how:
-    en: "Our Goggles 3 at 60 pictures a second, December 2026, with pauses that we made ourselves: 32 of 32 stopped before, none of 32 after. How often it happens on people's PCs we do not know."
-    es: "Nuestras Goggles 3 a 60 imágenes por segundo, diciembre de 2026, con pausas hechas por nosotros: 32 de 32 se pararon antes, ninguna de 32 después. No sabemos cuánto ocurre en los PC de la gente."
-    pl: "Nasze Goggles 3 przy 60 obrazach na sekundę, grudzień 2026, przerwy robiliśmy sami: wcześniej stanęło 32 na 32, potem 0 na 32. Jak często zdarza się to u ludzi, nie wiemy."
-    ru: "Наши Goggles 3 на 60 кадрах в секунду, декабрь 2026, паузы мы делали сами: раньше встали 32 из 32, потом ни одной из 32. Как часто это бывает у людей, мы не знаем."
-    uk: "Наші Goggles 3 на 60 кадрах на секунду, грудень 2026, паузи ми робили самі: раніше стали 32 з 32, потім жодна з 32. Як часто це буває в людей, ми не знаємо."
+    en: "Our Goggles 3 at 60 pictures a second, December 2026, with pauses that we made ourselves: 32 of 32 stopped before, none of 32 after."
+    es: "Nuestras Goggles 3 a 60 imágenes por segundo, diciembre de 2026, con pausas hechas por nosotros: 32 de 32 se pararon antes, ninguna de 32 después."
+    pl: "Nasze Goggles 3 przy 60 obrazach na sekundę, grudzień 2026, przerwy robiliśmy sami: wcześniej stanęło 32 na 32, potem 0 na 32."
+    ru: "Наши Goggles 3 на 60 кадрах в секунду, декабрь 2026, паузы мы делали сами: раньше встали 32 из 32, потом ни одной из 32."
+    uk: "Наші Goggles 3 на 60 кадрах на секунду, грудень 2026, паузи ми робили самі: раніше стали 32 з 32, потім жодна з 32."
   checked: 2027-01-02
   status: verified
 

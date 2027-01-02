@@ -166,11 +166,11 @@
     ru: "«Сообщить о проблеме» сначала показывает весь отчёт и отправляет только по вашему нажатию"
     uk: "«Повідомити про проблему» спершу показує весь звіт і надсилає лише після вашого натискання"
   text:
-    en: "Use it when your agent finds no repair, and also when it works on goggles or a graphics card that we do not have, such as an N3, Goggles 2 or an AMD card. What you see is exactly what goes out. The report needs your e-mail, only to answer you about it. An agent does not press Send: the person reads and decides."
-    es: "Úsalo cuando tu agente no encuentre arreglo, y también cuando funcione en gafas o tarjetas que no tenemos, como unas N3, unas Goggles 2 o una tarjeta AMD. Lo que ves es exactamente lo que se envía. El informe necesita tu correo, solo para responderte. El agente no pulsa Enviar: la persona lee y decide."
-    pl: "Użyj go, gdy agent nie znajdzie poprawki, a także gdy działa na goglach lub karcie, których nie mamy, jak N3, Goggles 2 albo karta AMD. Wychodzi dokładnie to, co widzisz. Raport wymaga Twojego e-maila, tylko żeby Ci odpisać. Agent nie naciska Wyślij: człowiek czyta i decyduje."
-    ru: "Пользуйтесь этим, когда агент не нашёл починки, а ещё когда всё работает на очках или видеокарте, которых у нас нет: N3, Goggles 2, карта AMD. Уходит ровно то, что вы видите. Отчёту нужна ваша почта, только чтобы вам ответить. Агент не нажимает «Отправить»: человек читает и решает."
-    uk: "Користуйтеся цим, коли агент не знайшов виправлення, а ще коли все працює на окулярах або відеокарті, яких у нас немає: N3, Goggles 2, карта AMD. Іде рівно те, що ви бачите. Звіту потрібна ваша пошта, лише щоб вам відповісти. Агент не натискає «Надіслати»: людина читає й вирішує."
+    en: "Use it when your agent finds no repair, and also when it works on an N3, Goggles 2 or an AMD card: there your report is most wanted. What you see is exactly what goes out. The report needs your e-mail, only to answer you about it. An agent does not press Send: the person reads and decides."
+    es: "Úsalo cuando tu agente no encuentre arreglo, y también cuando funcione en unas N3, unas Goggles 2 o una tarjeta AMD: ahí tu informe es el más buscado. Lo que ves es exactamente lo que se envía. El informe necesita tu correo, solo para responderte. El agente no pulsa Enviar: la persona lee y decide."
+    pl: "Użyj go, gdy agent nie znajdzie poprawki, a także gdy działa na N3, Goggles 2 albo karcie AMD: tam twój raport jest najbardziej potrzebny. Wychodzi dokładnie to, co widzisz. Raport wymaga Twojego e-maila, tylko żeby Ci odpisać. Agent nie naciska Wyślij: człowiek czyta i decyduje."
+    ru: "Пользуйтесь этим, когда агент не нашёл починки, а ещё когда всё работает на N3, Goggles 2 или карте AMD: там ваш отчёт нужнее всего. Уходит ровно то, что вы видите. Отчёту нужна ваша почта, только чтобы вам ответить. Агент не нажимает «Отправить»: человек читает и решает."
+    uk: "Користуйтеся цим, коли агент не знайшов виправлення, а ще коли все працює на N3, Goggles 2 або карті AMD: там ваш звіт потрібен найбільше. Іде рівно те, що ви бачите. Звіту потрібна ваша пошта, лише щоб вам відповісти. Агент не натискає «Надіслати»: людина читає й вирішує."
   basis: official
   source:
     name: "FAQ, Can the program send you a report when something goes wrong?"

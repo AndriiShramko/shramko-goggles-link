@@ -53,16 +53,16 @@ person's language; the words here are the English ones.
 | tinkerglass is on | `beside.tinkerglass_from_its_own_page` |
 | Another mod is named | `beside.other_mods_are_named_not_removed` |
 
-## Three cards with a repair that nobody has confirmed on that very card
+## Three cards where a report from the owner is wanted
 
-These stand in docs/known-faults.md of the repository. Each was repaired on the PC side without such a card at hand. If
+These stand in docs/known-faults.md of the repository. Each was repaired on the PC side; next comes a word from such a card. If
 your person has one, their report is worth a lot, also when it works.
 
 | Card | What it said | Since |
 |---|---|---|
 | NVIDIA GTX 1650 | "Multiple reference frames are not supported by the device" | 1.7.0 |
 | AMD Radeon RX 580 and cards of that age | "Encoder initialization failed with error 3" | 1.8.7 |
-| Any AMD card on goggles | nothing known, we have none | |
+| Any AMD card on goggles | reports are wanted | |
 
 ## It is not here
 

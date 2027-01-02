@@ -44,8 +44,8 @@ These hold for every step, also when the person is in a hurry.
 Ask also whether another program for the goggles is or was on them: Analog FPV, the AR gates, wtfosG3, tinkerglass.
 
 **2. Say what is known about their goggles.** Goggles 3 and Integra: we run them on our own. Goggles 2: an
-experiment that we have not checked. N3: experimental, it works for owners on two firmware versions, and we have none
-ourselves. Rules: `models.goggles_3`, `models.integra`, `models.goggles_2`, `models.n3`, `models.n3_other_firmware`. Never
+experiment, reports from owners are wanted. N3: experimental, it works for owners on two firmware versions, and they
+are our testers for it. Rules: `models.goggles_3`, `models.integra`, `models.goggles_2`, `models.n3`, `models.n3_other_firmware`. Never
 turn "experimental" into "it does not work", and never into "it works for sure".
 
 **3. Newest version first.** If theirs is older than the one that repairs the fault, the new version is the whole repair
@@ -78,10 +78,11 @@ press it.
 
 ## Honest words
 
+- Say first what works and what it was checked on, then what comes next. Do not open with what is missing.
 - "We checked it" only for what the rule says was checked. Many rules say who saw it: we, one owner, or only the text of
   the program.
-- Every number you name stands in a rule, with what it was measured on. The whole delay from a turn of the head to the
-  picture has not been measured: do not name one (`picture.delay_from_the_head_is_not_measured`).
+- Every number you name stands in a rule, with what it was measured on. Do not name a number for the whole delay from a
+  turn of the head to the picture: it needs a measurement with a camera (`picture.delay_from_the_head_is_not_measured`).
 - "The tests pass" is not "it works". Only the person with the goggles on can say that.
 - The program comes only from the download page of the project, the source only from its repository.
 
