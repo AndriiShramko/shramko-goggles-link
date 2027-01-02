@@ -50,11 +50,11 @@
     url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/wip/1104-release.md"
     quote: "Beside a temporary Analog FPV the program refuses and says what to do."
   how:
-    en: "The installer of 1.10.4 on our Goggles 3, firmware 01.00.1600, around New Year 2027, with a Try of Analog FPV running on them."
-    es: "El instalador de 1.10.4 en nuestras Goggles 3, firmware 01.00.1600, hacia el Año Nuevo de 2027, con una prueba de Analog FPV en marcha en ellas."
-    pl: "Instalator 1.10.4 na naszych Goggles 3, firmware 01.00.1600, około Nowego Roku 2027, gdy działała na nich próba Analog FPV."
-    ru: "Установщик 1.10.4 на наших Goggles 3, прошивка 01.00.1600, около Нового года 2027, на них работала проба Analog FPV."
-    uk: "Інсталятор 1.10.4 на наших Goggles 3, прошивка 01.00.1600, близько Нового року 2027, на них працювала спроба Analog FPV."
+    en: "The installer of 1.10.4 on our Goggles 3, around New Year 2027, with a Try of Analog FPV running on them."
+    es: "El instalador de 1.10.4 en nuestras Goggles 3 hacia el Año Nuevo de 2027, con una prueba de Analog FPV en marcha en ellas."
+    pl: "Instalator 1.10.4 na naszych Goggles 3, około Nowego Roku 2027, gdy działała na nich próba Analog FPV."
+    ru: "Установщик 1.10.4 на наших Goggles 3, около Нового года 2027, на них работала проба Analog FPV."
+    uk: "Інсталятор 1.10.4 на наших Goggles 3, близько Нового року 2027, на них працювала спроба Analog FPV."
   version: "Shramko Goggles Link 1.10.4"
   checked: 2027-01-02
   status: verified
