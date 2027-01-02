@@ -344,15 +344,14 @@ class Recording:
                 raise OSError('raw replaced before verification')
             expected = _packet_digest(raw, remaining)
         # The raw itself can end mid-slice. A byte-perfect copy of it would still be damaged.
-        # FFmpeg progress counts the first output. A decoder deliberately withholds pictures
-        # before recovery, so verify the packet count in that case and never promise playback.
-        # Both cases strictly decode to null and hash every compressed sample in order.
+        # FFmpeg 6.1 skips stream-copy outputs in progress reports. Always report decoded frames.
+        # The MP4 sample and time tables give the stored count, including pictures before recovery.
         decode = ['-map', '0:v:0', '-fps_mode', 'passthrough', '-f', 'null', '-']
         copy = ['-map', '0:v:0', '-c', 'copy', '-f', 'hash', '-hash', 'sha256', '-']
         args = [ffmpeg, '-nostdin', '-v', 'error', '-nostats', '-stats_period', str(REMUX_TIMEOUT_S),
                 '-progress', 'pipe:1', '-xerror', '-err_detect', 'explode', '-threads', '1',
                 '-f', 'mp4', '-i', 'fd:']
-        args += copy + decode if self._first_slice == h264.NAL_SLICE else decode + copy
+        args += decode + copy
         with stage.open('rb', buffering=0) as movie:
             if _identity(os.fstat(movie.fileno())) != identity:
                 raise OSError('movie replaced before verification')
@@ -365,10 +364,12 @@ class Recording:
         remaining()
         _require_ok(done)
         fields = dict(line.split('=', 1) for line in done.stdout.decode('ascii').splitlines() if '=' in line)
-        if (not self.pictures or fields.get('frame') != str(self.pictures)
+        frames = fields.get('frame', '')
+        recovery = self._first_slice == h264.NAL_SLICE
+        if (not self.pictures or not frames.isdecimal() or int(frames) > self.pictures
+                or (not recovery and int(frames) != self.pictures)
                 or fields.get('SHA256') != expected or fields.get('progress') != 'end'):
             raise ValueError('MP4 picture count or content differs from the raw H.264')
-        # A recovery copy counts packets, so its early pictures may not have decoded.
         return self._first_slice == h264.NAL_IDR
 
     def finish(self, ffmpeg, fps=None, run=None, *, require_mp4=False):
