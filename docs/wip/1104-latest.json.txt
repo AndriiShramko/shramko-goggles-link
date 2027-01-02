@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "serial": 35,
+ "latest": "1.10.4",
+ "date": "2026-12-31",
+ "safety": true,
+ "fixed": [
+  "If you have 1.8.4 or older: Goggles 3 could stay in relaxed security mode after Stop, fixed in 1.8.5",
+  "Goggles 3 with an NVIDIA card and a 1920x1080 screen: green is no longer too dark",
+  "New buttons: remove the program from Goggles 3, give the USB driver back to DJI",
+  "Goggles N3: the window follows the picture, and the log says why a video encoder does not work",
+  "The window speaks Hindi. 27 pull requests from 16 people are in this version"
+ ],
+ "rollout_percent": 100
+}

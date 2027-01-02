@@ -154,13 +154,15 @@ def _first_sentence(text):
     return ' '.join(text.split()).split('. ')[0]
 
 
-# m7: the consent says first that the program opens nothing on an N3, needs adb opened by the owner, and that the
-# N3 is not supported.
-def test_the_consent_first_sentence_says_opens_nothing_owner_opened_adb_not_supported():
+# m7: the consent says first that the program opens nothing on an N3 and needs adb opened by the owner; right after it,
+# that the PC screen on the N3 is experimental (036809dd: until then it said "not supported", which is no longer true).
+def test_the_consent_first_sentence_says_opens_nothing_owner_opened_adb_then_experimental():
     first = _first_sentence(nr.CONSENT)
     assert 'opens nothing on a DJI Goggles N3' in first
     assert 'owner has already opened adb' in first and 'himself' in first
-    assert 'is not supported' in first
+    second = _first_sentence(' '.join(nr.CONSENT.split())[len(' '.join(first.split())):].lstrip('. '))
+    assert 'PC screen on the N3' in second and 'still experimental' in second
+    assert 'not supported' not in nr.CONSENT
 
 
 # m8: the instruction for owners, in the report and in the usage text, names version 1.5.0 or later.

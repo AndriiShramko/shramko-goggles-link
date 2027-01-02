@@ -95,6 +95,8 @@ def _open_goggles(deps):
     except (usb.NotConnected, usb.UsbBusy):
         raise
     except usb.NotGoggles3 as e:
+        if getattr(e, 'code', None) == 'zv300':
+            raise Fatal('n3_on_mac', deps.device_profiles.N3_MAC_TEXT) from e
         raise Fatal('not_goggles3', 'The DJI device on USB is not DJI Goggles 3 (%s). '
                     'Nothing was sent to it.' % e) from e
     except deps.device_profiles.TwoGoggles as e:
@@ -312,6 +314,8 @@ def run_detect(deps, events):
         return
     except deps.goggles_usb.UsbBusy as e:
         raise Fatal('usb_busy', deps.service_mode.BUSY_END_TEXT) from e
+    if info.get('refused') and info.get('device_id') == 'zv300':
+        raise Fatal('n3_on_mac', deps.device_profiles.N3_MAC_TEXT)
     if info.get('refused'):
         raise Fatal('not_goggles3', 'This is not a DJI Goggles 3 (%s): %s' % (info.get('model'), info.get('why')))
     events.emit('device', connected=True, service_mode=bool(goggles.adb_mode), model=info.get('model'),

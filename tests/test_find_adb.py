@@ -1,6 +1,7 @@
 """u164-fix F2: `find_adb` says why the bundled adb.exe did not start (reports A-20261206-0002/0003: 1.6.2 on Windows
 11, "adb not found; set SHRAMKO_ADB or install platform-tools" on a PC where the installer put adb.exe next to the
-program). The candidate order and the chosen adb stay as they were; only the failure says more.
+program). The candidate order stays as it was; only the failure says more. Since 1.10.4 an adb given with --adb is the
+only candidate.
 
 The bundled file is real in these tests (missing / present but not a program); the other candidates are answered by
 a stand-in `subprocess.run` so an adb on the test machine's PATH cannot change the outcome.
@@ -22,6 +23,7 @@ def _frozen(monkeypatch, bundled, windows=True):
     monkeypatch.setattr(dg, 'bundled_exe', lambda name: bundled)
     monkeypatch.setattr(dg, 'BUNDLES_ADB', windows, raising=False)    # absent before u164: the success test runs there
     monkeypatch.delenv('SHRAMKO_ADB', raising=False)
+    monkeypatch.delenv('PYTEST_CURRENT_TEST', raising=False)     # the lookup as people have it; every start is faked here
 
 
 def _run_for(monkeypatch, real=(), ok=(), code=None, calls=None):
@@ -79,9 +81,8 @@ def test_bundled_adb_that_exits_with_an_error_gives_the_code(tmp_path, monkeypat
     adb = str(tmp_path / 'adb.exe')
     _frozen(monkeypatch, adb)
     _run_for(monkeypatch, code=(adb, 0xC0000135))     # STATUS_DLL_NOT_FOUND: AdbWinApi.dll quarantined
-    msg, rows = _fail(capsys, explicit='D:/my/adb.exe')
-    assert rows[0] == '  --adb D:/my/adb.exe: file is missing', rows
-    assert rows[1] == '  bundled %s: exited with code 0xC0000135' % adb, rows
+    msg, rows = _fail(capsys)
+    assert rows[0] == '  bundled %s: exited with code 0xC0000135' % adb, rows
     assert msg == dg.BUNDLED_ADB_TEXT % ('exited with code 0xC0000135', adb, dg._site()), msg
 
 
@@ -105,6 +106,52 @@ def test_success_path_order_and_choice_unchanged(tmp_path, monkeypatch, capsys):
     calls.clear()
     monkeypatch.setenv('SHRAMKO_ADB', 'E:/env/adb.exe')
     _run_for(monkeypatch, ok=(DEV, 'adb'), calls=calls)
-    assert dg.find_adb('D:/my/adb.exe') == DEV                            # the bundled one failed: next as before
-    assert calls == ['D:/my/adb.exe', 'E:/env/adb.exe', adb, DEV], calls
+    assert dg.find_adb() == DEV                                           # the bundled one failed: next as before
+    assert calls == ['E:/env/adb.exe', adb, DEV], calls
+    calls.clear()
+    _run_for(monkeypatch, ok=('D:/my/adb.exe', adb), calls=calls)
+    assert dg.find_adb('D:/my/adb.exe') == 'D:/my/adb.exe' and calls == ['D:/my/adb.exe']
     assert capsys.readouterr().out == ''                                   # nothing extra on success
+
+
+def test_a_given_adb_that_does_not_answer_never_becomes_another_one(tmp_path, monkeypatch):
+    """29.12.2026: a made-up --adb went on to the real adb of the PC and reached the owner's goggles."""
+    adb, calls = str(tmp_path / 'adb.exe'), []
+    _frozen(monkeypatch, adb)
+    monkeypatch.setenv('SHRAMKO_ADB', 'E:/env/adb.exe')
+    _run_for(monkeypatch, ok=('E:/env/adb.exe', adb, DEV, 'adb'), calls=calls)
+    with pytest.raises(SystemExit) as e:
+        dg.find_adb('D:/my/adb.exe')
+    assert calls == ['D:/my/adb.exe'], calls
+    assert str(e.value.code) == dg.GIVEN_ADB_TEXT % ('D:/my/adb.exe', 'file is missing') and '\n' not in str(e.value.code)
+
+
+def test_under_pytest_the_adb_of_this_pc_is_left_out(monkeypatch):
+    """A child process of a test inherits PYTEST_CURRENT_TEST and nothing else from conftest.py."""
+    _frozen(monkeypatch, None)
+    calls = []
+    _run_for(monkeypatch, ok=(DEV, 'adb'), calls=calls)
+    monkeypatch.setenv('PYTEST_CURRENT_TEST', 'tests/test_x.py::test_y (call)')
+    with pytest.raises(SystemExit):
+        dg.find_adb(log=lambda *_: None)
+    assert calls == []
+    monkeypatch.delenv('PYTEST_CURRENT_TEST')
+    assert dg.find_adb() == DEV
+
+
+def test_conftest_makes_a_real_adb_a_missing_file(tmp_path, monkeypatch):
+    import conftest
+    name = 'adb.exe' if os.name == 'nt' else 'adb'
+    real, own = tmp_path / 'real', tmp_path / 'own'
+    for d in (real, own):
+        d.mkdir()
+        (d / name).write_bytes(b'')
+        (d / name).chmod(0o755)
+    monkeypatch.setattr(conftest, '_TMP', [os.path.normcase(os.path.realpath(str(own))) + os.sep])
+    assert conftest.is_real_adb([str(real / name), 'devices']) and conftest.is_real_adb('"%s" devices' % (real / name))
+    assert not conftest.is_real_adb([str(own / name), 'devices'])
+    assert not conftest.is_real_adb([str(tmp_path / 'none' / name)]) and not conftest.is_real_adb([sys.executable, 'adb'])
+    monkeypatch.setenv('PATH', str(real))
+    assert conftest.is_real_adb(['adb', 'version'])
+    with pytest.raises(FileNotFoundError, match='a test never runs the real adb'):
+        subprocess.run(['adb', 'version'])

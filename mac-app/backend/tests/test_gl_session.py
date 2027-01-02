@@ -81,6 +81,15 @@ class WaitForGoggles(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 'not_goggles3')
         self.assertEqual(slept, [])
 
+    def test_an_n3_says_where_it_works_today(self):
+        deps, _, slept = make_deps(open_results=[fakes.NotGoggles3('GogglesN3-1', 'zv300')])
+
+        with self.assertRaises(Fatal) as ctx:
+            wait(deps, Recorder())
+
+        self.assertEqual((ctx.exception.code, str(ctx.exception)), ('n3_on_mac', 'N3: Windows today'))
+        self.assertEqual(slept, [])
+
     def test_two_goggles_end_the_session(self):
         deps, _, _ = make_deps(open_results=[fakes.TwoGoggles('two')])
 
@@ -545,6 +554,7 @@ class Detect(unittest.TestCase):
 
     def test_another_model_and_a_busy_link_are_named(self):
         for answer, code in ((dict(model='DJI Goggles 2', refused=True, why='not supported'), 'not_goggles3'),
+                             (dict(model='DJI Goggles N3', device_id='zv300', refused=True, why='beta'), 'n3_on_mac'),
                              (fakes.UsbBusy('claimed'), 'usb_busy')):
             deps, _, _ = make_deps(open_results=[FakeGoggles(answers=[answer])])
             with self.subTest(code=code), self.assertRaises(Fatal) as ctx:

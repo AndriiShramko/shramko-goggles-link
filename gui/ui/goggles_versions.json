@@ -1,0 +1,49 @@
+{
+ "about": "Which version of which open project the parts we put on each goggles model match. The one source: the window's About screen (gui/goggles_versions.py) and docs/goggles-versions.md show it; tests/test_1104_goggles_versions.py compares it with every pin in the repository. checked: 'goggles' = run by us on goggles, with the version in `tested`; 'code' = compared in the source only. pinned = the commit this program carries, pinned_version = its release (null: between releases).",
+ "models": [
+  {
+   "goggles": "DJI Goggles 3",
+   "project": "tinkerglass",
+   "url": "https://github.com/tinkerglass-org/tinkerglass",
+   "version": "0.4.0",
+   "commit": "b461e9a6ed587f899e88f810715de9ff340b8ae5",
+   "pinned": "2b09651429d3",
+   "pinned_version": null,
+   "checked": "goggles",
+   "tested": "0.1.1"
+  },
+  {
+   "goggles": "DJI Goggles N3",
+   "project": "OpenN3Display",
+   "url": "https://github.com/nitinbngowda/OpenN3Display",
+   "version": "0.7.1",
+   "commit": "d5e190cf00a5d244101f23761a7c16663cc0ce29",
+   "pinned": "a5dc3e0a7d5b23c7fd529337a36161dfc95c0b5a",
+   "pinned_version": "0.6.3",
+   "checked": "code",
+   "tested": null
+  },
+  {
+   "goggles": "DJI Goggles Integra",
+   "project": "goggles-bridge",
+   "url": "https://github.com/Ammaar-Alam/goggles-bridge",
+   "version": "0.3.2",
+   "commit": "f15306426c0ba063daec9acf4dfdcf4538f5be69",
+   "pinned": "f15306426c0ba063daec9acf4dfdcf4538f5be69",
+   "pinned_version": "0.3.2",
+   "checked": "goggles",
+   "tested": "0.3.2"
+  },
+  {
+   "goggles": "DJI Goggles 2",
+   "project": "goggles-bridge",
+   "url": "https://github.com/Ammaar-Alam/goggles-bridge",
+   "version": "0.3.2",
+   "commit": "f15306426c0ba063daec9acf4dfdcf4538f5be69",
+   "pinned": "f15306426c0ba063daec9acf4dfdcf4538f5be69",
+   "pinned_version": "0.3.2",
+   "checked": "code",
+   "tested": null
+  }
+ ]
+}

@@ -25,7 +25,8 @@ import socket
 import sys
 
 VID, PID = 0x2CA3, 0x0020
-MODE_BCD = 0x0540
+MODE_BCD = 0x0540                # tinkerglass up to 0.4.0: control protocol 1, the three interfaces above
+NEWER_BCDS = range(0x0541, 0x0550)   # 0x0541 = 0.5.0-dev, 0x0542 = its main (225afd69): another layout, protocol 2
 TG_GUID = '{FB3E79DB-1002-4C4B-8308-ED6AE1D27E4A}'
 TG_CLASS, TG_SUBCLASS = 0xFF, 0x54
 PROTO_CONTROL0, PROTO_CONTROL1, PROTO_VIDEO = 1, 2, 3
@@ -47,6 +48,19 @@ class NotInTinkerglassMode(OSError):
 
 TWO_TEXT = ("Two or more goggles in tinkerglass' USB mode are on USB (%s). This program opens one device only and "
             "opened none:\n  unplug the others, or run again with --goggles <name> to choose one.")
+
+
+NEWER_PART = 'is newer than the one this version knows'
+NEWER_TEXT = ('The tinkerglass on these goggles%s ' + NEWER_PART + ' (up to 0.4.0): an update of this program is\n'
+              "  coming, and until then the PC screen works through tinkerglass' own PC Display.")
+
+
+class NewerTinkerglass(OSError):
+    """The goggles run a tinkerglass whose USB layout or control protocol this version does not speak. Nothing was
+    started on them, and a retry cannot change it. `version` = what its Welcome says, '' when only USB was read."""
+
+    def __init__(self, version=''):
+        super().__init__(NEWER_TEXT % (' (%s)' % version if version else ''))
 
 
 class TwoTinkerglass(OSError):
@@ -390,26 +404,31 @@ def _wanted():
     return (os.environ.get('SHRAMKO_GOGGLES') or '').strip()
 
 
-def _rev_tag():
-    return 'vid_%04x&pid_%04x&rev_%04x' % (VID, PID, MODE_BCD)
+def _rev_tag(bcd=MODE_BCD):
+    return 'vid_%04x&pid_%04x&rev_%04x' % (VID, PID, bcd)
 
 
-def _windows_candidates(nodes):
+def _windows_candidates(nodes, bcds=(MODE_BCD,)):
     """winpnp's DJI devices (grouped by physical device, from PnP data only) whose present nodes carry tinkerglass'
     hardware id REV_0540, whatever driver they have."""
     import winpnp
-    rev = _rev_tag()
+    revs = [_rev_tag(b) for b in bcds]
     return [d for d in winpnp.dji_devices(nodes) if d['kind'] != 'other'
-            and any(rev in hw.lower() for n in d['nodes'] for hw in (n.get('hwids') or ()))]
+            and any(rev in hw.lower() for rev in revs for n in d['nodes'] for hw in (n.get('hwids') or ()))]
 
 
 def _choose_windows(nodes):
     import winpnp
     cands = _windows_candidates(nodes)
+    newer = _windows_candidates(nodes, NEWER_BCDS)
     want = _wanted() or winpnp.SELECT['bus_name']
     if want or winpnp.SELECT['port']:
         # winpnp's own rule for --goggles (bus name or port), among the goggles in tinkerglass' USB mode only
-        d = winpnp.pick_device([n for c in cands for n in c['nodes']], want or None, winpnp.SELECT['port'])
+        def named(found):
+            return winpnp.pick_device([n for c in found for n in c['nodes']], want or None, winpnp.SELECT['port'])
+        d = named(cands)
+        if d is None and newer and named(newer) is not None:
+            raise NewerTinkerglass()
         if d is None:
             raise NotInTinkerglassMode('the chosen goggles (%s) are not on USB in tinkerglass mode'
                                        % (want or winpnp.SELECT['port']))
@@ -417,6 +436,8 @@ def _choose_windows(nodes):
         raise TwoTinkerglass(c['bus_name'] or c['instance_id'] for c in cands)
     elif cands:
         d = cands[0]
+    elif newer:
+        raise NewerTinkerglass()
     else:
         raise NotInTinkerglassMode('no goggles in tinkerglass\' USB mode on USB')
     return TgDevice(d['instance_id'].upper(), d['bus_name'] or d['instance_id'], d['nodes'])
@@ -433,8 +454,12 @@ def _product(dev):
         return ''
 
 
+def _bcd(dev):
+    return getattr(dev, 'bcdDevice', None)
+
+
 def _pyusb_candidates():
-    """PyUSB devices 2CA3:0020 with tinkerglass' bcdDevice 0x0540 (the cached device descriptor, no transfer),
+    """PyUSB devices 2CA3:0020 with a bcdDevice of tinkerglass (the cached device descriptor, no transfer),
     through the launcher's libusb-1.0 backend when it is there."""
     import usb.core
     backend = None
@@ -444,7 +469,7 @@ def _pyusb_candidates():
     except Exception:  # noqa: BLE001 - the sender alone: PyUSB's default backend
         backend = None
     devs = usb.core.find(find_all=True, idVendor=VID, idProduct=PID, backend=backend) or []
-    return [d for d in devs if getattr(d, 'bcdDevice', None) == MODE_BCD]
+    return [d for d in devs if _bcd(d) == MODE_BCD or _bcd(d) in NEWER_BCDS]
 
 
 def _named(dev, want):
@@ -459,6 +484,10 @@ def _choose_pyusb(devices):
         devices = [d for d in devices if _named(d, want)]
         if not devices:
             raise NotInTinkerglassMode('the chosen goggles (%s) are not on USB in tinkerglass mode' % want)
+    known = [d for d in devices if _bcd(d) not in NEWER_BCDS]
+    if devices and not known:
+        raise NewerTinkerglass()
+    devices = known
     if len(devices) > 1:            # two and no name, or two with the same name: never a guess (rule 3)
         raise TwoTinkerglass('%s at %s-%s' % (_product(d) or '2CA3:0020', d.bus, d.address) for d in devices)
     if not devices:
@@ -469,7 +498,8 @@ def _choose_pyusb(devices):
 
 def choose(platform=None, nodes=None, devices=None):
     """The one goggles in tinkerglass' USB mode this program uses (read-only: nothing is opened or claimed).
-    Raises NotInTinkerglassMode (none, or not the named one) or TwoTinkerglass (two, none named).
+    Raises NotInTinkerglassMode (none, or not the named one), TwoTinkerglass (two, none named) or NewerTinkerglass (only
+    goggles whose tinkerglass this version does not know).
     `nodes` (Windows: winpnp.usb_nodes) and `devices` (elsewhere: PyUSB devices) are for tests."""
     if (platform or sys.platform) == 'win32':
         if nodes is None:

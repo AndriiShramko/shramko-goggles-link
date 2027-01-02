@@ -40,7 +40,7 @@ NEW = tuple('shell.' + k for k in (
     'building_analog', 'building_analog_btn'))
 GONE = ('shell.analog_video', 'shell.analog_page', 'shell.analog_title')     # the 1.6.8 drawer's keys (1.7.1)
 LANGS = sorted((UI / 'i18n').glob('*.json'))
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = Path(__file__).resolve().parent / 'u168_building_fake_api.js'
 MONTHS = 'january|february|march|april|june|july|august|september|october|november|december'
 # a promise of a time or of a working build (English), and a date or a measured-looking number (every language)
@@ -157,7 +157,7 @@ def test_the_n3_button_has_its_page_and_the_page_promises_nothing():
                  'we have no N3 and have not checked it ourselves'):
         assert must in top, must
     assert 'not supported' not in text
-    for must in ('`01.00.0900` | Tested by the community', '`01.00.0500` and older | Does not start', '`01.00.1600`',
+    for must in ('`01.00.0900` | Tested by the community', '`01.00.0500` | Partly tested', '`01.00.1600`',
                  'DJI Fly', 'DJI Assistant 2', 'https://www.dji.com/goggles-n3/downloads',
                  'This program never changes your firmware.', 'This program cannot roll back firmware',
                  'https://github.com/AndriiShramko/shramko-goggles-link/issues/112'):
@@ -283,7 +283,7 @@ def edge(tmp_path, shot=None, png=None, size=(1280, 900)):
 
 def test_in_the_window_every_button_opens_its_link_and_the_analog_item_opens_the_drawer(tmp_path):
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     out = edge(tmp_path)
     assert out['buildOpen'], out
     assert out['built'] == [{'door': d, 'url': u} for d, u in BUILDING.items()], out['built']
@@ -291,6 +291,7 @@ def test_in_the_window_every_button_opens_its_link_and_the_analog_item_opens_the
     assert out['buildClosed'] and out['analogOpen'], out
     # 1.7.1: the drawer is the panel (it answered open()); no video, page or door button in it
     # 171-multi-panel: open() gets the row chosen on the Goggles screen (none in this page: null)
-    assert out['analogCalls'] == [['open', None]] and out['mediaCount'] == 0 and out['doorCount'] == 0, out
+    # 1.10.4: the window's one question at its start (a run that another window left), before the drawer's open()
+    assert out['analogCalls'] == [['snapshot'], ['open', None]] and out['mediaCount'] == 0 and out['doorCount'] == 0, out
     assert out['openedAfterBuild'] == [], out
     assert out['analogMsg'] == '' and out['windowStayed'] is True, out

@@ -8,6 +8,11 @@ author then put the capture and the download into one filter graph (022bc62, 83c
 FFmpeg's input queue; bridge_command() does the same here. No code of it is copied: the encoder's settings are those of
 the Goggles 3 route (eyepiece_pc._encoder_args), which ran on an Intel laptop, with this path's buffer and keyframes.
 
+The second try (lane 1103-intel-size, B-139): an HD Graphics 620 gave one picture of 64,119 bytes at 30 fps and 8 Mbps with
+a buffer of 48,000 bytes. Intel's public encoder source raises a buffer under two average pictures to two of them and 1 KB:
+67 KB here, so that picture fitted; at the second try's lower average it is 51 KB. encoder_args(held=True) asks for smaller
+pictures, once; the same delay test and the same better() decide. No Intel graphics here: its effect is not measured.
+
 Nothing here opens a device; everything runs on made pictures on this PC.
 """
 import math
@@ -27,14 +32,27 @@ AUD = b'\x00\x00\x00\x01\x09'                     # before every picture of both
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
-def encoder_args(fps, mbps, buffer_bits, keyframes):
+def average_mbps(mbps):
+    """The average rate of the second try, three quarters of the peak `mbps`: 6 of 8, 12 of 16. Always under the peak at
+    this path's rates (4 to 16 Mbps); equal ones would be CBR again."""
+    return max(1, mbps * 3 // 4)
+
+
+def encoder_args(fps, mbps, buffer_bits, keyframes, held=False):
     """The encoder part of the ffmpeg command: no B-frames, one reference, one picture in the encoder at a time, an access
-    unit delimiter before every picture, `buffer_bits` under the goggles' frame limit, `keyframes` as for the processor."""
-    bitrate = str(mbps * 1_000_000)
-    return ['-c:v', QSV, '-preset', 'veryfast', '-async_depth', '1', '-look_ahead', '0', '-low_delay_brc', '1',
-            '-profile:v', 'high', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', str(buffer_bits), '-bf', '0', '-refs', '1',
-            '-forced_idr', '1', '-aud', '1', '-idr_interval', '0', '-g', str(fps), '-force_key_frames', keyframes,
-            '-flush_packets', '1']
+    unit delimiter before every picture, `buffer_bits` under the goggles' frame limit, `keyframes` as for the processor.
+
+    `held`, the second try: `-max_frame_size` is the only setting that is about one picture, the first one included, and
+    Intel obeys it only in the VBR kinds of rate control; FFmpeg takes CBR when -b:v equals -maxrate, as in the first try.
+    So the average goes down to average_mbps() and the peak stays. That lower average should also make the first picture
+    smaller on a driver that ignores the size, and `-low_delay_brc` counts only in VBR too. The size asked for is the buffer
+    (48,000 bytes), not the goggles' 56,000: Intel's documentation allows small overshoots."""
+    average, size = (average_mbps(mbps), ['-max_frame_size', str(buffer_bits // 8)]) if held else (mbps, [])
+    return (['-c:v', QSV, '-preset', 'veryfast', '-async_depth', '1', '-look_ahead', '0', '-low_delay_brc', '1',
+             '-profile:v', 'high', '-b:v', str(average * 1_000_000), '-maxrate', str(mbps * 1_000_000),
+             '-bufsize', str(buffer_bits)] + size
+            + ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0', '-g', str(fps),
+               '-force_key_frames', keyframes, '-flush_packets', '1'])
 
 
 def made_pictures(ffmpeg, source, *, run=subprocess.run, timeout_s=15):
@@ -63,10 +81,31 @@ def arrivals(chunks):
     return out
 
 
+def is_key(picture):
+    """True when the first slice of `picture` is an IDR one (NAL type 5); only the headers before it are read."""
+    i = picture.find(b'\x00\x00\x01')
+    while 0 <= i < len(picture) - 3:
+        if picture[i + 3] & 0x1f in (1, 5):
+            return picture[i + 3] & 0x1f == 5
+        i = picture.find(b'\x00\x00\x01', i + 3)
+    return False
+
+
+def rows_of(given, chunks):
+    """[(number, ms from handing it over until its last byte, bytes, key picture)] of every picture, numbered from 0."""
+    data = b''.join(c for _, c in chunks)
+    out, start = [], data.find(AUD)
+    for n, (t, (at, size)) in enumerate(zip(given, arrivals(chunks))):
+        out.append((n, round((at - t) * 1000, 1), size, is_key(data[start:start + size])))
+        start += size
+    return out
+
+
 def delay(ffmpeg, args, fps, pictures, *, count=PICTURES, popen=subprocess.Popen, clock=time.perf_counter, sleep=time.sleep,
           stopped=lambda: False):
     """`count` pictures given to the encoder one by one at `fps`, as the screen gives them: dict(p50, p95 = milliseconds
-    from handing a picture over until its last byte is out, largest = bytes, count), None when any picture is missing.
+    from handing a picture over until its last byte is out, largest = bytes, count, big = the largest picture's row, late =
+    the three latest ones' rows, latest first, of those the delay counts: rows_of()), None when any picture is missing.
     A picture that the encoder or FFmpeg keeps back counts with all of its waiting, which a test of the rate never shows."""
     if not pictures:
         return None
@@ -109,12 +148,13 @@ def delay(ffmpeg, args, fps, pictures, *, count=PICTURES, popen=subprocess.Popen
         guard.cancel()
         if proc.poll() is None:
             proc.kill()
-    out = arrivals(chunks)
-    if len(out) != count:
+    if len(arrivals(chunks)) != count:
         return None
-    ms = sorted((at - t) * 1000 for t, (at, _) in list(zip(given, out))[SKIP:])
-    return dict(p50=round(ms[len(ms) // 2], 1), p95=round(ms[min(len(ms) - 1, math.ceil(len(ms) * .95) - 1)], 1),
-                largest=max(n for _, n in out), count=count)
+    rows = rows_of(given, chunks)
+    late = sorted(rows[SKIP:], key=lambda r: r[1])
+    big = max(rows, key=lambda r: r[2])
+    return dict(p50=late[len(late) // 2][1], p95=late[min(len(late) - 1, math.ceil(len(late) * .95) - 1)][1],
+                largest=big[2], count=count, big=big, late=late[:-4:-1])
 
 
 def better(intel, processor, limit):
@@ -133,13 +173,35 @@ def better(intel, processor, limit):
     return ''
 
 
+def second_try(intel, processor, limit):
+    """True when better() refused Intel for the size of a picture: then the same test with held pictures can change the
+    answer. Not for a low rate, a test without a result, or a usual delay over the processor's: smaller pictures do not mend
+    those. Not for the worst delay alone either: with pictures that fit, a second test would mostly be a second throw of the
+    dice. Where the size refused it, the second test's worst delay is judged as any other."""
+    mine, theirs = intel['delay'], processor['delay']
+    return bool(intel['fps'] >= processor['fps'] and mine is not None and theirs is not None
+                and mine['largest'] > limit and mine['p50'] <= theirs['p50'])
+
+
 def words(delay_row):
     return 'not measured' if delay_row is None else '%.1f ms, worst %.1f ms, largest picture %d bytes' % (
         delay_row['p50'], delay_row['p95'], delay_row['largest'])
 
 
+def picture_words(delay_row):
+    """Which pictures of the test those numbers are: 'largest no. 0 (key) 40.1 ms 64119 bytes; latest no. 31 ...'."""
+    if delay_row is None or 'late' not in delay_row:
+        return 'not measured'
+
+    def one(n, ms, size, key):
+        return 'no. %d%s %.1f ms %d bytes' % (n, ' (key)' if key else '', ms, size)
+    return 'largest %s; latest %s' % (one(*delay_row['big']), ', '.join(one(*r) for r in delay_row['late']))
+
+
 if __name__ == '__main__':                        # python bridge_intel.py C:/path/ffmpeg.exe: every encoder of this PC
     import bridge_goggles2 as bridge
     source = made_pictures(sys.argv[1], bridge.X264_TEST_SOURCE)
-    for name, line in (('processor', bridge.x264_encoder_args()), (NAME, bridge.intel_args())):
-        print('%-16s %s' % (name, words(delay(sys.argv[1], line, bridge.X264_FPS, source))))
+    for name, line in (('processor', bridge.x264_encoder_args()), (NAME, bridge.intel_args()),
+                       (NAME + ', held', bridge.intel_args(held=True))):
+        row = delay(sys.argv[1], line, bridge.X264_FPS, source)
+        print('%-22s %s; %s' % (name, words(row), picture_words(row)))

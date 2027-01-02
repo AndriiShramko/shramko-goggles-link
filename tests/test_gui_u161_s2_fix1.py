@@ -118,14 +118,14 @@ def test_m4_the_session_device_is_marked_even_when_the_choice_differs(monkeypatc
 
 
 # ---- A1: the bar's Stop never turns into a Start a press was not aimed at ------------------------------------------
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = (Path(__file__).resolve().parent / 'u161_fix1_fake_api.js')
 
 
 @pytest.fixture(scope='module')
 def shell_server():
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     tmp = Path(tempfile.mkdtemp(prefix='ggl-fix1-'))
     ui = tmp / 'ui'
     shutil.copytree(UI, ui)

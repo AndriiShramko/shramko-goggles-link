@@ -70,6 +70,8 @@ SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'rece
 RUN_FLAGS = {'unrestorable': False, 'tg_installed': None, 'selinux_owner': None, 'tg_paused': False,
              'radio_not_back': False, 'owner_log': None, 'tg_refused': False, 'charger_boot': None,
              'boot_id': None,       # 183-stopfix review 3: this power-on's id, from coexist_gate's TG_STATE read
+             'uptime': None,        # B-135: how long this power-on lasts (s), the same read; for wtfos_gate's log line
+             'wtfos_seen': False,   # B-135: wtfos_gate saw wtfosG3 running in this run (the launcher's last words)
              'stop_doubt': ''}      # 183-stopfix review 1: the verdict of this run's last stop (_doubt)
 # 171 coexist rule E (C1c): SESSION['selinux_kept'] (per process, like 'selinux_wrote') is True when this process's own
 # permissive write was made while tinkerglass read installed: it is never undone, by this run or a later one (_rule_e).
@@ -134,6 +136,7 @@ HOMEBREW_ADB = ('/opt/homebrew/bin/adb',      # Apple silicon
                 '/usr/local/bin/adb')         # Intel
 
 PLATFORM_TOOLS_URL = 'https://developer.android.com/tools/releases/platform-tools'
+GIVEN_ADB_TEXT = 'The adb given with --adb could not run: %s (%s). Nothing was changed on the goggles. Correct the path, or leave --adb out.'
 NO_ADB_TEXT = ('adb was not found. A run from source needs Android platform-tools (%s): put adb.exe on PATH or set '
                'SHRAMKO_ADB to it; or use the ready installer from the project page, %s.')
 
@@ -170,15 +173,24 @@ def _adb_fails(c):
 
 
 def find_adb(explicit=None, log=print):
-    """The first adb that answers `adb version`, in the order --adb, SHRAMKO_ADB, the bundled one (frozen build),
-    the dev tree's platform-tools, Homebrew (macOS only), PATH. None answers: the reason per candidate goes to `log`
+    """The adb given with --adb, and no other when that one does not answer (SystemExit): a test with a made-up path
+    once reached real goggles through the next candidate (29.12.2026, analog). Without it the first adb that answers
+    `adb version`, in the order SHRAMKO_ADB, the bundled one (frozen build), the dev tree's platform-tools, Homebrew
+    (macOS only), PATH; the last three never under pytest (it sets PYTEST_CURRENT_TEST, a child process inherits it).
+    None answers: the reason per candidate goes to `log`
     (the run log through the launcher's Tee) and SystemExit ends with one line; when the bundled adb.exe was
     expected, that line names its path, why it failed and what to do."""
+    if explicit:
+        why = _adb_fails(explicit)
+        if why is None:
+            return explicit
+        raise SystemExit(GIVEN_ADB_TEXT % (explicit, why))
     bundled = bundled_exe('adb.exe')
     tried = []
     mac = [('Homebrew', c) for c in HOMEBREW_ADB] if sys.platform == 'darwin' else []
-    for label, c in [('--adb', explicit), ('SHRAMKO_ADB', os.environ.get('SHRAMKO_ADB')), ('bundled', bundled),
-                     ('platform-tools', r'C:\dev\_tools\platform-tools\adb.exe'), *mac, ('PATH', 'adb')]:
+    own = [] if os.environ.get('PYTEST_CURRENT_TEST') else [
+        ('platform-tools', r'C:\dev\_tools\platform-tools\adb.exe'), *mac, ('PATH', 'adb')]
+    for label, c in [('SHRAMKO_ADB', os.environ.get('SHRAMKO_ADB')), ('bundled', bundled), *own]:
         if not c:
             continue
         why = _adb_fails(c)
@@ -1328,6 +1340,7 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
         out = ''
     st = tg_coexist.parse_tg_state(out if isinstance(out, str) else '')
     SESSION['boot_id'] = st.get('boot_id')      # 183-stopfix review 3: read-only, part of the same TG_STATE answer
+    SESSION['uptime'] = st.get('uptime')
     if 't1=' not in (out or ''):
         raise RuntimeError(TG_NO_ANSWER)
     SESSION['tg_installed'] = st['installed'] is not False      # doubt counts as installed (rule E)
@@ -1423,8 +1436,9 @@ def wtfos_gate(adb, log):
     ends it. Asked twice in one setup: before anything is written, and again after the SELinux write, because under
     enforcing the PC may not see another program's process (rule E). Read-only. It never sets 'tg_refused': what this run
     or an earlier round of it owes the goggles (SELinux, the receiver) is still undone by the stop hook, and a run that
-    wrote nothing owes nothing (stop_once)."""
-    if foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s), boot=SESSION.get('boot_id')):
+    wrote nothing owes nothing (stop_once). SESSION['wtfos_seen'] tells the launcher that it runs (B-135)."""
+    if foreign_mods.wtfos_in_memory(adb, log=lambda s: log('      ' + s), boot=SESSION.get('boot_id'),
+                                    uptime=SESSION.get('uptime'), seen=SESSION):
         raise tg_coexist.TgRefused('wtfos', foreign_mods.WTFOS_TEXT)
 
 
@@ -2703,6 +2717,9 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
             _doubt(f'receiver not stopped: {e}')
         SESSION['receiver_started'] = False      # not a Goggles 3: nothing of ours to stop there
         log(f'      receiver not stopped: {e}')
+    except KeyboardInterrupt:       # 1.10.4: the person's Stop cut this stop: what it did not reach is not known
+        _doubt('the checked stop of the receiver was cut short')
+        raise
     except Exception as e:  # noqa: BLE001
         _recovery(log, warn, f'Stopping the receiver failed ({e}).')
     if restore_selinux and stays_on:     # the quit path; uninstall prints it once at its end
@@ -2753,19 +2770,36 @@ def _receiver_remove(adb, look):
         adb.shell(receiver_files.remove_command(look))
 
 
+def _state_remove(adb, after, log=print):
+    """B-133: the state files our loader wrote in /data (receiver_files.STATE; tinkerglass refuses to install beside them).
+    natartos writes the same two, so they go only when `after`, the look after the removal, shows none of our files and
+    nothing foreign in the folder; no answer: they stay. Returns those of ours still there, [UNINSTALL_UNCHECKED] when
+    that is not known; what stays on purpose gets one line."""
+    def ask():
+        return receiver_files.state_there(adb.shell(receiver_files.STATE_LOOK))
+    there = None if after is None else _answered(ask)
+    if there == []:
+        return []
+    if there is None or after.foreign:
+        log('      ' + receiver_files.state_line(there))
+        return [] if after is None or after.foreign else [UNINSTALL_UNCHECKED]
+    if after.left():
+        return there
+    adb.shell(receiver_files.STATE_REMOVE)
+    left = _answered(ask)
+    return [UNINSTALL_UNCHECKED] if left is None else left
+
+
 def _receiver_check(adb, look, log=print):
-    """Read-only, right after the removal while SELinux is still permissive: what of ours is still there. Then the one
-    line about what stays. In place of names: RECEIVER_UNREAD when the folder could not be read before the removal,
-    UNINSTALL_UNCHECKED when the goggles did not answer after it."""
-    if look is None:
-        return [RECEIVER_UNREAD]
-    after = _answered(lambda: receiver_look(adb))
-    if after is None:
-        return [UNINSTALL_UNCHECKED]
-    line = receiver_files.stays_line(after, look) if after.there else ''
+    """Right after the removal while SELinux is still permissive: what of ours is still there (read-only), the one line
+    about what stays, then the state files in /data (_state_remove). In place of names: RECEIVER_UNREAD when the folder
+    could not be read before the removal, UNINSTALL_UNCHECKED when the goggles did not answer after it."""
+    after = None if look is None else _answered(lambda: receiver_look(adb))
+    line = receiver_files.stays_line(after, look) if after is not None and after.there else ''
     if line:
         log('      ' + line)
-    return after.left()
+    left = [RECEIVER_UNREAD] if look is None else [UNINSTALL_UNCHECKED] if after is None else after.left()
+    return left + _state_remove(adb, after, log=log)
 
 
 def _left_text(left):
@@ -2781,7 +2815,7 @@ def uninstall(adb, log=print):
     watchdog finishes, this session's starts; permissive_guarded hands it the restore). Stop the bridge and
     bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid file are gone),
     remove our files in /vendor/natartos (receiver_files: by name and hash, the folder only when it is empty) and in
-    /data/local/tmp except the watchdog's own, remount ro + check.
+    /data/local/tmp except the watchdog's own, remount ro + check, then the loader's state files in /data (_state_remove).
     Every way out (Ctrl+C included) ends through stop_receiver: the watchdog finishes (ro, enforcing when
     owed), the PC checks, the watchdog is ended. Only then its files go, and ls reads back.
     Order (round-2 review 2): the watchdog acts only on a stop request (sent by stop_receiver after the
@@ -2867,23 +2901,30 @@ def _uninstall_owner_tg(adb, log=print):
     (restore_stock_ui: no start beside a 'foreign' UI), rule V remount rw, rm, ro, check. Our pause marker stays
     (rule 3: never a second `tgd stop` in this power-on); tinkerglass' files and session are never touched."""
     log(UNINSTALL_OWNER_TG_LINE)
-    stop_watchdog(adb)
-    adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
-    report_bridge_left(adb, log=log)
-    restore_stock_ui(adb, log=log)     # as today's uninstall: its own RECOVERY line, the removal goes on
-    look = receiver_look(adb)
-    _vendor_rw(adb, log=log)
     try:
-        _receiver_remove(adb, look)
-        adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
-        adb.shell('sync')
-    finally:
-        vendor_readonly(adb, log=log)
-    left = _receiver_check(adb, look, log=log) + _ours_left(adb, OUR_TMP_FILES)
-    if left:
-        raise UninstallFailed(_left_text(left))
-    log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
-    log(STAYS_ON)
+        stop_watchdog(adb)
+        adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+        report_bridge_left(adb, log=log)
+        restore_stock_ui(adb, log=log)     # as today's uninstall: its own RECOVERY line, the removal goes on
+        look = receiver_look(adb)
+        _vendor_rw(adb, log=log)
+        try:
+            _receiver_remove(adb, look)
+            adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
+            adb.shell('sync')
+        finally:
+            vendor_readonly(adb, log=log)
+        left = _receiver_check(adb, look, log=log) + _ours_left(adb, OUR_TMP_FILES)
+        if left:
+            raise UninstallFailed(_left_text(left))
+        log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
+        log(STAYS_ON)
+    except KeyboardInterrupt:
+        # 1.10.4: the person's Stop. No watchdog of ours sets this path back, so /vendor may be writable or the goggles'
+        # screen off: the end says to switch the goggles off and on. No remount to read-only here:
+        # after a B10 refusal their installer may hold /vendor
+        _doubt('the removal beside Analog FPV was cut short')
+        raise
 
 
 # -- health read (contract 2) -------------------------------------------------------------------

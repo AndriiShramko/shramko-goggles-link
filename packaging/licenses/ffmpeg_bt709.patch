@@ -1,0 +1,18 @@
+FFmpeg n9.1: name BT.709 instead of BT.470BG as the matrix of packed RGB input in h264_nvenc.
+
+NVIDIA's driver converts RGB to 4:2:0 with the matrix named in the stream's colour description. DJI Goggles 3 show
+every stream as BT.709. Applies to https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz with: patch -p1 < ffmpeg_bt709.patch
+Changed by the Shramko Goggles Link project, 2026-12-31. Licence: as FFmpeg's file, LGPL-2.1-or-later (the build it
+goes into is GPL-3.0). orchestrator/ffmpeg_copy.py makes the same change in a copy of the finished ffmpeg.exe.
+
+--- a/libavcodec/nvenc.c
++++ b/libavcodec/nvenc.c
+@@ -1167,7 +1167,7 @@
+     const AVPixFmtDescriptor *pixdesc = av_pix_fmt_desc_get(ctx->data_pix_fmt);
+
+     if ((pixdesc->flags & AV_PIX_FMT_FLAG_RGB) && !IS_GBRP(ctx->data_pix_fmt)) {
+-        vui->colourMatrix = to_nv_color_matrix(AVCOL_SPC_BT470BG);
++        vui->colourMatrix = to_nv_color_matrix(AVCOL_SPC_BT709);
+         vui->colourPrimaries = to_nv_color_pri(avctx->color_primaries);
+         vui->transferCharacteristics = to_nv_color_trc(avctx->color_trc);
+         vui->videoFullRangeFlag = 0;

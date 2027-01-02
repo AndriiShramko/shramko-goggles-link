@@ -150,7 +150,7 @@ def window(tmp_path, monkeypatch, png=None, code=None):
     `code` = another end code (review-39 F1), carried in the harness' FUND slot."""
     import test_gui_180_fund as f180
     if not Path(f180.EDGE).exists():
-        pytest.skip('Edge not on this PC')
+        pytest.skip(f180.NO_BROWSER)
     monkeypatch.setattr(f180, 'FAKE', Path(__file__).resolve().parent / 'u180_reconnect_fake_api.js')
     return f180.edge(tmp_path, {'code': code} if code else None, shot='reconnect' if png else None, png=png)
 

@@ -40,7 +40,8 @@ import ep_protocol as ep  # noqa: E402
 # --transport: the receiver in the goggles. goggles_link (tinkerglass, with tg_usb and tg_wire) is imported only
 # for 'tinkerglass' (connect_goggles): without --tinkerglass no tinkerglass code is loaded and no USB is opened
 TRANSPORTS = ('eyepiece', 'tinkerglass')      # = goggles_link.TRANSPORTS (tests/test_tinkerglass_flag_off.py)
-from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, strip_filler  # noqa: E402
+from annexb import (SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, picture_count,  # noqa: E402
+                    stream_fault, strip_filler)
 from flvdemux import FlvDemuxer, NativeDemuxer  # noqa: E402
 import capture_pace  # noqa: E402
 import native_sender  # noqa: E402
@@ -55,6 +56,7 @@ WEB360_VIEW_MIN, WEB360_VIEW_MAX, WEB360_VIEW_DEFAULT = 20.0, 120.0, 70.0
 WEB360_FACTORY = None   # web360: None = web360.session.Web360Session; tests put a fake class here
 PREDICT360_MAX_MS = 200
 PREDICT360_DEFAULT_MS = 50.0           # --predict360-ms auto before the session has a measured latency
+import ffmpeg_copy  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
@@ -216,6 +218,14 @@ def find_ffmpeg(explicit=None):
 # when the first one is refused. An idea, no code of theirs; not measured here (no AMD card).
 AMF_USAGES = ('ultralowlatency', 'lowlatency')
 AMF_USAGE = [AMF_USAGES[0]]
+# B-134 (report on 1.10.0: Radeon Vega 10, driver 26.20.14054.1001 of 2019): h264_amf opened and encoded, but its stream
+# had no access unit delimiter although the command has `-aud 1`, so the session never found a picture. When the encoder
+# test sees such a stream, FFmpeg's h264_metadata filter puts the delimiter in (one packet in, one packet out, no
+# re-encoding). `insert` alone writes a second delimiter where one is already there, so `remove` runs first. Only on a
+# card whose test needed it: the filter is not tried on AMF output here (no AMD card), and it crashed on VAAPI's.
+AMF_AUD_BSF = 'h264_metadata=aud=remove,h264_metadata=aud=insert'
+AMF_AUD_FILTER = {}        # ffmpeg path -> True: its h264_amf stream was checked with AMF_AUD_BSF, sessions use it
+AMF_AUD_LINE = ("AMD's encoder writes no access unit delimiter (AUD) on this PC; FFmpeg's h264_metadata filter adds it.")
 
 
 def encoder_words(encoder, preset=''):
@@ -592,7 +602,8 @@ def session_gpu_chain(encoder, display, gpu_paths):
 CAPTURE_AT_REFRESH = True
 PROVEN_RATES = (30, 50, 60, 100)
 # review 34 M2 (lead): the plain desktop lowers only to 50/60 Hz; at 30 Hz each picture would wait for the next AUD
-# (no sized hand-over there), never measured on the desktop path. --web360 keeps PROVEN_RATES.
+# (no sized hand-over there), never measured on the desktop path. --web360 keeps PROVEN_RATES. B-132: the step policy
+# still lowers a desktop to 30 when its capture gives less than that at 50 (autotune.STEP_EVEN_FPS).
 DESKTOP_PROVEN_RATES = (50, 60)
 
 
@@ -898,7 +909,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         colour = BT709_TAGS
     elif gpu_path and native and encoder in GPU_NATIVE and zoom <= 1.0:
         # stage L0b: the screen already has the stream's size (see GPU_NATIVE): no filter after the grabber
-        # but the stamp; the D3D11 texture goes to the encoder as it is (no hwdownload, no scale)
+        # but the stamp; the D3D11 texture goes to the encoder as it is (no hwdownload, no scale).
+        # NVENC converts the RGB itself, with the matrix FFmpeg names: our copy names BT.709 (B-142, ffmpeg_copy.prepare)
+        cmd[0] = ffmpeg_copy.with_bt709(ffmpeg) or ffmpeg
         cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%snull[v]'
                              % (display, fps, stamp), '-map', '[v]']
     elif gpu_path and encoder in GPU_SCALE and (zoom <= 1.0 or encoder == 'h264_qsv'):
@@ -948,6 +961,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                          vbv_ms=vbv_ms, cap_steps=cap_steps)
     if refs0:
         nvenc_refs0(args)               # the arguments of the checked test stream, NVENC_REFS0_ARGS
+    if encoder == 'h264_amf' and AMF_AUD_FILTER.get(ffmpeg):
+        amf_aud_filter(args)            # B-134: this card's test stream had an AUD only with the filter
     cmd += ['-fps_mode', 'vfr', '-an'] + args
     cmd += colour
     cmd += extra
@@ -1089,6 +1104,8 @@ QSV_LOW_POWER = {}
 def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
     """Encode a few real frames with this grabber + encoder. Returns (ok, last error lines).
 
+    Every ffmpeg test here writes its H.264 to the pipe and `checked_test` cuts it as the session will (B-134). Not
+    VideoToolbox: its command always carries the AUD filter, and the Mac app puts its own grabber in its place.
     h264_qsv is tried with -low_power 1 first (QSV_LOW_POWER keeps the answer for encoder_command)."""
     if source == 'desktop' and capture == 'sck':
         try:
@@ -1103,7 +1120,7 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
         source = 'test'
     if encoder == 'h264_qsv' and source != 'test':
         ok, err = _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
-                                             capture=capture, out='null', qsv_low_power=True))
+                                             capture=capture, qsv_low_power=True))
         QSV_LOW_POWER[ffmpeg] = ok
         if ok:
             return ok, err
@@ -1111,9 +1128,9 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
         # can hang where the plain encoder works): try it before h264_qsv is given up (#159 F2)
     if encoder == 'h264_amf':
         return probe_amf(lambda: _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
-                                                            capture=capture, out='null')))
+                                                            capture=capture)))
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
-                          out='null', qsv_low_power=False)
+                          out='null' if encoder == 'h264_videotoolbox' else 'pipe:1', qsv_low_power=False)
     return _probe_run(cmd)
 
 
@@ -1149,10 +1166,45 @@ def _probe_run(cmd):
         return False, PROBE_TIMEOUT_MSG
     except OSError as e:
         return False, str(e)
-    r = nvenc_refs_retry(cmd, r)
+    r, fault = checked_test(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
     note_nvenc_driver(cmd, r.returncode == 0, err)
+    if fault:
+        return False, fault
     return r.returncode == 0, ' | '.join(error_lines(err))
+
+
+def amf_aud_filter(args):
+    """B-134: AMF_AUD_BSF after the `-aud 1` of an h264_amf argument list or command, in place."""
+    at = args.index('-aud') + 2
+    args[at:at] = ['-bsf:v', AMF_AUD_BSF]
+
+
+def checked_test(cmd, result):
+    """(result, why its stream is no use or '') of an encoder test that ran, after the retries that can still save the
+    encoder: `-refs 0` for NVENC (issue #300) and the AUD filter for AMF (B-134: the same test once more with
+    AMF_AUD_BSF; AMF_AUD_FILTER then tells encoder_command). The stream is cut by the session's own splitter
+    (annexb.stream_fault), so an encoder that opens but writes no AUD is refused here and not in the session. A command
+    that writes no stream (`-f null`) is judged by its exit code alone."""
+    result = nvenc_refs_retry(cmd, result)
+    if result.returncode or cmd[-3:] != ['-f', 'h264', 'pipe:1']:
+        return result, ''
+    fault = stream_fault(result.stdout or b'')
+    if not fault or 'h264_amf' not in cmd or AMF_AUD_BSF in cmd or not picture_count(result.stdout or b''):
+        return result, fault
+    retry = list(cmd)
+    amf_aud_filter(retry)
+    try:
+        second = subprocess.run(retry, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+        why = (stream_fault(second.stdout or b'') if second.returncode == 0 else
+               ' | '.join(error_lines((second.stderr or b'').decode('utf-8', 'replace'))) or 'failed')
+    except (OSError, subprocess.TimeoutExpired) as error:
+        why = str(error) if isinstance(error, OSError) else PROBE_TIMEOUT_MSG
+    if why:
+        return result, '%s; with the h264_metadata filter: %s' % (fault, why)
+    AMF_AUD_FILTER[cmd[0]] = True
+    _NVENC_REFS_SAID.append(AMF_AUD_LINE)
+    return second, ''
 
 
 # 1.6.7 (fix-a F2): {'needs': '610'} after an NVENC probe failed because the NVIDIA driver is too old for this ffmpeg
@@ -1223,7 +1275,7 @@ NVENC_REFS_ERROR = 'Multiple reference frames are not supported by the device'
 NVENC_REFS0_MAX_REF_FRAMES = 2     # the proven envelope: the RTX 4090 '-refs 1' stream above (docs/wip/170-l2.md)
 NVENC_REFS0_ARGS = ['-refs', '0', '-dpb_size', '1']    # what replaces '-refs 1' in the retry and its sessions
 NVENC_REFS0 = {}           # ffmpeg path -> the NVENC words whose '-refs 0' stream was checked ('' = checked, refused)
-_NVENC_REFS_SAID = []      # run-log lines waiting for the log of working_pipelines
+_NVENC_REFS_SAID = []      # run-log lines waiting for the log of working_pipelines (B-134: AMF_AUD_LINE too)
 NVENC_REFS0_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); with -refs 0 '
                     '-dpb_size 1 its test stream uses 1 reference frame per picture (max_num_ref_frames %d), so NVENC '
                     'encodes with -refs 0 -dpb_size 1 and the words %s')
@@ -1267,7 +1319,7 @@ def nvenc_refs_retry(cmd, result):
     passing result when it is inside the proven envelope (one_reference_frame; NVENC_REFS0 tells encoder_command),
     else `result` unchanged: the fallback is as before. Any other result is returned unchanged without a second run; a
     refused ffmpeg is not tried again in this process."""
-    ffmpeg = cmd[0]
+    ffmpeg = ffmpeg_copy.made_from(cmd[0])     # B-142: the answer holds for both files, encoder_command asks by this one
     if (result.returncode == 0 or 'h264_nvenc' not in cmd or '-refs' not in cmd or ffmpeg in NVENC_REFS0
             or cmd[cmd.index('-refs') + 1] != '1'
             or NVENC_REFS_ERROR not in (result.stderr or b'').decode('utf-8', 'replace')):
@@ -1295,11 +1347,11 @@ def nvenc_refs_retry(cmd, result):
     _NVENC_REFS_SAID.append(NVENC_REFS0_NO_LINE % why if why else NVENC_REFS0_LINE % (sps, words))
     if why:
         return result
-    return subprocess.CompletedProcess(retry, 0, b'', second.stderr)
+    return subprocess.CompletedProcess(retry, 0, second.stdout, second.stderr)
 
 
 def say_nvenc_refs(log):
-    """Log the issue #300 decision once, where the encoder tests are logged."""
+    """Log the issue #300 and B-134 decisions once, where the encoder tests are logged."""
     while _NVENC_REFS_SAID:
         log(_NVENC_REFS_SAID.pop(0))
 
@@ -1321,17 +1373,19 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
     note = ''
     if native_fits(encoder, display):
         ok, why = _probe_gpu_cmd(encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder,
-                                                 capture='ddagrab', out='null', gpu_path=True, native=True),
+                                                 capture='ddagrab', gpu_path=True, native=True),
                                  need_size=(WIDTH, HEIGHT))
         if ok:
             _NATIVE_OK[key] = True
+            if encoder == 'h264_nvenc':
+                ffmpeg_copy.prepare(ffmpeg)     # B-142: this chain will be used: make our copy now, before the picture
             return True, 'no resize: the %dx%d screen goes to the encoder as it is' % (WIDTH, HEIGHT)
         note = 'no-resize chain failed (%s)' % (why[:120] or 'failed')
     if encoder in D3D11_SCALE_ENCODERS and not d3d11_scale_on():
         # review B r2 N1: the scale_d3d11 chain is off (see D3D11_SCALE_CHAIN): the copy path of this encoder
         return False, note or 'the screen is not %dx%d and the GPU scale chain is off' % (WIDTH, HEIGHT)
     ok, why = _probe_gpu_cmd(encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder,
-                                             capture='ddagrab', out='null', gpu_path=True))
+                                             capture='ddagrab', gpu_path=True))
     if note:
         return (True, note + '; scaling on the GPU instead') if ok else (False, '%s | %s' % (note, why))
     return ok, why
@@ -1343,10 +1397,17 @@ def _probe_gpu_cmd(cmd, need_size=None):
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
-        return False, 'no frames within 25 s'
+        stock = ffmpeg_copy.refuse(cmd[0], 'no frames within 25 s')
+        return _probe_gpu_cmd([stock] + cmd[1:], need_size) if stock else (False, 'no frames within 25 s')
     except OSError as e:
-        return False, str(e)
-    r = nvenc_refs_retry(cmd, r)
+        stock = ffmpeg_copy.refuse(cmd[0], e)     # Windows or a virus scanner does not let our copy start: the published file
+        return _probe_gpu_cmd([stock] + cmd[1:], need_size) if stock else (False, str(e))
+    if r.returncode and ffmpeg_copy.made_from(cmd[0]) != cmd[0]:
+        ok, why = _probe_gpu_cmd([ffmpeg_copy.made_from(cmd[0])] + cmd[1:], need_size)
+        if ok:                                   # only our copy fails: the published file from now on
+            ffmpeg_copy.refuse(cmd[0], 'its test failed')
+        return ok, why
+    r, fault = checked_test(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
@@ -1354,6 +1415,8 @@ def _probe_gpu_cmd(cmd, need_size=None):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
         return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
+    if fault:
+        return False, fault
     if need_size and not (size and (int(size.group(1)), int(size.group(2))) == tuple(need_size)):
         return False, 'ddagrab opened %s, not %dx%d' % ('x'.join(size.groups()) if size else 'an unknown size',
                                                         need_size[0], need_size[1])
@@ -1371,7 +1434,7 @@ def _is_error_line(line):
 def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
     """Encode a few frames with the owner-scale path. Returns (ok, why not); 16:9 screens only."""
     cmd = encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder, capture='ddagrab',
-                          out='null', owner_scale=owner, qsv_low_power=False)   # no probe answer of its own
+                          owner_scale=owner, qsv_low_power=False)   # no probe answer of its own
     cmd[cmd.index('-loglevel') + 1] = 'verbose'
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
@@ -1379,7 +1442,7 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
         return False, 'no frames within 25 s'
     except OSError as e:
         return False, str(e)
-    r = nvenc_refs_retry(cmd, r)
+    r, fault = checked_test(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
@@ -1387,6 +1450,8 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
         return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
+    if fault:
+        return False, fault
     return True, ''
 
 
@@ -2812,9 +2877,10 @@ def flow_numbers(enc, drops, sent, dt, asked_fps, mbit):
 
 
 def flow_line(w):
-    return ('%s frame bytes avg %d max %d key %d budget %d | captured %.1f/%d fps sent %.1f | dropped late %d '
+    at = w.get('at')                # lane 1103: seconds since the run's first connection began (LoopTurns.at)
+    return ('%s%s frame bytes avg %d max %d key %d budget %d | captured %.1f/%d fps sent %.1f | dropped late %d '
             'chain %d over-cap %d first-key %d goggles %d | encoder skips not counted'
-            % (FLOW_PREFIX, w['avg'], w['max'], w['key'], w['budget'], w['frames'] / w['dt'], w['asked'],
+            % (FLOW_PREFIX, '' if at is None else ' at %.1f s |' % at, w['avg'], w['max'], w['key'], w['budget'], w['frames'] / w['dt'], w['asked'],
                w['sent'] / w['dt'], w['late'], w['chain'], w['cap'], w['first_key'], w['goggles']))
 
 
@@ -2848,6 +2914,55 @@ def low_rate_line(w, cause):
         LOW_RATE_PREFIX, round(reach), w['asked'], why)
 
 
+LOOP_GAP_S = 2.0            # the send loop turns twice a second by itself (FreshQueue.get(0.5)): more is a stall
+
+
+class LoopTurns:
+    """Lane 1103: "did the PC stall before the disconnect". The send loop's own times: `at()` for the counters line, and
+    one line for every time between two turns over LOOP_GAP_S. Two clock reads a turn, no thread. The line starts as
+    the low-rate line does, for the reasons in freeze_line: always in the log and so in the report, never progress for
+    the watchdog, nothing new in the window."""
+
+    def __init__(self, t0, clock=time.monotonic):
+        self.t0, self.clock = t0, clock
+        self.last = self.waits = clock()
+
+    def at(self, now):
+        return now - self.t0
+
+    def wait(self):
+        """Right before FreshQueue.get."""
+        self.waits = self.clock()
+
+    def turn(self):
+        """Right after it: the line for the gap since the turn before, or None."""
+        now = self.clock()
+        waiting = now - self.waits > LOOP_GAP_S and self.waits - self.last <= LOOP_GAP_S
+        if waiting:
+            self.last = self.waits      # the work before that wait is not the PC's silence
+        return self._line(now, waiting)
+
+    def end(self):
+        """The loop has ended: the line for a gap that no further turn can tell (a write that failed after it)."""
+        return self._line(self.clock(), False)
+
+    def skip(self):
+        """A restart of the encoder has its own lines: its time is no gap."""
+        self.last = self.clock()
+
+    def _line(self, now, waiting):
+        """`waiting`: the time went by in a wait that ends after half a second on a PC that runs, so it was the PC.
+        Else (or when the work before that wait was long too) it went by in the loop's work, most of all in the write to the goggles: goggles that take no data hold that
+        up on a PC that is well (the usual lost link), so the line names no side."""
+        last, self.last = self.last, now
+        if now - last <= LOOP_GAP_S:
+            return None
+        return '%s %s for %.1f s, from %.1f s to %.1f s%s.' % (
+            LOW_RATE_PREFIX, 'the PC did not answer' if waiting else 'the send loop stood still', now - last,
+            self.at(last), self.at(now),
+            '' if waiting else ', in a write to the goggles or in other work: the PC or the goggles can be the cause')
+
+
 class FlowWatch:
     """Per session: turns the cumulative counters into 3 s windows; window() -> the lines to log."""
 
@@ -2861,8 +2976,8 @@ class FlowWatch:
         prev, self.prev[name] = self.prev.get(name, 0), cur
         return cur - prev if cur >= prev else cur          # a new queue or connection starts from 0
 
-    def window(self, stats, fq, dt, fps, mbit, judge=True):
-        """judge=False (paused, picture not confirmed yet): the counters line only, no cause."""
+    def window(self, stats, fq, dt, fps, mbit, judge=True, at=None):
+        """judge=False (paused, picture not confirmed yet): the counters line only, no cause. `at`: LoopTurns.at()."""
         fc = stats.get('flow_counters')
         enc = fc.take() if fc is not None else dict(frames=0, bytes=0, max_bytes=0, key_bytes=0)
         drops = dict(late=self._delta('late', getattr(fq, 'late_dropped', 0)),
@@ -2872,7 +2987,8 @@ class FlowWatch:
                      first_key=self._delta('first', stats.get('before_first_key_dropped', 0)),
                      goggles=self._delta('goggles', stats.get('dropped', 0)))
         w = flow_numbers(enc, drops, self._delta('sent', stats.get('sent', 0)), dt, fps, mbit)
-        out = [flow_line(w)]
+        stats['captured_fps'] = w['frames'] / w['dt'] if fc is not None else None    # B-132: autotune.STEP_EVEN_FPS
+        out = [flow_line(dict(w, at=at))]
         cause = flow_cause(w) if judge else None
         self.run = (cause, self.run[1] + 1 if cause and cause == self.run[0] else 1)
         now = self.clock()
@@ -3498,6 +3614,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         print(version_line)
     buffer_said = [None]
     rate_said = [None]
+    colour_said = [None]
 
     def native_opts():
         """Keywords of native_sender.native_command for this session (capture 'native')."""
@@ -3577,6 +3694,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                       portal.input_args() if portal is not None else ())
         if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
             cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
+        if not is_native and capture != 'test':   # B-142: which FFmpeg and which matrix, said when it changes (screens only)
+            colour_line = ffmpeg_copy.log_line(cmd, goggles3=True)
+            if colour_line != colour_said[0]:
+                colour_said[0] = colour_line
+                args.on_stats(colour_line)
         pace = 0
         if capture == 'ddagrab' and player is None and portal is None:
             # lane 187: ffmpeg's own pace gave 71 pictures at 100 asked (capture_pace); this process says when to grab
@@ -3587,9 +3709,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                                  stdin=portal.stdout if portal is not None else
                                  subprocess.PIPE if (player is not None or is_native or pace) else None,
                                  creationflags=NO_WINDOW)
-        except BaseException:
+        except BaseException as e:
             if portal is not None:
                 portal.stop()
+            if isinstance(e, OSError) and ffmpeg_copy.refuse(cmd[0], e):
+                return start_pipeline(fps)       # B-142: our copy passed its test and is refused now: the published file
             raise
         if portal is not None:
             portal.handed_over()
@@ -3795,9 +3919,16 @@ def session(args, ffmpeg, capture, encoder, fps):
         last_pause_send = 0.0
         idle = getattr(args, 'idle_watch', None)
         idle_au = getattr(args, 'idle_frame', None)
+        if getattr(args, 'loop_t0', None) is None:
+            args.loop_t0 = t0            # one clock for the whole run: it goes on over restarts and reconnects
+        turns = LoopTurns(args.loop_t0)
         while not stop.is_set():
+            turns.wait()
             item = fq.get(0.5)
             park_if_stopping()           # fix D6: no restart reason, no line, no byte after dead-man
+            note = turns.turn()
+            if note:
+                args.on_stats(note)
             screen_hz = log_helper(holder.get('helper_lines'))
             if screen_hz is not None and not native_pan:
                 # "late" counts with the rate the helper itself names: this session read the mode only once, before
@@ -3891,6 +4022,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 proc, err_tail, fq = start_pipeline(fps)
                 counter = 'step_ups' if step_word == 'autotune step-up' else 'step_downs'
                 stats[counter] = stats.get(counter, 0) + 1
+                turns.skip()
                 continue
             if mode_watch is not None and mode_watch.changed():
                 args.on_stats('the monitor mode changed (now %dx%d at %d Hz), restarting the screen capture'
@@ -4025,7 +4157,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 args.on_stats(line)
                 # lane 182-b006: the counters line after the stats line (FLOW_PREFIX), and a cause line when it holds
                 for note in stats['flow_watch'].window(stats, fq, dt, fps, getattr(args, 'mbit', None),
-                                                       judge=confirmed and not held):
+                                                       judge=confirmed and not held, at=turns.at(now)):
                     args.on_stats(note)
                 stats['bytes'] = 0
                 last = now
@@ -4037,6 +4169,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         _CLEANUP.add(threading.get_ident())      # 182-stopreconnect: no window stop is raised from a line written here
         try:
             result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
+            stall = turns.end() if locals().get('turns') is not None else None      # the time is taken here, told below
             if result.get('reason') == 'restart' and locals().get('fq') is not None:
                 args.open_gap = fq.gap()            # the picture stands until the next session's key picture
             stop_player()
@@ -4063,6 +4196,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                 sock.close()
             except OSError:
                 pass
+            if stall:
+                args.on_stats(stall)
             log_helper(lines, stopped=True)      # last: everything above is done whatever the log does
         finally:
             _CLEANUP.discard(threading.get_ident())
@@ -4883,6 +5018,9 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'),
                                   cause=r.get('lost_cause') or 'connection closed')
+            if not r['sent'] and (r['reason'] == 'ended' and (quick_fails or not err.strip()) or err.startswith('encoder stalled')):
+                # B-142: our copy of FFmpeg gave no picture (a scanner ends or holds it): the next start takes the published file
+                ffmpeg_copy.refuse(ffmpeg_copy.with_bt709(ffmpeg), 'it gave no picture')
             died = r['reason'] == 'ended' and (r.get('err') or '').startswith((PLAYER360_STOPPED, WORLD_STOPPED))
             # review t5a-s5 m9: in a 360 run an encoder stall (the player hung or the encoder hung: only "no
             # picture from the encoder" is measured) counts like a death

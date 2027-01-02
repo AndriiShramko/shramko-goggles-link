@@ -482,8 +482,9 @@ class Plan:
 #   hottest reading is >= 87 C. On QSV/AMF/x264 the game's RTX heat is not ours to fix: no trigger.
 #   No readable temperature (empty dict, nvml missing, an error) = not hot and not blocking a step up
 #   (fail open: the fps rule still works).
-# - Down steps: 100 -> 50 fps (bitrate kept: preset cap), then bitrate x0.75. No step below that: the
-#   link is never dropped by the policy. Heat steps only where the fps falls (L39-1, `_fewer_frames_left`).
+# - Down steps: 100 -> 50 fps (bitrate kept: preset cap), then bitrate x0.75. The one step below that is B-132's
+#   30 fps for a capture that gives far fewer than 50 (STEP_EVEN_FPS): the link is never dropped by the policy. Heat
+#   steps only where the fps falls (L39-1, `_fewer_frames_left`).
 # - Up: after 60 s of good windows (not low as defined above, not paused) with the GPU <= 80 C or no
 #   reading, one step back. Any change (down or up) waits 30 s after the previous one.
 # - `idr_over_cap` (a new count since the last call; t2-a's send guard) steps the bitrate by 10 % at once,
@@ -544,6 +545,29 @@ STEP_FLOOR_FPS = 55.0
 QUEUED_GRABBERS = ('gdigrab', 'x11grab', 'pipewire')
 STEP_MAC_FRAC = 0.80
 STEP_UP_TRIES = 2
+# B-132 (1.10.4; a report of 1.10.0, Intel HD Graphics 5500, 4 threads): at 50 asked only 2.2 to 49 pictures a second
+# came out of the capture and all of them were sent. The policy stood still there: 50 was the lowest rate of `steps()`,
+# and at 50 a low rate with nothing late is no reason for fewer bits (fix-a above). An even 30 is better than that.
+# The step to STEP_EVEN_FPS is no level of `steps()` (those tables stay as they are): it lowers only the rate, at the
+# bitrate of the level it is at, because fewer bits make no capture faster. It is taken only when
+# - a desktop session runs at STEP_LOW_FPS with a grabber of EVEN_GRABBERS: these give the asked rate on a still screen
+#   too, so a low rate is a slow capture. The native helper and pipewire give a picture when the screen changes; the
+#   others and the 360 sessions keep today's steps (not measured);
+# - `stats['captured_fps']`, the pictures out of ffmpeg before the sender or the link can lose one (its capture and its
+#   encoder cannot be told apart, so the sentence names both), was under
+#   STEP_EVEN_FRAC of 50 in STEP_EVEN_WINDOWS judged windows in a row, one of them excepted (18 s: a level that loads
+#   or a change to full screen is over by then), and under STEP_EVEN_FLOOR on average. As with STEP_FLOOR_FPS the step
+#   then takes nothing away: a steady 34 or 40 stays at 50.
+# 30 and not 25 or 33: it is the rate Goggles 3 took in live runs (eyepiece_pc.PROVEN_RATES; docs/wip/train-164/
+# u164-hz.md, A3). A picture leaves when the next one is there, so at 30 it waits 33 ms instead of 20 (M2 there): no
+# step for a PC that can do more. A smaller picture is no step either: the panel has no scaler, the stream is always
+# 1920x1080 (docs/ARCHITECTURE.md). Back up by the rules of `up`. Not checked on an Intel HD 5500 and not on goggles.
+STEP_EVEN_FPS = 30
+STEP_EVEN_FRAC = 0.80
+STEP_EVEN_FLOOR = 33.0
+STEP_EVEN_WINDOWS = 6
+EVEN_GRABBERS = ('ddagrab', 'gdigrab')
+EVEN = 'even'               # its key where the policy keeps numbers per level
 
 
 def _default_temps():
@@ -586,6 +610,8 @@ class StepPolicy:
         self.last_up = None         # u165-tune: (clock time, level it left) of the last step up
         self.up_fails = {}          # u165-tune: level -> failed step ups to it in a row (STEP_UP_TRIES pins it)
         self.retry_at = {}          # u165-tune: level -> clock time of its late try (STEP_RETRY_S)
+        self.even = False           # B-132: at STEP_EVEN_FPS, on top of `level`
+        self.captured = []          # B-132: `captured_fps` of the last STEP_EVEN_WINDOWS judged windows at 50 asked
 
     @property
     def smooth360(self):
@@ -622,7 +648,7 @@ class StepPolicy:
         low windows starts again. A later hold wins, an earlier one changes nothing."""
         if self.hold_until is None or until > self.hold_until:
             self.hold_until = float(until)
-        self.low_windows, self.stable_since, self.low_rates = 0, None, []
+        self.low_windows, self.stable_since, self.low_rates, self.captured = 0, None, [], []
 
     def _held(self, now):
         return not self.picture or (self.hold_until is not None and now - STEP_WINDOW_S < self.hold_until)
@@ -644,6 +670,8 @@ class StepPolicy:
 
     def numbers(self, level=None):
         fps, mbit = self.steps()[self.level if level is None else level]
+        if self.even and level is None:
+            fps = min(fps, STEP_EVEN_FPS)
         return fps, mbit * self.idr_factor
 
     def _read_temp(self):
@@ -687,8 +715,13 @@ class StepPolicy:
         good_temp = self.temp is None or self.temp <= STEP_COOL_C
         late = self._late(stats)
         if stats.get('paused') or self._held(now):
-            self.low_windows, self.stable_since, self.low_rates = 0, None, []
+            self.low_windows, self.stable_since, self.low_rates, self.captured = 0, None, [], []
             return True
+        got = stats.get('captured_fps')
+        if got is None or fps != STEP_LOW_FPS or self.smooth360 or stats.get('capture') not in EVEN_GRABBERS:
+            self.captured = []
+        else:
+            self.captured = (self.captured + [float(got)])[-STEP_EVEN_WINDOWS:]
         rate = float(stats['send_fps'])
         self.on_change = bool(stats.get('capture_on_change'))
         if self.on_change:              # native helper: says itself whether it is the limit
@@ -721,7 +754,56 @@ class StepPolicy:
 
     def _changed(self):
         self.last_change = self.clock()
-        self.low_windows, self.stable_since = 0, None
+        self.low_windows, self.stable_since, self.captured = 0, None, []
+
+    def _capture_short(self):
+        """B-132: True when the capture gave far fewer than the 50 asked in the last STEP_EVEN_WINDOWS windows."""
+        c = self.captured
+        return (not self.even and len(c) == STEP_EVEN_WINDOWS and sum(c) / len(c) < STEP_EVEN_FLOOR
+                and sum(r < STEP_EVEN_FRAC * STEP_LOW_FPS for r in c) >= STEP_EVEN_WINDOWS - 1)
+
+    @staticmethod
+    def _above(rung):
+        """The key of what a step up from `rung` (a level, or EVEN) returns to, in `up_fails` and `retry_at`."""
+        return rung if rung == EVEN else rung - 1
+
+    def _entered(self, rung, why):
+        """u165-tune: a step down reached `rung` (a level, or EVEN) for `why` ('low' | 'heat') -> how many step ups from
+        it have failed in a row, the last one with this step down (0 = this is an ordinary step down)."""
+        up, now = self.last_up, self.clock()
+        # the last step up left `rung` and what it came back to did not hold for the same reason
+        failed = (why != 'heat' and up is not None and up[1] == rung and now - up[0] <= STEP_UP_HOLD_S
+                  and self.entered_by.get(rung) == 'low')
+        if up is not None and now - up[0] > STEP_UP_HOLD_S:
+            self.up_fails.pop(self._above(up[1]), None)     # that up held: a later failure starts the count again
+        self.entered_by[rung] = why
+        self.last_up = None
+        if not failed:
+            return 0
+        over = self._above(rung)
+        self.up_fails[over] = self.up_fails.get(over, 0) + 1
+        self.retry_at[over] = now + STEP_RETRY_S
+        return self.up_fails[over]
+
+    @staticmethod
+    def _fail_note(fails, was, stay):
+        if not fails:
+            return ''
+        return ('; %s did not hold; next try in %.0f min' % (was, STEP_RETRY_S / 60) if fails < STEP_UP_TRIES
+                else '; %s did not hold twice, staying at %s for this connection' % (was, stay))
+
+    def _down_even(self):
+        """B-132: 50 -> STEP_EVEN_FPS at the same bitrate -> (fps, mbit, reason). gui/stream.py CAPTURE_LOW_LINE reads
+        the reason for the window."""
+        rate = sum(self.captured) / len(self.captured)
+        self.even = True
+        fails = self._entered(EVEN, 'low')
+        self._changed()
+        nf, nm = self.numbers()
+        note = self._fail_note(fails, '%d fps' % STEP_LOW_FPS, '%d fps' % nf)
+        return nf, nm, ('step-down: capturing and encoding the screen gave only %.1f of %d pictures a second over %d windows of '
+                        '%.0f s, an even %d looks smoother; fps %d to %d%s -> %d fps %.1f Mbit/s'
+                        % (rate, STEP_LOW_FPS, STEP_EVEN_WINDOWS, STEP_WINDOW_S, nf, STEP_LOW_FPS, nf, note, nf, nm))
 
     def down(self, stats, fps, mbit):
         """-> (fps, mbit, reason) or None."""
@@ -738,7 +820,11 @@ class StepPolicy:
                                 '(x%.1f), no further bitrate step for big pictures' % (nm, STEP_IDR_FLOOR))
             return nf, nm, 'step-down: picture over the 1 MiB cap, bitrate -10 %% -> %.1f Mbit/s' % nm
         self._observe(stats, fps)
-        if self.level >= len(self.steps()) - 1 or not self._gap_ok():
+        if not self._gap_ok():
+            return None
+        if self._capture_short():
+            return self._down_even()
+        if self.level >= len(self.steps()) - 1:
             return None
         need = self.low_needed()
         heat = False
@@ -758,46 +844,36 @@ class StepPolicy:
         else:
             return None
         of, om = self.numbers()
-        left = self.level
         self.level += 1
         if heat:
             # u164-smooth M1: heat is relieved by fewer frames, not by bitrate: the first level with a lower fps
             steps = self.steps()
             while self.level < len(steps) - 1 and steps[self.level][0] >= of:
                 self.level += 1
-        # u165-tune: the last step up came back to `left` and it did not hold for the same reason
-        up, now = self.last_up, self.clock()
-        failed = (not heat and up is not None and up[1] == self.level and now - up[0] <= STEP_UP_HOLD_S
-                  and self.entered_by.get(self.level) == 'low')
-        if up is not None and now - up[0] > STEP_UP_HOLD_S:
-            self.up_fails.pop(up[1] - 1, None)      # that up held: a later failure starts the count again
-        self.entered_by[self.level] = 'heat' if heat else 'low'
-        self.last_up = None
-        fails = 0
-        if failed:
-            fails = self.up_fails[left] = self.up_fails.get(left, 0) + 1
-            self.retry_at[left] = now + STEP_RETRY_S
+        fails = self._entered(self.level, 'heat' if heat else 'low')
         self._changed()
         nf, nm = self.numbers()
         what = ('bitrate x%.2f' % STEP_MBIT_FACTOR) if nf == of else ('fps %d to %d' % (of, nf))
-        if fails:
-            was, stay = ('%d fps' % of, '%d fps' % nf) if nf != of else ('%.1f Mbit/s' % om, '%.1f Mbit/s' % nm)
-            what += ('; %s did not hold; next try in %.0f min' % (was, STEP_RETRY_S / 60) if fails < STEP_UP_TRIES
-                     else '; %s did not hold twice, staying at %s for this connection' % (was, stay))
+        what += self._fail_note(fails, *(('%d fps' % of, '%d fps' % nf) if nf != of else
+                                         ('%.1f Mbit/s' % om, '%.1f Mbit/s' % nm)))
         return nf, nm, 'step-down: %s; %s -> %d fps %.1f Mbit/s' % (why, what, nf, nm)
 
     def up(self, stats, fps, mbit):
         """-> (fps, mbit, reason) or None."""
         self._observe(stats, fps)
-        if self.level == 0 or not self._gap_ok() or self.stable_since is None:
+        if not (self.level or self.even) or not self._gap_ok() or self.stable_since is None:
             return None
-        fails = self.up_fails.get(self.level - 1, 0)     # u165-tune: failed ups to that level in a row
-        if fails >= STEP_UP_TRIES or (fails and self.clock() < self.retry_at.get(self.level - 1, 0.0)):
+        left = EVEN if self.even else self.level         # B-132: first back from 30 to 50, then the levels
+        over = self._above(left)
+        fails = self.up_fails.get(over, 0)               # u165-tune: failed ups to that level in a row
+        if fails >= STEP_UP_TRIES or (fails and self.clock() < self.retry_at.get(over, 0.0)):
             return None
         if self.clock() - self.stable_since < STEP_STABLE_S:
             return None
-        left = self.level
-        self.level -= 1
+        if self.even:
+            self.even = False
+        else:
+            self.level -= 1
         self._changed()
         self.last_up = (self.clock(), left)
         nf, nm = self.numbers()

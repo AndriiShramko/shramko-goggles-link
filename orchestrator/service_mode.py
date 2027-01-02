@@ -12,6 +12,7 @@ Part of Shramko Goggles Link (AGPL-3.0-or-later).
 import sys
 import time
 
+import device_profiles
 import goggles_usb
 import tinkerglass_guard
 
@@ -30,7 +31,8 @@ BUSY_END_TEXT = ('Another program keeps the goggles busy. Quit DJI Assistant 2, 
 class Refused(RuntimeError):
     """Service mode was not reached; `code` says why (one of CODES), the text is for the user."""
 
-    CODES = ('tinkerglass', 'usb_busy', 'goggles_silent', 'not_goggles3', 'service_mode_failed', 'adb_never_online')
+    CODES = ('tinkerglass', 'usb_busy', 'goggles_silent', 'not_goggles3', device_profiles.N3_MAC_CODE, 'service_mode_failed',
+             'adb_never_online')
 
     def __init__(self, code, text):
         super().__init__(text)
@@ -107,6 +109,8 @@ def reach(adb, wait_for_goggles, say, on_state=_ignore, on_device=_ignore, sleep
             if not enabled:
                 raise Refused('service_mode_failed', 'The goggles did not switch to service mode.')
             break
+        if info.get('refused') and info.get('device_id') == 'zv300':
+            raise Refused(device_profiles.N3_MAC_CODE, device_profiles.N3_MAC_TEXT)
         if info.get('refused'):
             raise Refused('not_goggles3',
                           'This is not a DJI Goggles 3 (%s): %s' % (info.get('model'), info.get('why')))

@@ -83,9 +83,8 @@ Para compilar y ejecutar desde el código fuente:
 git clone https://github.com/AndriiShramko/shramko-goggles-link
 cd shramko-goggles-link
 
-# 2. Compilar el receptor de las gafas desde el código fuente (necesita Android NDK r26+)
-#    (primero obtener las fuentes upstream fijadas: scripts/fetch_upstreams.ps1)
-bash goggles-mods/build.sh
+# 2. Python, FFmpeg, adb: docs/your-own-copy.md, "What you need"
+python -m pip install pyusb==1.2.1 pywebview==6.2.1
 
 # 3. Conecta tus DJI Goggles 3 por USB y ejecuta el lanzador
 python shramko_goggles_link.py

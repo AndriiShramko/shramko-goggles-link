@@ -131,7 +131,15 @@ _COMP = (r'(?:%(s)s+(?:[ \t]+(?!~)%(s)s+)*(?=[\\/])'        # a folder name with
          r'|%(s)s+?(?:[ \t]+(?!~)%(s)s+?)*?\.[A-Za-z0-9]{1,5}(?=$|[\s"\'),;\]])'   # a file name with spaces + .ext
          r'|%(s)s+)') % {'s': _SEG}
 _PATH_TAIL = r'(?:[\\/]%s)*' % _COMP
-_HOME_RE = re.compile(r'(?:\\\\\?\\)?(?:[A-Za-z]:[\\/]Users[\\/]|/Users/|/home/)' + _COMP, re.I)
+# The folder after Users (Mac, Linux: /Users, /home) in every spelling a log carries: single, doubled (an exception's text,
+# JSON) or mixed separators, with or without a drive (\\PC\Users\..., \Device\HarddiskVolume3\Users\...). Before a further
+# separator the name may hold an apostrophe too (O'Brien); right before a closing quote its further words begin with a capital
+# letter ('C:\\Users\\Ann Lee', not 'C:\\Users\\Ann is missing'). `_RUN`: a row of separators is tried from its first one only;
+# from every one of them a pasted line of 16,000 slashes took 8 s.
+_RUN = r'(?<![\\/])'
+_HOME_RE = re.compile(r'''(?:%(r)s[\\/]{2,}\?[\\/]+)?(?:[A-Za-z]:[\\/]+Users[\\/]+|%(r)s[\\/]+Users[\\/]+|%(r)s(?:\\*/)+home(?:\\*/)+)'''
+                      r'''(?:%(q)s+(?:[ \t]+(?!~)%(q)s+)*(?=[\\/])|%(s)s+(?:[ \t]+(?-i:[^\Wa-z\d_])%(s)s*)+(?=["'](?!\w))|%(c)s)'''
+                      % {'r': _RUN, 'q': r"(?:%s|(?<=\w)'(?=\w))" % _SEG, 's': _SEG, 'c': _COMP}, re.I)
 _TILDE_PATH = re.compile(r'~(?P<tail>(?:[\\/]%s)+)' % _COMP)
 _DRIVE_PATH = re.compile(r'(?<![\w~])(?:\\\\\?\\)?(?P<drive>[A-Za-z]):(?P<tail>(?:[\\/]%s)+)' % _COMP)
 _KEEP_UNDER_HOME = re.compile(r'^[\\/]AppData[\\/]Local[\\/](?:Temp[\\/]_MEI\d+|ShramkoGogglesLink)(?:[\\/]|$)', re.I)
@@ -248,13 +256,19 @@ def _ext_mask(prefix: str, tail: str) -> str:
     return prefix + sep + '\u2026' + (sep + '*.' + m.group(1) if m else '')
 
 
+def hide_homes(text: str, mark: str = '~') -> str:
+    """The path rule alone: every person's folder becomes `mark`, the rest of the path stays."""
+    return _HOME_RE.sub(lambda m: mark, text)
+
+
 def _home(text: str, ctx: Ctx) -> str:
     """Rule 1: the home folder in any spelling -> `~`; then ADV-19 M7: below home only `~\\…\\*.<ext>`, except our
     own program folders (`AppData\\Local\\Temp\\_MEI*`, `AppData\\Local\\ShramkoGogglesLink`)."""
     for h in ctx.homes:
-        for form in {h, h.replace('\\', '/'), h.replace('/', '\\')}:
-            text = re.sub(r'(?:\\\\\?\\)?' + re.escape(form) + r'(?![^\\/\s"\'<>|*?:])', '~', text, flags=re.I)
-    text = _HOME_RE.sub('~', text)
+        form = r'[\\/]+'.join(re.escape(part) for part in re.split(r'[\\/]+', h))       # single, doubled, mixed
+        form = (_RUN if h[:1] in ('\\', '/') else '') + form
+        text = re.sub(r'(?:' + _RUN + r'[\\/]{2,}\?[\\/]+)?' + form + r'(?![^\\/\s"\'<>|*?:])', '~', text, flags=re.I)
+    text = hide_homes(text)
 
     def below(m):
         tail = m.group('tail')

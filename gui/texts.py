@@ -29,6 +29,9 @@ RULES = (
      r'Unknown monitor \1: nothing was started.'),
     (re.compile(r'--tinkerglass runs in the console version for now: start the program with --cli --tinkerglass\.'),
      'The tinkerglass mode runs only in the console version for now (see docs/TINKERGLASS.md).'),
+    # 1.10.4: step 2 of notices.RECOVERY; without it the page showed a bare "2."
+    (re.compile(r'Run the program with --uninstall to remove our files from the goggles\.'),
+     'Press "Remove from the goggles" on the Goggles screen.'),
     (re.compile(r'\s*\([^()]*--[a-z][^()]*\)'), ''),          # a bracket that names a key goes
 )
 TEXT_KEYS = ('text', 'hint', 'step', 'before')
@@ -100,6 +103,13 @@ LINK_DROP_TEXT = ('The connection to the goggles kept ending soon after the star
                   'USB-C cable,\n  switch the goggles off and on, then run this program again.')
 LINK_DROP_LAST = ('Leave this window open: when the goggles are back, this program stops the receiver on them and '
                   'ends. It does not start the picture again.')
+# B-135: shramko_goggles_link.WTFOS_LINK_LOST_TEXT. Its 14 non-English values are machine translations until a native
+# speaker checks them
+WTFOS_LINK_LOST_TEXT = ('wtfosG3 / ThirdParty is running on these goggles, and it can cut the connection, so this program '
+                        'stopped.\n  Close other programs for the goggles on this PC, also those next to the clock.\n'
+                        '  Then switch the goggles off and on and press Start.\n'
+                        '  If it comes back, remove wtfosG3 / ThirdParty from the goggles with its own uninstaller. '
+                        'Switching off only its Visor plugin is not enough.')
 # review-39 F1: shramko_goggles_link.SERVICE_MODE_STOP_TEXT ({n} = deploy_goggles3.REACH_AGAIN_S)
 SERVICE_MODE_STOP_TEXT = ('The goggles are on USB but did not go into service mode within {n} s, so this program '
                           'stopped.\n  Switch the goggles off and on, then run this program again.')
@@ -148,6 +158,10 @@ def _installed(value):
 NO_NVIDIA_AMD_MODEL_TEXT = ('These goggles answered as {model} ({code}). This PC has no NVIDIA or AMD video card that can '
                             'encode (video cards found: {cards}).')
 ONLY_IDENTITY_SENT = 'Nothing but the identity request was sent to the goggles.'   # bridge_goggles2, may follow it
+# B-130 (1.10.4): how an N3 session ends by itself (gui/stream.py n3_end). The 14 non-English values of these and of the N3
+# steps are machine translations until a native speaker checks them
+N3_LOST_TEXT = 'The connection to the goggles was lost, so the picture stopped. Check the cable and press Start again.'
+N3_STEP_TEXT = 'It stopped at step {n} of 5.'
 # launcher lines that are the hint of the 'looking' step (gui/stream.py Events.line)
 HINT_LINES = (LINK_DROP_HINT, LINK_DROP_LAST)
 FORMS = {ADB_NOT_LISTED_TEXT: 'py.texts.adb_not_listed', SETUP_FAILED: 'py.texts.setup_failed',
@@ -155,12 +169,14 @@ FORMS = {ADB_NOT_LISTED_TEXT: 'py.texts.adb_not_listed', SETUP_FAILED: 'py.texts
          SETUP_LOST_LINE: 'py.texts.setup_lost_line', REPORT_FW_LINE: 'py.texts.report_fw_line',
          REPORT_LINE: 'py.texts.report_line', LINK_DROP_HINT: 'py.texts.link_drop_hint',
          LINK_DROP_TEXT: 'py.texts.link_drop_stop', LINK_DROP_LAST: 'py.texts.link_drop_last',
+         WTFOS_LINK_LOST_TEXT: 'py.texts.wtfos_link_lost',
          SERVICE_MODE_STOP_TEXT: 'py.texts.service_mode_stop', NO_ANSWER_TEXT: 'py.texts.no_answer',
          STILL_STARTING_HINT: 'py.texts.still_starting', SESSION_HELD_END_TEXT: 'py.texts.session_held_end',
          NO_USB_DRIVER_TEXT: 'py.texts.no_usb_driver', NOTHING_CHANGED_TEXT: 'py.texts.nothing_changed',
          USB_BACK_LATE_TEXT: 'py.texts.usb_back_late',
          SILENT_BLOCK_TEXT: 'py.texts.silent_block', ADB_LOST_SETUP: 'py.texts.adb_lost_setup',
          LOADER_FAILED: 'py.texts.loader_failed', NVENC_OLD_CARD_TEXT: 'py.texts.nvenc_old_card',
+         N3_LOST_TEXT: 'py.texts.n3_lost', N3_STEP_TEXT: 'py.texts.n3_step',
          NO_NVIDIA_AMD_MODEL_TEXT: 'py.texts.no_nvidia_amd_model', ONLY_IDENTITY_SENT: 'py.texts.only_identity'}
 _FIELD = re.compile(r'\{(\w+)\}')
 
@@ -246,6 +262,58 @@ _KNOWN.update({ASSISTANT_OPEN_TEXT: 'py.texts.assistant_open', ASSISTANT_STAYS_T
 _KNOWN.update({ADB_NOT_SEEN_TEXT: 'py.texts.adb_not_seen', SCREEN_HELD_TEXT: 'py.texts.screen_held',
                ADB_OFFLINE_TEXT: 'py.texts.adb_offline'})
 _KNOWN.update(FORMS)
+
+
+# 1.10.4 (lane 1103-remove-button): how the two removal sessions end, in window words. The launcher says its results only
+# in the run log and the console (orchestrator/notices.py UNINSTALL_DONE, shramko_goggles_link.restore_usb with its
+# restore_* texts and elevation_message); gui/stream.py own_end() finds those lines and shows the sentence here. Where the
+# launcher's line is already one plain sentence it is the same; a USB path, an interface number and an option name go.
+# The 14 non-English values are machine translations until a native speaker checks them
+UNINSTALL_DONE_TEXT = ('Uninstall finished: the receiver files were removed from the goggles. Switch the goggles off and '
+                       'on now to end the debugging session.')
+UNINSTALL_STOPPED_TEXT = ('Stopped. The goggles are back to their own state, but the receiver files may still be on them: '
+                          'press "Remove from the goggles" again.')
+UNINSTALL_LEFT_TEXT = ('Not finished: the receiver files may still be on the goggles. Switch the goggles off and on, '
+                       'connect them and press "Remove from the goggles" again.')
+RESTORE_DONE_TEXT = 'Done. DJI Assistant 2 can use the goggles again.'
+RESTORE_NO_GOGGLES_TEXT = ('Nothing to restore: no DJI goggles were found on USB. Switch the goggles off and on, connect '
+                           'them and try again.')
+# 1.10.4: the pair the card named left USB (gui/home.py _removal, shramko_goggles_link.PAIR_GONE_TEXT: the same words)
+REMOVAL_GONE_TEXT = 'Nothing was changed: the goggles {name} are not on USB now. Connect them and try again.'
+RESTORE_OTHER_MODE_TEXT = ('Nothing to restore: the goggles are not in their normal mode. Switch the goggles off and on, '
+                           'connect them and try again.')
+RESTORE_NOTHING_TEXT = 'Nothing to restore: there is no driver change of this program to undo on these goggles.'
+RESTORE_STILL_TEXT = ('Not finished: Windows still uses the driver this program set up. Unplug the goggles, plug them in '
+                      'again and try again.')
+RESTORE_UNLISTED_TEXT = ('Windows does not list the goggles after the change. Connect them again and try again to check.')
+RESTORE_DECLINED_TEXT = 'The Windows confirmation was declined (No), so nothing was changed.'
+RESTORE_NO_ANSWER_TEXT = ('The Windows confirmation got no answer in time and closed by itself, so nothing was changed. '
+                          'Try again and click Yes.')
+RESTORE_UNFINISHED_TEXT = ('The step with administrator rights did not finish in time. Try again to see what changed.')
+RESTORE_NOT_STARTED_TEXT = 'Windows could not start the step with administrator rights, so nothing was changed.'
+RESTORE_FAILED_TEXT = ('Not changed: the step failed (exit code {n}). Unplug the goggles, plug them in again and try again. '
+                       'If it repeats, press "Report a problem".')
+RESTORE_STOPPED_TEXT = ('Stopped. If Windows already started the change, or you still click Yes in its question, the '
+                        'change is made: try again to check.')
+RESTORE_NO_DRIVER_TEXT = ('Done, but Windows has no DJI driver for the goggles now. '
+                          'That driver comes with DJI Assistant 2.')
+UNINSTALL_LATE_TEXT = ('The stop has not finished yet. Keep the cable in and wait for the end message, then switch the '
+                       'goggles off and on before you fly.')      # late = it may still write: no power cut now
+REMOVAL_FORMS = {UNINSTALL_LEFT_TEXT: 'py.texts.uninstall_left', RESTORE_FAILED_TEXT: 'py.texts.restore_failed',
+                 REMOVAL_GONE_TEXT: 'py.texts.removal_gone'}
+FORMS.update(REMOVAL_FORMS)            # the launcher's own words follow the first; the others hold a number, a name
+_KNOWN.update(REMOVAL_FORMS)
+_FORM_RX = tuple((form_rx(en), key, en) for en, key in sorted(FORMS.items(), key=lambda kv: -len(kv[0])))
+_KNOWN.update({RESTORE_NO_DRIVER_TEXT: 'py.texts.restore_no_driver', UNINSTALL_LATE_TEXT: 'py.texts.uninstall_late'})
+_KNOWN.update({UNINSTALL_DONE_TEXT: 'py.texts.uninstall_done', UNINSTALL_STOPPED_TEXT: 'py.texts.uninstall_stopped',
+               RESTORE_DONE_TEXT: 'py.texts.restore_done', RESTORE_NO_GOGGLES_TEXT: 'py.texts.restore_no_goggles',
+               RESTORE_OTHER_MODE_TEXT: 'py.texts.restore_other_mode', RESTORE_NOTHING_TEXT: 'py.texts.restore_nothing',
+               RESTORE_STILL_TEXT: 'py.texts.restore_still', RESTORE_UNLISTED_TEXT: 'py.texts.restore_unlisted',
+               RESTORE_DECLINED_TEXT: 'py.texts.restore_declined',
+               RESTORE_NO_ANSWER_TEXT: 'py.texts.restore_no_answer',
+               RESTORE_UNFINISHED_TEXT: 'py.texts.restore_unfinished',
+               RESTORE_NOT_STARTED_TEXT: 'py.texts.restore_not_started',
+               RESTORE_STOPPED_TEXT: 'py.texts.restore_stopped'})
 
 
 def window_text(text):

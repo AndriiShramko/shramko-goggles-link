@@ -11,7 +11,7 @@ verdict:
   'wall'    - the goggles answer DUML but the activation / ADB step is refused or does not start, so the
               picture path cannot get through on this firmware (DJI closed the way in). Nothing we send helps.
   'unknown' - no finished test report for this firmware yet.
-  'partial' - the goggles answered but the test did not finish for a reason on the tester's side (e.g. a
+  'partial' - the goggles answered, or developer access came on, but nobody has reached the picture yet (e.g. a
               missing PC driver), so it is neither a confirmed picture nor a confirmed wall.
 
 AGPL-3.0-or-later.
@@ -32,8 +32,9 @@ FIRMWARE = {
                    'One community report: ADB activation and the PC picture work with the N3 test build '
                    '(~47-49 fps on the 50 fps path).',
                    _issue(293)),
-    '01.00.0500': ('wall',
-                   'The command channel the activation needs does not start on this and older builds.',
+    '01.00.0500': ('partial',      # up to 1.10.3 this row said that nothing starts here; #7, 10.12.2026, Timon-sys
+                   'One owner switched developer access on with a test build (driver libusb0). Nobody has tried the '
+                   'picture yet.',
                    _issue(7)),
     '01.00.0600': ('partial',
                    'The goggles answered, but the test did not finish because a driver was missing on the '
@@ -51,9 +52,6 @@ FIRMWARE = {
                    'through on this firmware.',
                    _issue(309)),
 }
-
-# Firmware older than this N3 series number does not start the activation command channel at all.
-OLDEST_WORKING = '01.00.0600'
 
 VERDICTS = ('picture', 'wall', 'partial', 'unknown')
 
@@ -108,6 +106,10 @@ def picture_firmwares():
 # tells us the number (console --n3-firmware=, or the window's firmware pick) and the gate
 # runs on that before anything is sent.
 GATE_DOC = 'docs/n3-firmware.md'
+# What the refusal adds for 01.00.0500, here and in the window (gui/goggles.py): the gate stays shut, the record is right
+ACCESS_ONLY_FIRMWARE = '01.00.0500'
+ACCESS_ONLY_TEXT = ('On 01.00.0500 one owner has switched developer access on; nobody has tried the picture there '
+                    'yet.')
 
 
 def allowed_firmwares():
@@ -140,6 +142,8 @@ def gate_refusal(fw):
             'user on 01.00.1100 (bug B-063) and nobody has confirmed it is safe on this firmware. It '
             'runs only on %s, where a user got the picture. How to check or roll back your firmware: %s'
             % (fw, allowed, GATE_DOC))
+    if canonical(fw) == ACCESS_ONLY_FIRMWARE:
+        text += '\n' + ACCESS_ONLY_TEXT
     return text + (' ' + DOWNGRADE_TEXT if needs_downgrade(fw) else '')
 
 

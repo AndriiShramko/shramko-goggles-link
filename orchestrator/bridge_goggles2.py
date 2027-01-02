@@ -61,6 +61,7 @@ import _paths
 import device_profiles
 import duml
 import bridge_intel
+import ffmpeg_copy
 import integra_native
 import screen_region
 
@@ -1127,8 +1128,12 @@ def x264_stream(settings):
 
 
 def stream_rate(settings):
-    """(fps, Mbps) that go to the goggles: the processor's chosen rate, else the settings' own (review Delta 3 E4)."""
-    return x264_stream(settings) if is_x264(settings) or is_intel(settings) else (int(settings.fps), int(settings.bitrate_mbps))
+    """(fps, Mbps) that go to the goggles: the processor's chosen rate, else the settings' own (review Delta 3 E4). With
+    Intel's held pictures (is_held) the average: x264_stream() is its peak there."""
+    if not (is_x264(settings) or is_intel(settings)):
+        return int(settings.fps), int(settings.bitrate_mbps)
+    fps, mbps = x264_stream(settings)
+    return fps, bridge_intel.average_mbps(mbps) if is_held(settings) else mbps
 
 
 def x264_forced(environ=None):
@@ -1457,13 +1462,27 @@ def is_intel(settings):
     return getattr(settings, 'intel', False) is True
 
 
-def intel_args(fps=X264_FPS, mbps=X264_MBPS):
-    return bridge_intel.encoder_args(fps, mbps, BRIDGE_VBV_BITS[X264_FPS], x264_keyframe_expr(fps))
+def is_held(settings):
+    """Lane 1103-intel-size: True for Intel settings whose pictures are held down (the second try). The mark is on the
+    settings, so every ffmpeg of the run (start, capture restart, reconnect) gets it from the one bridge_command()."""
+    return is_intel(settings) and getattr(settings, 'held', False) is True
+
+
+def intel_args(fps=X264_FPS, mbps=X264_MBPS, held=False):
+    return bridge_intel.encoder_args(fps, mbps, BRIDGE_VBV_BITS[X264_FPS], x264_keyframe_expr(fps), held)
+
+
+INTEL_AGAIN_LOG = ('bridge path: %s is refused by that test: %s. One more test with its pictures held down: %d fps, %d Mbps on '
+                   'average and %d at most, %s bytes asked for as the largest picture')
+INTEL_HELD_LOG = 'bridge path: %s passed with its pictures held down: the session uses these settings'
+INTEL_PICTURES_LOG = 'bridge path: pictures of that test, counted from 0 (the first %d start the encoder, no delay counted): %s'
 
 
 def intel_instead(up, opts, dll, ffmpeg, s, cards, mode, run, log_only, log_path, stopped=None):
     """(settings, its test) of Intel Quick Sync instead of the processor's `s`, or None: only with an Intel card, when it
-    encodes this screen, and when it is not slower than the processor in rate and in delay (bridge_intel.better)."""
+    encodes this screen, and when it is not slower than the processor in rate and in delay (bridge_intel.better). Refused
+    for the size of a picture (bridge_intel.second_try), it gets one more delay test with held
+    pictures (B-139); better() and its limits are the same, and the session runs the arguments that passed."""
     if not any(vendor == 'intel' for _, vendor in cards):
         return None
     stopped = stopped or (lambda: False)
@@ -1471,14 +1490,28 @@ def intel_instead(up, opts, dll, ffmpeg, s, cards, mode, run, log_only, log_path
     def no(why):
         log_only('bridge path: %s is not used: %s' % (bridge_intel.NAME, why))
     q = intel_settings(up, opts, dll, ffmpeg, s.capture)
-    try:
-        check_settings(up, q, mode)
-    except BridgeError as e:
-        return no(e)
-    t = prewarm_encoder(up, q, mode, run=run, log_file=Path(log_path).with_name('%s.prewarm-intel.log' % Path(log_path).stem))
-    if not t['ok']:
-        log_test_output(t, 0, {}, log_only)
-        return no('its test failed')
+
+    def one_picture(log_name):            # the session's own command once: (its test, '' or why not)
+        try:
+            check_settings(up, q, mode)
+        except BridgeError as e:
+            return None, e
+        t = prewarm_encoder(up, q, mode, run=run, log_file=Path(log_path).with_name(
+            '%s.%s.log' % (Path(log_path).stem, log_name)))
+        if not t['ok']:
+            log_test_output(t, 0, {}, log_only)
+        return t, '' if t['ok'] else 'its test failed'
+
+    def measure():                        # the arguments it measures are kept: check_settings() asks the command for them
+        args = intel_args(*x264_stream(q), held=is_held(q))
+        object.__setattr__(q, 'tested', tuple(args))
+        return bridge_intel.delay(ffmpeg, args, mine['fps'], made, stopped=stopped)
+
+    def numbers(delay):
+        return '%s at %d fps %s' % (bridge_intel.NAME, mine['fps'], bridge_intel.words(delay))
+    t, why = one_picture('prewarm-intel')
+    if why:
+        return no(why)
     fps, mbps = x264_stream(s)
     ms = x264_speed(ffmpeg, q.bitrate_mbps, args=intel_args(X264_FPS, q.bitrate_mbps))
     object.__setattr__(q, 'x264_fps', x264_rate(ms, opts.get('fps')))
@@ -1486,14 +1519,38 @@ def intel_instead(up, opts, dll, ffmpeg, s, cards, mode, run, log_only, log_path
     if mine['fps'] >= fps:                # the delay is measured only where the rate leaves a choice
         made = bridge_intel.made_pictures(ffmpeg, X264_TEST_SOURCE)
         theirs['delay'] = bridge_intel.delay(ffmpeg, x264_encoder_args(fps, mbps), fps, made, stopped=stopped)
-        mine['delay'] = bridge_intel.delay(ffmpeg, intel_args(*x264_stream(q)), mine['fps'], made, stopped=stopped)
-        log_only('bridge path: from picture to encoded picture: %s at %d fps %s; the processor at %d fps %s'
-                 % (bridge_intel.NAME, mine['fps'], bridge_intel.words(mine['delay']), fps, bridge_intel.words(theirs['delay'])))
+        mine['delay'] = measure()
+        log_only('bridge path: from picture to encoded picture: %s; the processor at %d fps %s'
+                 % (numbers(mine['delay']), fps, bridge_intel.words(theirs['delay'])))
+        log_only(INTEL_PICTURES_LOG % (bridge_intel.SKIP, '%s %s; the processor %s' % (
+            bridge_intel.NAME, bridge_intel.picture_words(mine['delay']), bridge_intel.picture_words(theirs['delay']))))
     if stopped():
         raise BridgeError(PREWARM_STOPPED_TEXT)
     why = bridge_intel.better(mine, theirs, MAX_FRAME_BYTES)
+    if bridge_intel.second_try(mine, theirs, MAX_FRAME_BYTES):
+        object.__setattr__(q, 'held', True)
+        args = intel_args(*x264_stream(q), held=True)
+        log_only(INTEL_AGAIN_LOG % ((bridge_intel.NAME, why) + stream_rate(q)
+                                    + (x264_stream(q)[1], args[args.index('-max_frame_size') + 1])))
+        mine['delay'] = measure()
+        log_only('bridge path: from picture to encoded picture, held down: %s' % numbers(mine['delay']))
+        log_only(INTEL_PICTURES_LOG % (bridge_intel.SKIP, '%s %s' % (
+            bridge_intel.NAME, bridge_intel.picture_words(mine['delay']))))
+        if stopped():
+            raise BridgeError(PREWARM_STOPPED_TEXT)
+        why = bridge_intel.better(mine, theirs, MAX_FRAME_BYTES)
+        if not why:                       # stage C: nothing goes to the goggles before their own command encoded here
+            t, why = one_picture('prewarm-intel-held')
+            if stopped():
+                raise BridgeError(PREWARM_STOPPED_TEXT)
     if why:
         return no(why)
+    try:
+        check_settings(up, q, mode)       # again: only now the command has its rate and its tested arguments
+    except BridgeError as e:
+        return no(e)
+    if is_held(q):
+        log_only(INTEL_HELD_LOG % bridge_intel.NAME)
     t['encoder'] = encoder_name(q)
     return q, t
 
@@ -1525,6 +1582,17 @@ def x264_advice(tries, cards, dlls):
 def encoder_word(settings):
     """The encoder's short name in the plan line and the engine's 'starting' row."""
     return X264 if is_x264(settings) else bridge_intel.WORD if is_intel(settings) else settings.encoder
+
+
+def settings_words(settings):
+    """`settings` for the run log. The processor and Intel run in goggles-bridge's AMF command (X264_BASE), so its own
+    text says amf at 60 fps for them: here the encoder and the rate that really run (B-139)."""
+    text = str(settings)
+    if is_x264(settings) or is_intel(settings):
+        fps, mbps = stream_rate(settings)
+        for name, value in (('encoder', encoder_word(settings)), ('fps', fps), ('bitrate_mbps', mbps)):
+            text = re.sub(r'\b%s=[^,)]*' % name, '%s=%r' % (name, value), text, count=1)
+    return text
 
 
 def encoder_name(settings):
@@ -1639,7 +1707,7 @@ def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=su
             if faster is not None:        # lane 187-small: Intel graphics, not slower than the processor on this PC
                 s, t = faster
                 tries.append(t)
-            say((X264_TEXT if faster is None else INTEL_TEXT) % x264_stream(s) + words)
+            say((X264_TEXT if faster is None else INTEL_TEXT) % stream_rate(s) + words)
         elif is_intel(s):                 # the person's --encoder=qsv
             object.__setattr__(s, 'x264_fps', x264_rate(x264_speed(ffmpeg, s.bitrate_mbps, args=intel_args(
                 X264_FPS, s.bitrate_mbps)), opts.get('fps')))
@@ -1770,7 +1838,7 @@ def bridge_command(cmd, settings, mode='new', native=False):
         i = out.index('-c:v')             # the encoder's own part ends where the stream's output begins
         end = min(out.index(o, i) for o in ('-bsf:v', '-thread_queue_size', '-frames:v', '-f') if o in out[i:])
         fps, mbps = x264_stream(settings)
-        out[i:end] = intel_args(fps, mbps) if intel else x264_encoder_args(fps, mbps)
+        out[i:end] = intel_args(fps, mbps, held=is_held(settings)) if intel else x264_encoder_args(fps, mbps)
         if fps != int(settings.fps):
             out = x264_capture_rate(out, int(settings.fps), fps)
     if intel:
@@ -1923,6 +1991,9 @@ def check_settings(up, settings, mode='new', native=False):
     elif is_intel(settings):
         if option('-c:v') != bridge_intel.QSV or option('-force_key_frames') != x264_keyframe_expr(x264_stream(settings)[0]):
             problems.append('not the Intel command of this path')
+        tested = list(getattr(settings, 'tested', None) or ())      # the delay test of intel_instead(); none with --encoder=qsv
+        if tested and (option('-c:v') is None or cmd[cmd.index('-c:v'):][:len(tested)] != tested):
+            problems.append('not the Intel arguments that were tested')
         if '-filter_complex' not in cmd or option('-async_depth') != '1':
             problems.append('pictures can wait in front of the encoder')
     elif not any(c in ('h264_nvenc', 'h264_amf') for c in cmd):
@@ -3295,6 +3366,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
 
     def start_encoder(cmd, *a, **kw):     # the engine starts every ffmpeg through this: the edited command runs
         cmd = bridge_command(cmd, settings, mode, bool(native and native.ok))
+        if not simulated:                 # B-142: which FFmpeg and which matrix, for the person's report
+            log_only('bridge path: %s' % ffmpeg_copy.log_line(cmd))
         import capture_pace               # lane 187: only a chain that try_even_capture tried is paced
         cmd, pace = capture_pace.session_command(cmd, probe=False)
         if pace:
@@ -3399,7 +3472,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
                encoder_word(settings), 'Reads the identity first; only ZV900 / ZV901 get the picture.'))
         log_only('bridge path: device %s (%s) port %s; goggles-bridge %s at %s; encoder %s, settings %s; log %s'
                  % (dev.get('bus_name'), dev.get('instance_id'), dev.get('port'), upstream_commit(up.root), up.root,
-                    encoder_word(settings), settings, log_path))
+                    encoder_word(settings), settings_words(settings), log_path))
         engine = holder['engine'] = up.engine.BridgeEngine(settings, log_path, **kw)
     except BaseException:                 # the encoder test failed or was stopped: the handler goes with the run
         stop.set()

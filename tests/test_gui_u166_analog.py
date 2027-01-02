@@ -23,7 +23,7 @@ ANALOG = 'https://github.com/AndriiShramko/shramko-analog-fpv-link'
 EN = json.loads((UI / 'i18n' / 'en.json').read_text(encoding='utf-8'))
 # the window languages whose analog texts this file checks; a new gui/ui/i18n/<code>.json is added here on purpose
 WINDOW_LANGS = {'en', 'fr', 'hu', 'pl', 'ru', 'tr', 'uk', 'zh-Hans', 'es', 'id', 'de', 'it', 'pt-BR', 'nl', 'cs', 'hi'}
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = Path(__file__).resolve().parent / 'u166_analog_fake_api.js'
 MONTHS = 'january|february|march|april|june|july|august|september|october|november|december'
 # a promise of a time or of a working build: the lead's honesty rule for this panel
@@ -190,7 +190,7 @@ def edge(tmp_path, shot=None, png=None, size=(1280, 800)):
 
 def test_in_the_window_the_button_shows_everywhere_and_the_drawer_opens_closes_and_has_one_link_out(tmp_path):
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     out = edge(tmp_path)
     assert out['sideCount'] == 1 and out['mobCount'] == 1, out
     disc = out['discord']                                          # the Discord button: same place, one press
@@ -213,6 +213,8 @@ def test_in_the_window_the_button_shows_everywhere_and_the_drawer_opens_closes_a
     # address, once, and nothing goes through community.open
     assert out['doorCount'] == 0 and out['mediaCount'] == 0, out
     # 171-multi-panel: open() gets the row chosen on the Goggles screen (none chosen in the fake: null)
-    assert out['analogCalls'][0] == ['open', None] and out['analogCalls'].count(['more']) == 1, out['analogCalls']
+    # 1.10.4: before it the window's one question at its start (a run that another window left)
+    assert out['analogCalls'][:2] == [['snapshot'], ['open', None]] and out['analogCalls'].count(['snapshot']) == 1, out
+    assert out['analogCalls'].count(['more']) == 1, out['analogCalls']
     assert out['moreShown'] and out['opened'] == [], out
     assert out['msg'] == '' and out['helpMsg'] == '' and out['windowStayed'] is True, out

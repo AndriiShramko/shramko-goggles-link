@@ -27,7 +27,7 @@ STATUS = 'https://drony-bydgoszcz.flyreelstudio.eu/api/fund/status'
 KEYS = ('shell.support', 'shell.support_title', 'shell.fund_line', 'community.support_title',
         'community.support_what', 'community.support_how', 'community.fund_balance')
 LANGS = sorted((UI / 'i18n').glob('*.json'))
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = Path(__file__).resolve().parent / 'u180_fund_fake_api.js'
 # the answer of the site (api/server.py fund_status, shape of 17.12.2026): rows without names, never read here
 LIVE = {'ok': True, 'state': 'live', 'slug': 'shramko-goggles-link', 'url': OC, 'name': 'Shramko Goggles Link',
@@ -331,11 +331,14 @@ def edge(tmp_path, fund, shot=None, png=None, size=(1280, 860)):
 # What the window asked of Python at its start before 1.8.0 (measured on train-180 b29d1f9 with this harness);
 # lead 39 (F4): 1.8.0 adds none; community.fund is asked on the Community screen (or a Support button), like the feed.
 START_BEFORE = {'home.get_settings', 'home.status', 'update.state', 'goggles.devices'}
+# 1.10.4, lane window-log: one more, on purpose. A run of the analog package that another window left may still need the
+# goggles on, so the window asks at once. It reads this program's memory and the run's log on this PC: no adb, no USB.
+START_1103 = {'analog.snapshot'}
 
 
 def _need_edge():
     if not Path(EDGE).exists():
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
 
 
 def test_in_the_window_a_valid_answer_shows_the_line_and_both_buttons_open_support(tmp_path):
@@ -350,7 +353,8 @@ def test_in_the_window_a_valid_answer_shows_the_line_and_both_buttons_open_suppo
                                     'elements': 0}, out
     assert out['support'] == ['header', 'community'] and out['barMsg'] == '' and out['windowStayed'], out
     start = [c for c in out['start'] if not c.endswith('?')]
-    assert set(start) == START_BEFORE, start                       # lead 39 (F4): the start asks nothing new
+    assert set(start) == START_BEFORE | START_1103, start           # lead 39 (F4): the start asks nothing else
+    assert start.count('analog.snapshot') == 1, start
     assert not [c for c in start if c.startswith('community.')], start
     assert out['after'].count('community.fund') == 1, out['after']   # Community asks once; Support asks no more
 

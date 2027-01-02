@@ -57,7 +57,8 @@ class UpdateApi(js.UpdateApi):
     def __init__(self, session, emit, version=None, page=None, notice=None, state_path=None, opener=None, log=None):
         sl = _launcher()
         self._session, self._emit = session, emit
-        self._version = str(version if version is not None else getattr(sl, '__version__', '') or '')
+        running = getattr(sl, 'running_version', None)          # 1.10.4: with the build of an early version or a copy
+        self._version = str(version if version is not None else running() if running else '')
         self._notice = notice if notice is not None else notice_module()
         self._page = page or getattr(sl, 'PAGE', '') or getattr(self._notice, 'DEFAULT_PAGE', '')
         self._state_path = state_path
@@ -106,7 +107,7 @@ class UpdateApi(js.UpdateApi):
         try:
             st = un.load_state(self._path())          # missing / corrupt / too big = fresh state; the feed re-checked
             feed = st.get('feed')
-            if not feed or un.version_tuple(self._version) is None:
+            if not feed or un.running_tuple(self._version)[0] is None:
                 return js.ok(**out)
             latest = feed['latest']
             out.update(latest=latest, fixed=list(feed['fixed']))
@@ -128,7 +129,7 @@ class UpdateApi(js.UpdateApi):
     def open(self, where):
         if not isinstance(where, str) or where not in js.UPDATE_WHERE or not self._page:
             return js.fail('unknown', tr('py.link.unknown', UNKNOWN_TEXT))
-        url = utm.tag(self._page, CAMPAIGN, where, version=self._version)
+        url = utm.tag(self._page, CAMPAIGN, where, version=self._version.partition('-')[0])
         try:
             opened = self._open(url)
         except Exception:  # noqa: BLE001

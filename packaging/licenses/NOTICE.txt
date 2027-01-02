@@ -45,3 +45,9 @@ they are used here only to say which goggles this tool works with.
 
 The installer also carries ffmpeg (GPL, separate program) and Android Platform-Tools (adb); their
 licence texts are in the licenses/ folder of the installation.
+
+The ffmpeg 9.1 in the installer is the published one, not changed. For DJI Goggles 3 with an NVIDIA card and a 1920x1080
+screen the program makes a copy of it on your PC and changes one constant there: libavcodec/nvenc.c, line 1170,
+AVCOL_SPC_BT470BG to AVCOL_SPC_BT709 (change by the Shramko Goggles Link project, 2026-12-31). The copy stays under the
+GNU GPL version 3. Source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz with packaging/ffmpeg_bt709.patch; details in
+packaging/licenses/ffmpeg-SOURCE.txt (licenses/ffmpeg-SOURCE.txt in the installation).

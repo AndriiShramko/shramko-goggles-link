@@ -12,6 +12,8 @@ as "contract N"): `docs/wip/archive/00-common-trains-1.3-1.7.md`; read it only f
    the kernel in the cpuacct pseudo-filesystem: nothing is stored, it ends at power-off). Only that file,
    only its own pid, only when `/proc/mounts` shows `/acct` as a `cgroup` mount with `cpuacct`, never a
    file creation. It is not a precedent for any other write.
+   Since B-133 our removal also deletes the two state files our receiver itself writes, `/data/.natartos_status` and
+   `/data/.natartos_bootcount` (only when nothing foreign is in the folder), and nothing else outside our folders.
 2. Service mode (`cmd_id 0x64`) only for a device whose identity is `zv902` (Goggles 3). The model is
    decided before any DUML packet: from Windows PnP data (bus name, instance id, interface layout) or
    USB descriptors on macOS/Linux. The Goggles 3 handshake (`duml.enable_plan`: `00/01`, `00/51`,

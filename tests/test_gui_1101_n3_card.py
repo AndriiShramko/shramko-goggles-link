@@ -24,7 +24,7 @@ import pytest
 UI = Path(__file__).resolve().parents[1] / 'gui' / 'ui'
 FAKE = Path(__file__).resolve().parent / 'u1101_n3_fake_api.js'
 LANGS = sorted((UI / 'i18n').glob('*.json'))
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 MAIN = {'id': '0', 'name': 'LG ULTRAGEAR', 'width': 2560, 'height': 1440, 'refresh': 144, 'adapter': 'GTX 970', 'primary': True}
 SIDE = {'id': '1', 'name': '\\\\.\\DISPLAY2', 'width': 1920, 'height': 1080, 'refresh': 60, 'adapter': 'GTX 970', 'primary': False}
 
@@ -88,7 +88,7 @@ def test_no_english_n3_text_of_the_window_says_not_supported():
 
 def _window(tmp_path, monitors, pick=''):
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     ui = tmp_path / 'ui'
     shutil.copytree(UI, ui)
     shutil.copy(FAKE, ui / 'fake.js')

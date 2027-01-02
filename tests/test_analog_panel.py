@@ -27,7 +27,7 @@ SRC = SHELL.read_text(encoding='utf-8')
 PANEL = SRC[SRC.index('<div class="anawrap" id="analog" hidden>'):SRC.index('<!-- i18n-en:begin -->')]
 SCRIPT = SRC[SRC.index('  // ---- lane 171-analog (1.7.1): the Analog FPV panel.'):
              SRC.index('  // 1.6.8: the Analog FPV item of Being built now')]
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 FAKE = HERE / 'analog_panel_fake_api.js'
 REMOVED = ('shell.analog_status', 'shell.analog_title', 'shell.analog_what', 'shell.analog_honest', 'shell.analog_now',
            'shell.analog_r1', 'shell.analog_r2', 'shell.analog_r3', 'shell.analog_line', 'shell.analog_help',
@@ -221,7 +221,7 @@ def test_the_keep_card_comes_first_and_try_follows_as_the_plain_second_choice():
 def test_in_a_680px_window_keep_is_first_and_install_is_in_view_without_scrolling(tmp_path):
     # T17-4: at most the consent box and one button to the permanent install, both in view in a 680 px window
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     news = _bare_api(_builtin_view(tmp_path / 'ch'), [])._news()
     ready = next(c for c in A2 if c['name'] == 'main fw, nothing installed')
     got = _edge(tmp_path, [{'name': ready['name'], 'snap': _snap(ready, news)}], '1100,680')['cases'][0]
@@ -233,7 +233,7 @@ def test_in_a_680px_window_keep_is_first_and_install_is_in_view_without_scrollin
 
 def test_in_the_window_each_a2_row_shows_its_text_and_at_most_its_one_primary_button(tmp_path):
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     news = _bare_api(_builtin_view(tmp_path / 'ch'), [])._news()
     out = _edge(tmp_path, [{'name': c['name'], 'snap': _snap(c, news)} for c in A2])
     assert len(out['cases']) == len(A2) == 37        # 171-multi-panel: + 4 rows of the goggles choice

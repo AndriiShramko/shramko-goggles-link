@@ -9,11 +9,12 @@
 # gui/recv/source.py changes in the same commit, after review.
 #
 # Dynamic on purpose: -static builds run on the goggles fail with "executable's TLS segment is underaligned".
-#   NDKBIN = the NDK's llvm bin folder (default: C:/dev/_tools/android-ndk-r26d, the NDK the pin is known for)
+#   NDKBIN = the llvm bin folder of your Android NDK r26d (the NDK the pin is known for), no default
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
-NDKBIN="${NDKBIN:-/c/dev/_tools/android-ndk-r26d/toolchains/llvm/prebuilt/windows-x86_64/bin}"
+NDKBIN="${NDKBIN:-}"
+[ -n "$NDKBIN" ] || { echo "build: set NDKBIN to the bin folder of your Android NDK r26d (<NDK>/toolchains/llvm/prebuilt/windows-x86_64/bin)" >&2; exit 1; }
 CLANG="$NDKBIN/aarch64-linux-android24-clang.cmd"
 [ -x "$CLANG" ] || [ -f "$CLANG" ] || CLANG="$NDKBIN/aarch64-linux-android24-clang"
 [ -f "$CLANG" ] || { echo "build: no aarch64-linux-android24-clang in $NDKBIN (Android NDK r26d)" >&2; exit 1; }

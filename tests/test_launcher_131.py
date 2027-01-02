@@ -6,6 +6,7 @@ must exit with rc 3 before any call to Adb, find_adb, reach_service_mode, restor
 import builtins
 import functools
 import itertools
+import os
 import sys
 import types
 from pathlib import Path
@@ -397,3 +398,143 @@ def test_update_check_failure_is_only_logged(rig):
     rig.monkeypatch.setattr(sl, 'log_only', log.append)
     REAL_UPDATE_HOOK([])
     assert any('update check: start hook failed' in t for t in log)
+
+
+# -- 1.10.4: the elevated copy of --restore-usb runs while the copy that asked holds the one-copy guard ------------------
+ELEVATED = ['--restore-usb-elevated']
+
+
+@pytest.fixture
+def elevated(monkeypatch):
+    """The real restore_usb() of both copies, a PC with one goggles interface on WinUSB: (run(argv), what happened)."""
+    import winpnp
+    node = {'id': 'USB\\VID_2CA3&PID_0020&MI_04\\X', 'mi': 4, 'service': 'WINUSB'}
+    seen = types.SimpleNamespace(admin=False, assistant=[], pnputil=[], asked=[], guard=[], out=[], in_child=False,
+                                 opened_meanwhile=[], child_goggles=None)
+    monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    monkeypatch.setitem(winpnp.SELECT, 'bus_name', None)
+    monkeypatch.setattr(sl, 'start_log', lambda: None)
+    monkeypatch.setattr(sl, 'log_only', lambda text: None)
+    monkeypatch.setattr(sl, 'say', lambda text='': seen.out.append(text))
+    monkeypatch.setattr(sl, 'cli_console', lambda: None)
+    monkeypatch.setattr(builtins, 'input', _forbidden_input)
+    monkeypatch.setattr(sl.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda *a, **k: [dict(node)])
+    monkeypatch.setattr(winpnp, 'is_admin', lambda: seen.admin)
+    monkeypatch.setattr(winpnp, 'dji_assistant_processes', lambda: list(seen.assistant))
+
+    def pnputil(cmd, **kw):
+        assert seen.admin, 'pnputil without administrator rights'
+        seen.pnputil.append(cmd[1])
+        node['service'] = 'usbccgp'
+        return types.SimpleNamespace(returncode=0, stdout=b'', stderr=b'')
+    monkeypatch.setattr(sl.subprocess, 'run', pnputil)
+
+    def acquire(*a, **k):                       # the kernel object: taken by the first copy, refused to the second
+        seen.guard.append(seen.in_child)
+        return None if seen.in_child else FakeGuard()
+    monkeypatch.setattr(instance_guard, 'acquire', acquire)
+
+    def run(argv):
+        with pytest.raises(SystemExit) as e:
+            sl.main(list(argv))
+        return e.value.code
+
+    def run_elevated(args, wait_s=120, cancel=None):
+        seen.asked.append(list(args))
+        assert not seen.in_child, 'the hidden copy asked Windows again'
+        seen.in_child, was = True, seen.admin
+        seen.admin = True
+        chosen = os.environ.pop('SHRAMKO_GOGGLES', None)       # Windows gives the elevated copy a fresh environment
+        seen.assistant = seen.assistant or seen.opened_meanwhile
+        try:
+            code = run(args)
+            seen.child_goggles = os.environ.pop('SHRAMKO_GOGGLES', None)
+            return code
+        finally:
+            seen.in_child, seen.admin = False, was
+            if chosen is not None:
+                os.environ['SHRAMKO_GOGGLES'] = chosen
+    monkeypatch.setattr(winpnp, 'run_elevated', run_elevated)
+    return run, seen
+
+
+def test_restore_usb_without_admin_rights_really_restores(elevated):
+    run, seen = elevated
+    assert run(['--restore-usb']) == 0
+    assert seen.asked == [ELEVATED] and seen.guard == [False]              # the hidden copy never asks for the guard
+    assert seen.pnputil == ['/remove-device', '/scan-devices']
+    assert any(line.startswith('Restored: ') for line in seen.out)
+    assert 'Done. DJI Assistant 2 can use the goggles again.' in seen.out
+
+
+def test_the_elevated_restore_does_nothing_while_the_assistant_runs(elevated):
+    run, seen = elevated
+    seen.admin, seen.in_child, seen.assistant = True, True, [(7, 'DJI Assistant 2.exe')]
+    assert run(ELEVATED) == sl.ASSISTANT_OPEN_RC and seen.pnputil == []
+
+
+def test_the_elevated_restore_works_on_the_goggles_the_person_chose(elevated):
+    run, seen = elevated
+    assert run(['--restore-usb', '--goggles', 'Goggles Integra-B']) == 0
+    assert seen.asked == [ELEVATED + ['--goggles', 'Goggles Integra-B']] and seen.child_goggles == 'Goggles Integra-B'
+    seen.asked.clear()
+    os.environ.pop('SHRAMKO_GOGGLES', None)
+
+
+def test_the_assistant_opened_while_windows_asks_is_named_and_nothing_is_changed(elevated):
+    run, seen = elevated
+    seen.opened_meanwhile = [(7, 'DJI Assistant 2.exe')]
+    with pytest.raises(sl.AssistantOpen) as e:
+        sl.main(['--restore-usb'])
+    assert str(e.value) == sl.ASSISTANT_OPEN_TEXT and seen.pnputil == []
+    assert not any('Unplug' in line or line.startswith('Not changed') for line in seen.out)
+
+
+@pytest.mark.parametrize('extra', [['--goggles'], ['--goggles', 'a', 'b'], ['--uninstall', 'x'], ['--cli']])
+def test_the_elevated_restore_takes_no_other_command_line(elevated, extra):
+    run, seen = elevated
+    seen.admin = True
+    run(ELEVATED + extra)
+    assert seen.pnputil == []
+
+
+def test_windows_tools_are_started_by_their_full_path():
+    import winpnp
+    path = winpnp.system_tool('pnputil.exe')
+    assert path.lower().replace('/', '\\').endswith('\\system32\\pnputil.exe') and path[1:2] == ':'
+    for f in ('shramko_goggles_link.py', 'orchestrator/winpnp.py'):
+        assert "['pnputil'" not in (Path(sl.__file__).parent / f).read_text('utf-8')
+
+
+def test_the_elevated_restore_without_the_rights_changes_nothing_and_never_asks_again(elevated):
+    run, seen = elevated
+    assert run(ELEVATED) == 1
+    assert seen.pnputil == [] and seen.asked == []
+
+
+def test_the_elevated_restore_is_not_an_option_for_people():
+    assert sl.check_argv(ELEVATED) == ELEVATED[0] and ELEVATED[0] not in sl.usage()
+    assert sl.is_elevated_copy(ELEVATED) and sl.is_elevated_copy(['--bind-winusb', 'x', 'y', 'z'])
+    assert not sl.is_elevated_copy([]) and not sl.is_elevated_copy(['--restore-usb'])
+
+
+@pytest.mark.parametrize('argv, asked', [(ELEVATED, 0), (ELEVATED + ['--goggles', 'Goggles Integra-B'], 0), (['--restore-usb'], 1)])
+def test_only_a_person_at_the_console_is_asked_for_enter_when_the_assistant_is_open(monkeypatch, argv, asked):
+    pressed = []
+    monkeypatch.setattr(sl.sys, 'argv', ['shramko_goggles_link.py'] + argv)
+    monkeypatch.setattr(sl, '_console_read', lambda: True)
+    monkeypatch.setattr(sl, '_press_enter', lambda *a: pressed.append(1))
+    monkeypatch.setattr(sl, '_stop_bundled_adb', lambda: None)
+    monkeypatch.setattr(sl, 'LOG', dict(sl.LOG, path=None))
+    sl._run_end(sl.ASSISTANT_OPEN_RC)
+    assert len(pressed) == asked
+
+
+def test_the_console_says_it_too_when_windows_has_no_dji_driver(elevated, monkeypatch):
+    import winpnp
+    run, seen = elevated
+    seen.admin = False
+    monkeypatch.setattr(sl, 'restore_after_lines', lambda nodes, after: ['Restored: X is no longer on WinUSB (driver now: none).'])
+    assert run(['--restore-usb']) == 0
+    assert sl.RESTORE_NO_DRIVER in '\n'.join(seen.out) and winpnp.system_tool('x.exe').endswith('x.exe')

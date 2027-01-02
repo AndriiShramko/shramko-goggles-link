@@ -42,6 +42,20 @@ before forcing `--encoder h264_videotoolbox`.
 The first time you stream your actual desktop, grant **Screen Recording** permission:
 System Settings → Privacy & Security → Screen Recording → enable Terminal (or Goggles).
 
+## Before the first start: one setting on the goggles
+
+One of these two must be on, or the goggles are on USB and never answer the Mac:
+
+- **OTG Wired Connection to Computer** (on the goggles: *Settings → About*, near the end of the list), or
+- **Wireless Streaming**, with the goggles joined to a Wi-Fi network.
+
+Set it with the USB cable unplugged: DJI greys the OTG setting out while the cable is in. The goggles keep it when they
+are switched off. An owner found this on Goggles 3 with firmware `01.00.1600` ([#154](https://github.com/AndriiShramko/shramko-goggles-link/issues/154)):
+with both off nothing came for days, with one of them on everything started. We have not checked it on our own goggles.
+
+**DJI Goggles N3?** They get the picture from Windows today; the way from a Mac is still being worked on
+([#7](https://github.com/AndriiShramko/shramko-goggles-link/issues/7)).
+
 ## Use it
 
 1. Plug the goggles into the Mac, **then power them on**.
@@ -69,11 +83,25 @@ To keep the app handy, drag `Goggles.app` to your Applications folder or Dock.
 .venv/bin/python mac/goggles_link_mac.py --uninstall      # remove the receiver files from the goggles, no stream
 ```
 
-`--uninstall` needs the goggles on and connected. When it has finished, switch them off and on: that ends service mode.
-Up to 1.8.6 this launcher did not know the option and set the goggles up for a picture instead (#436).
+## Remove our files from the goggles
+
+In the [Mac app](../mac-app/README.md#remove-our-files-from-the-goggles) it is one menu item. From the Terminal:
+
+1. Stop the picture and close the app, so that only one copy runs. Quit DJI Assistant 2.
+2. Plug the goggles into the Mac, then switch them on.
+3. In the folder of this repository, after `bash mac/setup.sh`, run
+   `.venv/bin/python mac/goggles_link_mac.py --uninstall`
+4. Wait for "Uninstall finished: the receiver files were removed from the goggles." Leave the cable in until then.
+5. Switch the goggles off and on. That ends service mode.
+
+It removes the files of this program and nothing of other programs. If it stops with another message, the files may still be
+there: switch the goggles off and on and run it again. Up to 1.8.6 this launcher did not know `--uninstall` and set the
+goggles up for a picture instead ([#436](https://github.com/AndriiShramko/shramko-goggles-link/issues/436)), so an older copy
+or package cannot do it.
 
 ## Troubleshooting
 
+- **The goggles are on USB but never answer**: see [the setting on the goggles](#before-the-first-start-one-setting-on-the-goggles).
 - **No goggles detected / not on USB** — use a *data* cable, plug in *then* power on, try a
   different port, avoid hubs. On Apple Silicon, approve the USB accessory if macOS asks.
 - **Frozen image in the goggles** — click **Stop** (or quit the app); it tells the goggles to

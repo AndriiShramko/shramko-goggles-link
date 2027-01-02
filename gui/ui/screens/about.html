@@ -32,6 +32,7 @@
   <div id="ab-progress" hidden></div>
   <p class="text" id="ab-text"></p>
   <p class="text" id="ab-people" hidden></p>
+  <div class="text" id="ab-parts" hidden><b data-i18n="about.parts_title">Which versions our goggles parts match</b><div id="ab-parts-list"></div></div>
   <p class="ai-line" id="ab-ai-agent" hidden><span data-i18n="about.ai_agent_line">Want to add a feature? Help with your own AI agent.</span> <button class="ai-link" id="ab-ai-link" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="shell.start_here">Start here</span></button></p>
 </div>
 <div class="card" id="ab-stats">
@@ -93,6 +94,9 @@
         const people = Array.isArray(r.contributors) ? r.contributors.filter(Boolean) : [];
         $('ab-people').textContent = people.length ? ggl.t('about.contributors', {names: people.join(', ')}) : '';
         $('ab-people').hidden = !people.length;
+        const parts = Array.isArray(r.parts) ? r.parts.filter(Boolean) : [];
+        $('ab-parts-list').textContent = parts.join('\n');
+        $('ab-parts').hidden = !parts.length;
       }, () => { loaded = false; }).finally(() => { clearTimeout(slow); pr.hide(); });
       // issue #375: quiet line inviting to add features with your own AI agent (Discussion #55, Start here)
       try {

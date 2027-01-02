@@ -41,11 +41,12 @@ def shipped_files():
 
 def receiver_look(files=None, folders=()):
     """The answer to receiver_files.LOOK for {path: sha256} (default: our receiver; {}: no folder);
-    `folders`: other folders in it, empty ones too."""
+    `folders`: other folders in it, empty ones too. As on the goggles, the folder itself is in the list."""
     files = shipped_files() if files is None else files
     there = {p: h for p, h in files.items() if p.startswith(receiver_files.DIR + '/')}
+    folders = [receiver_files.DIR, *folders] if there or folders else []
     asked = [*receiver_files.FILES, *receiver_files.UPLOADS]
-    return ''.join([f'dir={1 if there or folders else 0}\n'] + [f'sha {p} {there[p]}\n' for p in asked if p in there]
+    return ''.join([f'dir={1 if folders else 0}\n'] + [f'sha {p} {there[p]}\n' for p in asked if p in there]
                    + [f'file {p}\n' for p in sorted(there)] + [f'folder {p}\n' for p in folders] + ['look=done\n'])
 
 
@@ -206,6 +207,12 @@ class FakeAdb:
             return f'{h}  {m.group(1)}\n' if h else ''
         if cmd == receiver_files.LOOK:
             return receiver_look(self.files)
+        if cmd == receiver_files.STATE_LOOK:
+            return ''.join(f'{p}\n' for p in receiver_files.STATE if p in self.files) + 'state=done\n'
+        if cmd == receiver_files.STATE_REMOVE:
+            for p in receiver_files.STATE:
+                self.files.pop(p, None)
+            return ''
         if re.match(VENDOR_RM, cmd):
             for p in cmd.split(';')[0].split()[2:]:
                 self.files.pop(p, None)

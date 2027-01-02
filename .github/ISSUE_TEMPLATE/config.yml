@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Let your own AI agent try the repair or the idea today
+    url: https://github.com/AndriiShramko/shramko-goggles-link/blob/main/docs/your-own-copy.md
+    about: On your own PC, without waiting for us. It is a try. If it works and you share it, you are in CONTRIBUTORS.md by name.
   - name: Roadmap - what you can take next
     url: https://github.com/AndriiShramko/shramko-goggles-link/discussions/18
     about: Tasks with who is already on them. Say which one you take.

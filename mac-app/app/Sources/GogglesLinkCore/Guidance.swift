@@ -80,6 +80,13 @@ public enum Guidance {
                         advice: String(localized: """
                             Only the DJI Goggles 3 is supported. Nothing was changed on the connected device.
                             """))
+        case "n3_on_mac":
+            return Help(title: String(localized: "DJI Goggles N3 get the picture from Windows today"),
+                        advice: String(localized: """
+                            The way from a Mac is still being worked on. Follow it, or help with it, in issue 7 of \
+                            the project: github.com/AndriiShramko/shramko-goggles-link/issues/7. Nothing was \
+                            changed on the goggles.
+                            """))
         case "two_goggles":
             return Help(title: String(localized: "Several goggles connected"),
                         advice: String(localized: "Please connect only one DJI Goggles 3."))

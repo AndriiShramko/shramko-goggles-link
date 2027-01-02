@@ -23,11 +23,14 @@
 #                   runs with EYEPIECE_GENLOCK=1). Nothing installs it. Not together with N3=1.
 #
 #   SRC  = optional: your own natartos source tree (built as is, no patches).
-#   NDK  = Android NDK r26d for Windows (the committed dist/ is known for r26d only)
+#   NDKBIN   = the llvm bin folder of your Android NDK r26d, no default (the committed dist/ is known for r26d only)
+#   UPSTREAM = the natartos checkout (default: _upstream/natartos, where scripts/fetch_upstreams.ps1 puts it)
 # Part of Shramko Goggles Link (AGPL-3.0-or-later).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
-UPSTREAM="${UPSTREAM:-/c/dev/_upstream/natartos}"
+UPSTREAM="${UPSTREAM:-$HERE/../_upstream/natartos}"
+NDKBIN="${NDKBIN:-}"
+[ -n "$NDKBIN" ] || { echo "build: set NDKBIN to the bin folder of your Android NDK r26d (<NDK>/toolchains/llvm/prebuilt/windows-x86_64/bin)" >&2; exit 1; }
 PIN=f51ba1de3c288e4bd931928750f281b464577c9e
 FIXES="$HERE/patches/natartos-f51ba1d-fixes"
 N3FIXES="$HERE/patches-n3"
@@ -69,7 +72,6 @@ if [ -z "${SRC:-}" ]; then
 else
   echo "== SRC override: $SRC (no patches applied) =="
 fi
-NDKBIN="${NDKBIN:-/c/dev/_tools/android-ndk-r26d/toolchains/llvm/prebuilt/windows-x86_64/bin}"
 CLANG="$NDKBIN/aarch64-linux-android28-clang.cmd"
 STRIP="$NDKBIN/llvm-strip.exe"
 mkdir -p "$OUT"

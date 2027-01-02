@@ -25,13 +25,13 @@ from gui import home
 LANE = Path(__file__).resolve().parents[1]
 UI = LANE / 'gui' / 'ui'
 FAKE = Path(__file__).resolve().parent / 'u161_quality_fake_api.js'
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 
 
 @pytest.fixture(scope='module')
 def shell():
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     from test_autotune_choice import _analysis
     tmp = Path(tempfile.mkdtemp(prefix='ggl-quality-'))
     with temp_settings(tmp / 'appdata'):           # the autotune's settings.json: none, in tmp on every OS (F5)

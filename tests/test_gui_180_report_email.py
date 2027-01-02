@@ -35,7 +35,7 @@ from test_gui_ui_rules import UI, scripts
 ROOT = Path(__file__).resolve().parent.parent
 REPORT_HTML = UI / 'screens' / 'report.html'
 FAKE = Path(__file__).resolve().parent / 'u180_report_email_fake_api.js'
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 SITE = 'C:/dev/shramko-drony-bydgoszcz/api/server.py'
 ADDR = 'pilot.one+fpv@example.com'
 KEYS = ('report.email_label', 'report.email_placeholder', 'report.email_why', 'report.email_needed', 'report.email_bad')
@@ -514,7 +514,7 @@ def edge(tmp_path, kept='', scen='type', shot=None, png=None, size=(1100, 900)):
 
 def _need_edge():
     if not Path(EDGE).exists():
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
 
 
 def test_in_the_window_send_waits_for_a_valid_address_and_says_why(tmp_path):

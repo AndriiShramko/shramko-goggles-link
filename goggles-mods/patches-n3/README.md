@@ -11,8 +11,8 @@ The N3 bridge is built **separately** into `../dist-n3/` and is pushed to goggle
 ## Build `dist-n3/`
 
 ```bash
-export NDKBIN=/c/dev/_tools/android-ndk-r26d/toolchains/llvm/prebuilt/windows-x86_64/bin   # Android NDK r26d
-export UPSTREAM=/c/dev/_upstream/natartos   # a natartos checkout with f51ba1d (scripts/fetch_upstreams.ps1)
+powershell -ExecutionPolicy Bypass -File scripts/fetch_upstreams.ps1   # the pinned sources, into _upstream/
+export NDKBIN="<NDK r26d>/toolchains/llvm/prebuilt/windows-x86_64/bin"   # where your Android NDK r26d is
 N3=1 bash goggles-mods/build.sh
 ```
 

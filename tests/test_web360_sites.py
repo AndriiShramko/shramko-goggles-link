@@ -160,7 +160,7 @@ def stand():
     shutil.copytree(_FIX, site)
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(_Quiet, directory=site))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    b = wb.Browser.launch(os.path.join(tmp, 'profile'), headless=True, window_size=VIEW)
+    b = wb.Browser.launch(os.path.join(tmp, 'profile'), headless=True, window_size=VIEW, start_timeout=60)
     c = None
     try:
         c = b.connect_page()
@@ -330,7 +330,7 @@ def test_live_youtube_and_deovr():
     tmp = tempfile.mkdtemp(prefix='live-', dir=_root())
     out = {'when': time.strftime('%Y-%m-%d %H:%M:%S')}
     def launch(name, headless):
-        br = wb.Browser.launch(os.path.join(tmp, name), headless=headless, window_size=(1280, 760))
+        br = wb.Browser.launch(os.path.join(tmp, name), headless=headless, window_size=(1280, 760), start_timeout=60)
         cc = br.connect_page()
         cc.send('Page.enable')
         cc.send('Runtime.enable')

@@ -210,9 +210,15 @@
     "help": 0,
     "idea": 0,
     "review": 0,
-    "translation": 1
+    "translation": 2
    },
    "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/431",
+     "what": "Pilots who read Hindi have the program window in their own language"
+    },
     {
      "date": "2026-12-23",
      "kind": "translation",
@@ -442,7 +448,7 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
-    "code": 9,
+    "code": 12,
     "goggles_test": 2,
     "help": 0,
     "idea": 0,
@@ -450,6 +456,24 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/478",
+     "what": "Linux and Mac users can fetch the open projects this program builds on"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/474",
+     "what": "On Integra and Goggles 2 you can show one part of a wide screen instead of all of it"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/476",
+     "what": "On Linux the program says at once that an Integra, Goggles 2 or N3 does not work with it"
+    },
     {
      "date": "2026-12-21",
      "kind": "code",
@@ -519,7 +543,7 @@
    ],
    "login": "Canaill51",
    "name": "Canaill51",
-   "tier": "builder",
+   "tier": "core",
    "url": "https://github.com/Canaill51",
    "what": "Linux desktops on Wayland can be captured now, where they used to come out black"
   },
@@ -603,6 +627,31 @@
    "tier": "first-pr",
    "url": "https://github.com/crosisca",
    "what": "Cut the wait at the start on a Mac from nineteen seconds to two"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-17",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/382",
+     "what": "Pilots who read Korean have a guide in their own language"
+    }
+   ],
+   "login": "Song-d-s",
+   "name": "Dansaem Song",
+   "tier": "supporter",
+   "url": "https://github.com/Song-d-s",
+   "what": "Pilots who read Korean have a guide in their own language"
   },
   {
    "area": "",
@@ -889,6 +938,31 @@
    "tier": "supporter",
    "url": "https://github.com/enriquetosabioiii",
    "what": "Brought us a firmware that our first versions had never met"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 1,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-17",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/368",
+     "what": "The Mac app sees the goggles again"
+    }
+   ],
+   "login": "ihabmmali",
+   "name": "Eyecon",
+   "tier": "supporter",
+   "url": "https://github.com/ihabmmali",
+   "what": "The Mac app sees the goggles again"
   },
   {
    "area": "",
@@ -1342,7 +1416,7 @@
    "area": "",
    "kinds": {
     "bug_report": 1,
-    "code": 18,
+    "code": 24,
     "goggles_test": 1,
     "help": 3,
     "idea": 0,
@@ -1350,6 +1424,42 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/496",
+     "what": "A Mac recording that had to be given up now says when its unfinished file stays"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/505",
+     "what": "A Mac recording waits for a slow writer for 5 seconds and not longer"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/533",
+     "what": "Analog FPV on a Mac no longer ends with \"adb does not run\""
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/501",
+     "what": "The Mac app keeps its cable advice on the screen while it waits for the goggles"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/532",
+     "what": "The next Mac package carries the adb that Analog FPV asks for"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/534",
+     "what": "When Analog FPV on a Mac refuses something, its panel shows the reason"
+    },
     {
      "date": "2026-12-23",
      "kind": "code",
@@ -1433,42 +1543,6 @@
      "kind": "code",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/156",
      "what": "Stop the Mac benchmark halfway and it leaves nothing running"
-    },
-    {
-     "date": "2026-12-05",
-     "kind": "code",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/157",
-     "what": "Tested the validator's two rarest cases so they cannot break in silence"
-    },
-    {
-     "date": "2026-12-04",
-     "kind": "bug_report",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/10",
-     "what": "Opened our first Mac package the way a newcomer would and found it broken"
-    },
-    {
-     "date": "2026-12-04",
-     "kind": "code",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/119",
-     "what": "Built the stopwatch for Mac encoders"
-    },
-    {
-     "date": "2026-12-04",
-     "kind": "code",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/117",
-     "what": "Gave the validator an exam of its own"
-    },
-    {
-     "date": "2026-12-04",
-     "kind": "code",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/130",
-     "what": "Wrote down which FFmpeg a Mac needs before anyone has to guess"
-    },
-    {
-     "date": "2026-12-03",
-     "kind": "code",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/86",
-     "what": "Cured a test that only fell over on a Mac"
     }
    ],
    "login": "jonkers71",
@@ -1653,9 +1727,15 @@
     "help": 0,
     "idea": 0,
     "review": 0,
-    "translation": 3
+    "translation": 4
    },
    "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/460",
+     "what": "The Turkish window says more clearly what it waits for while Windows sets up the USB link"
+    },
     {
      "date": "2026-12-14",
      "kind": "translation",
@@ -1785,14 +1865,26 @@
    "area": "",
    "kinds": {
     "bug_report": 0,
-    "code": 4,
-    "goggles_test": 0,
+    "code": 5,
+    "goggles_test": 1,
     "help": 0,
     "idea": 0,
     "review": 0,
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-31",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/502",
+     "what": "An N3 on a PC with Intel graphics gets better colours and a sharper picture"
+    },
+    {
+     "date": "2026-12-31",
+     "kind": "goggles_test",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/461",
+     "what": "Found on their own N3 why the goggles refused to start our receiver"
+    },
     {
      "date": "2026-12-21",
      "kind": "code",
@@ -2428,6 +2520,31 @@
    "tier": "supporter",
    "url": "https://github.com/shkurdado-a",
    "what": "Closed a working pull request in favour of someone else's and then tested that one"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-18",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/389",
+     "what": "You can look around a third-party 360 web player by turning your head"
+    }
+   ],
+   "login": "underspirit",
+   "name": "Songru Li",
+   "tier": "first-pr",
+   "url": "https://github.com/underspirit",
+   "what": "You can look around a third-party 360 web player by turning your head"
   },
   {
    "area": "",

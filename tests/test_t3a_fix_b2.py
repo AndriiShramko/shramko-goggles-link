@@ -14,6 +14,7 @@ import types
 from types import SimpleNamespace
 
 import pytest
+from h264_test_stream import WITH_AUD
 from released_source import released_source
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,7 +43,7 @@ class FakeFfmpeg:
         if not self.vdenc and ' -low_power 1 ' in line:
             return SimpleNamespace(returncode=1, stdout=b'', stderr=(err + 'Error initializing an internal MFX '
                                                                      'session: unsupported (-3)\n').encode())
-        return SimpleNamespace(returncode=0, stdout=b'', stderr=err.encode())
+        return SimpleNamespace(returncode=0, stdout=WITH_AUD, stderr=err.encode())
 
 
 def _ladder(mod, encoder, display, fake, monkeypatch):
@@ -224,6 +225,8 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
         c = ' '.join(_with_time_keyframes(_with_vbv(c.split(' '))))
         lp = ' '.join(_with_vdenc(c.split(' ')))
         probes += [lp] if lp == c or vdenc else [lp, c]
+    # B-134: every probe writes its H.264 to the pipe (1.4.0: `-f null -`), where the session's splitter reads it
+    probes = [re.sub(r' -f null -$', ' -f h264 pipe:1', c) for c in probes]
     assert now[2] == [' '.join(_with_qsv_bt709(_with_bt709(c.split(' ')))) for c in probes]
 
 

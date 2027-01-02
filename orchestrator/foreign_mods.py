@@ -316,7 +316,7 @@ def scan(adb, log=None, limit=SCAN_LIMIT_S, data=None):
 
 def new_memo():
     """One run of the program: what `beside` and `now` already did."""
-    return {'state': None, 'tries': 0, 'notes': ()}
+    return {'state': None, 'tries': 0, 'notes': (), 'wtfos': False}
 
 
 def now(adb, say, log, memo):
@@ -328,6 +328,7 @@ def now(adb, say, log, memo):
     memo['state'] = 'done' if res else None
     try:
         memo['notes'] = notes(res)
+        memo['wtfos'] = any(m['id'] == WTFOS and state == 'running' for m, state in (res or {}).get('mods', ()))
         for text in memo['notes']:
             say(text)
     except Exception:  # noqa: BLE001 - a note is never a reason to stop
@@ -379,7 +380,22 @@ def _ask(boot):
         return False
 
 
-def wtfos_in_memory(adb, log=None, boot=None):
+def wtfos_note():
+    """B-135: the note of a running wtfosG3, for a run in which only the look before the picture saw it."""
+    return next((note_text(m, 'running') for m in (load() or {'mods': ()})['mods'] if m['id'] == WTFOS), None)
+
+
+def _again(asked, boot, uptime):
+    """B-135: what is known of a second finding within the day, for the log line. Two different ids = another power-on; an
+    id that was not read (now, or at the stopped start) says nothing about it."""
+    known = boot is not None and asked != 'unread'
+    age = '' if uptime is None else 'on for %.0f s' % uptime
+    if known:
+        return 'again in another power-on' + (' (%s)' % age if age else '')
+    return 'again, and it is not known if this is another power-on (its id was not read%s)' % ('; ' + age if age else '')
+
+
+def wtfos_in_memory(adb, log=None, boot=None, uptime=None, seen=None):
     """B-001: True only when wtfosG3 runs on the goggles and nothing on them can start it again: then a power cycle ends it.
 
     The short look (every start, about 0.1 s) finds the process, no folder of it and no other start file. Only then the whole
@@ -387,7 +403,8 @@ def wtfos_in_memory(adb, log=None, boot=None):
     Installed, not running, no answer or any doubt: False, the start goes on as before. `boot` is this power-on's id (/proc
     boot_id): a program that is there again after the power cycle this program asked for is not refused a second time within
     a day, so nobody is shut out for good (_asked; nothing deletes that file early: a program that starts late would be
-    refused again in every power-on). Never raises."""
+    refused again in every power-on). `uptime`: seconds this power-on lasts, for the log line only. `seen`: a dict that gets
+    'wtfos_seen' = True as soon as the short look finds the process, whatever is decided (B-135). Never raises."""
     def say(text):
         if log is not None:
             log(text)
@@ -396,18 +413,23 @@ def wtfos_in_memory(adb, log=None, boot=None):
         lines = [ln.strip() for ln in adb.shell(memory_command(m), timeout=SCAN_LIMIT_S).splitlines()]
         if not lines or lines[-1] != 'memory_check=done' or not any(re.match(r'run=\d+( \d+)*\Z', ln) for ln in lines):
             return False
+        if seen is not None:
+            seen['wtfos_seen'] = True
         absent = all('ls: %s: No such file or directory' % p in lines and p not in lines for p in m['installed'])
         if not absent or 'prop=0' not in lines:
             say('mods: %s runs, and it is installed or that could not be read: the start goes on' % m['id'])
             return False
         res = scan(adb, log=log)
-        if not res or [(x['id'], state) for x, state in res['mods']] != [(WTFOS, 'running')] or res['gps'] != 'stock' \
+        if not res:         # B-135: the goggles went away in the middle of it; nothing was found that starts it
+            say('mods: %s runs, and the answer to the whole look is missing or cut off: the start goes on' % m['id'])
+            return False
+        if [(x['id'], state) for x, state in res['mods']] != [(WTFOS, 'running')] or res['gps'] != 'stock' \
                 or res['start'] or res['vendor'] is None or res['vendor'] > VENDOR_PLAIN:     # a library loaded now starts nothing
-            say('mods: %s runs, and something on the goggles may start it: the start goes on' % m['id'])
+            say('mods: %s runs, and something on the goggles may start it or could not be read: the start goes on' % m['id'])
             return False
         asked = _asked()
         if asked is not None and (boot is None or asked != boot):     # no id read: asked once, never twice
-            say('mods: %s runs again after a power cycle: the start goes on' % m['id'])
+            say('mods: %s runs %s: the start goes on' % (m['id'], _again(asked, boot, uptime)))
             return False
         if not _ask(boot):
             say('mods: %s runs, and this PC cannot remember a stopped start: the start goes on' % m['id'])

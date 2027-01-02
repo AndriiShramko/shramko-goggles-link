@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'eyepiece-pc'))
 
 import eyepiece_pc as ep_pc  # noqa: E402
+from h264_test_stream import WITH_AUD  # noqa: E402
 
 REFUSED = b'[h264_amf @ 000001f0a1b2c3d4] encoder->Init() failed with error 3\n'
 NO_DLL = b'[h264_amf @ 000001f0a1b2c3d4] DLL amfrt64.dll failed to open\n'
@@ -37,7 +38,7 @@ def card(monkeypatch, takes, stderr=REFUSED):
         if takes == 'hangs':
             raise subprocess.TimeoutExpired(cmd, 25)
         ok = word in takes
-        return subprocess.CompletedProcess(cmd, 0 if ok else 1, b'', b'' if ok else stderr)
+        return subprocess.CompletedProcess(cmd, 0 if ok else 1, WITH_AUD if ok else b'', b'' if ok else stderr)
     monkeypatch.setattr(ep_pc.subprocess, 'run', run)
     return asked
 

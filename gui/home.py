@@ -853,7 +853,8 @@ class HomeApi(js.HomeApi):
     def environment(self):
         try:
             import shramko_goggles_link as sl
-            return js.ok(text=sl.environment_report())
+            import feedback
+            return js.ok(text=feedback.hide_homes(sl.environment_report()))     # the screen has a Copy button
         except Exception as e:  # noqa: BLE001
             return js.fail('failed', i18n.tr('py.home.diag_failed', 'The diagnostics could not be read: {error}', error=e))
 
@@ -988,13 +989,36 @@ class HomeApi(js.HomeApi):
             text = sl.notice(notices.ABOUT) if hasattr(sl, 'notice') else notices.ABOUT
         except Exception:  # noqa: BLE001
             text = ''
-        return js.ok(version=self._version, text=text or '', contributors=[], links={})
+        from . import goggles_versions
+        return js.ok(version=self._version, text=text or '', contributors=[], links={}, parts=goggles_versions.lines())
 
-    def uninstall(self):
-        return self._session.run_session('uninstall', ['--uninstall'])
+    def _removal(self, kind, flag, goggles):
+        """1.10.4: a removal session on the goggles chosen in the Goggles table (`--goggles`, as Start does it)."""
+        try:
+            chosen = start_options({'goggles': goggles})
+        except ValueError as e:
+            return js.fail('invalid', str(e))
+        name = str(goggles or '').strip()
+        if name and self._gone(name):       # 1.10.4: never another pair in its place, and no wait for goggles that left
+            return js.fail('gone', i18n.tr('py.texts.removal_gone', texts.REMOVAL_GONE_TEXT, name=name))
+        return self._session.run_session(kind, [flag] + chosen)
 
-    def restore_usb(self):
-        return self._session.run_session('restore_usb', ['--restore-usb'])
+    def _gone(self, name):
+        """True when a fresh read-only USB list has no goggles of this name. No list here (unit tests without host.build, not
+        Windows) or a session that runs: False, the launcher looks by the same name itself."""
+        watch = self._devices() if callable(self._devices) else self._devices
+        if watch is None or self._session.busy():
+            return False
+        try:
+            return goggles_on_usb(name)[0] == 'nogoggles'
+        except Exception:  # noqa: BLE001
+            return False
+
+    def uninstall(self, goggles=None):
+        return self._removal('uninstall', '--uninstall', goggles)
+
+    def restore_usb(self, goggles=None):
+        return self._removal('restore_usb', '--restore-usb', goggles)
 
     def close_assistant(self, end_background):
         """Only after the person's yes in the window's DJI Assistant 2 question. `end_background` True only after the

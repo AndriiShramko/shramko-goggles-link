@@ -126,6 +126,32 @@ def vcl_count(au):
     return sum(1 for t in nal_types(au) if 1 <= t <= 5)
 
 
+def picture_count(stream):
+    """Number of pictures in Annex-B bytes: slices (types 1 and 5) that start at macroblock 0 (first_mb_in_slice is
+    the first ue(v) after the NAL header, and 0 is written as a single 1 bit)."""
+    return sum(1 for m in _START.finditer(stream)
+               if m.end() + 1 < len(stream) and stream[m.end()] & 0x1F in (1, 5) and stream[m.end() + 1] & 0x80)
+
+
+def stream_fault(stream):
+    """'' when the splitter of the live path cuts a whole encoder test stream into one access unit per picture, else
+    why not (B-134: an AMD driver that ignores `-aud 1` passed the test and then gave the session no picture)."""
+    splitter = AccessUnitSplitter()
+    try:
+        units = splitter.feed(stream) + splitter.flush()
+    except ValueError as e:
+        return str(e)
+    pictures = picture_count(stream)
+    if not pictures:
+        return 'its test stream has no picture'
+    cut = sum(1 for au in units if vcl_count(au))
+    if not cut:
+        return 'its test stream has no access unit delimiter (AUD), so no picture could be sent'
+    if cut < pictures:
+        return 'its test stream has an access unit delimiter (AUD) before only %d of %d pictures' % (cut, pictures)
+    return ''
+
+
 class AccessUnitSplitter:
     """Feed raw encoder bytes, get back whole access units.
 

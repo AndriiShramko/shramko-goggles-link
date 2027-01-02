@@ -136,3 +136,41 @@ def test_a_pc_without_ffmpeg_ends_in_a_failed_check(monkeypatch):
     monkeypatch.setattr(n3_encode, "probe_sender", lambda *_: (False, "no NVIDIA card"))
     with pytest.raises(RuntimeError, match="ffmpeg not found"):
         dev.detect_encoder()
+
+
+def test_chosen_qsv_zc_falls_back_to_qsv_sys_on_intel_hd_620(monkeypatch):
+    dev = device(N3)
+    asked = []
+
+    def detect(only="", first=True):
+        asked.append(only)
+        return {"qsv-zc": [], "qsv-sys": ["qsv-sys"]}.get(only, [])
+
+    monkeypatch.setattr(dev, "detect_encoder", detect)
+    screen = n3_screen.N3Screen(dev, n3_screen.N3ScreenConfig(encoder="qsv-zc"))
+    ok, msg = screen.check_encoder()
+    assert ok and screen.encoder == "qsv-sys" and asked == ["qsv-zc", "qsv-sys"]
+
+
+def test_an_unworkable_chosen_encoder_still_stops_before_touching_the_goggles(monkeypatch):
+    dev = device(N3)
+    monkeypatch.setattr(dev, "detect_encoder", lambda only="", first=True: [])
+    screen = n3_screen.N3Screen(dev, n3_screen.N3ScreenConfig(encoder="amf-d3d11"))
+    ok, msg = screen.check_encoder()
+    assert not ok and "amf-d3d11" in msg and screen.encoder == ""
+
+
+def test_qsv_sys_scales_sharply_and_keeps_low_delay():
+    cmd = n3_screen.build_ffmpeg_cmd("ffmpeg", "qsv-sys")
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert graph == ("ddagrab=output_idx=0:framerate=60:draw_mouse=1:dup_frames=1,"
+                     "hwdownload,format=bgra,scale=1920:1080:flags=bicubic"
+                     ":out_color_matrix=bt709:out_range=limited,format=nv12,"
+                     "setparams=color_primaries=bt709:color_trc=bt709[v]")
+    assert cmd[cmd.index("-c:v"):] == [
+        "-c:v", "h264_qsv", "-preset", "veryfast", "-async_depth", "1", "-bf", "0",
+        "-low_delay_brc", "1", "-look_ahead", "0", "-b:v", "12M", "-maxrate", "12M",
+        "-bufsize", "400K", "-g", "120", "-aud", "1",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+        "-an", "-fps_mode", "vfr", "-flush_packets", "1", "-f", "h264", "pipe:1"]
+    assert "-fflags" not in cmd       # a source-filter graph has no -i input to attach input flags to

@@ -337,7 +337,7 @@ def test_e_picker_list_is_the_files_present(langs):
 
 
 # ---- (d, e) in the real window: headless Edge -------------------------------------------------------------------------
-EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+from page_browser import BROWSER as EDGE, SKIP as NO_BROWSER  # noqa: E402 - Chrome; Edge only when GGL_TEST_BROWSER=edge
 
 
 def test_window_language_fallback_and_switch(tmp_path):
@@ -356,7 +356,7 @@ def test_r16_one_language_shows_no_picker(tmp_path):
 
 def _window_run(tmp_path, late_ms, one_lang=False):
     if not os.path.exists(EDGE):
-        pytest.skip('Edge not on this PC')
+        pytest.skip(NO_BROWSER)
     ui = tmp_path / 'ui'
     shutil.copytree(UI, ui)
     shutil.copy(Path(__file__).resolve().parent / 'u161_i18n_fake_api.js', ui / 'fake.js')

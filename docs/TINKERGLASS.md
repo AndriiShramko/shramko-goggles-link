@@ -21,8 +21,12 @@ Before anything else, plainly:
 
 - **Firmware 01.00.1600 only.** tinkerglass is validated on that firmware only.
 - **tinkerglass stays on the goggles.** You install it yourself from its web app, and it stays there (in
-  `/vendor/tinkerglass` and `/data/vendor/tinkerglass`) until you uninstall it from that web app. This program
+  `/vendor/tinkerglass` and `/data/tinkerglass`, `/data/vendor/tinkerglass` before 0.3.0) until you uninstall it from that web app. This program
   installs and removes nothing of it.
+- **tinkerglass up to 0.4.0.** This mode speaks its control protocol 1. The next tinkerglass (its main, commit `225afd69`,
+  not released on 31.12.2026) speaks protocol 2 and has other USB interfaces. On goggles that run it this mode stops with
+  one sentence, starts nothing on them and says what works today: tinkerglass' own PC Display. An update of this program
+  is coming.
 
 ## Setup (once)
 
@@ -31,8 +35,8 @@ Before anything else, plainly:
 2. If this program's Eyepiece path ran on these goggles before, remove its files first:
    `python shramko_goggles_link.py --uninstall` (or `ShramkoGogglesLink-Setup-<version>.exe --uninstall`).
 3. Open the tinkerglass web app in Chrome or Edge: <https://tinkerglass-org.github.io/tinkerglass/app/>,
-   **Connect**, **Install** with *PC Display* ticked (the default). Use *Install*, not *Just try it*: a RAM try
-   cannot switch the goggles into the tinkerglass USB mode this mode needs.
+   **Connect**, **Install** with *PC Display* ticked (the default). If the web app also offers to only try it, choose
+   *Install*: a try cannot switch the goggles into the tinkerglass USB mode this mode needs.
 4. In the web app switch on **Start automatically at power-on**. Without it, after each power-on of the goggles
    press **Start** in the web app (or `./tg start`) before streaming.
 5. Close the web app's tab before streaming: its own PC Display panel and this program cannot use the video
