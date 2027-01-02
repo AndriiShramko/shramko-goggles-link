@@ -25,33 +25,49 @@
   #scr-argates .mcp{display:block;margin-top:16px;color:var(--muted);font-size:13px}
   #scr-argates .mcp input{margin-top:6px}
   #scr-argates .nets .btn{padding:10px 14px}
+  /* the AR program's own button, its progress and its line: the same on the card of Home */
+  .agbar{height:10px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);overflow:hidden;margin-top:14px}
+  .agbar i{display:block;height:100%;width:0;background:var(--accent2);transition:width .25s linear}
+  #scr-argates .agline,#scr-home #home-argates .agline{margin-top:10px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+  #scr-argates .agline.bad,#scr-home #home-argates .agline.bad{color:var(--bad)}
+  #scr-argates .btn.big{padding:15px 26px;font-size:17px}
+  #scr-argates button:disabled{opacity:.6;cursor:default}
+  #scr-argates .quiet{margin-top:14px;color:var(--muted);font-size:13px}
   #scr-argates .msg{font-size:13px;margin-top:10px;color:var(--good)}
   #scr-argates .msg.bad{color:var(--bad)}
   @media(max-width:720px){#scr-argates .hero{grid-template-columns:1fr;gap:16px} #scr-argates .poster{max-width:260px;margin:0 auto}
     #scr-argates h1{font-size:21px}}
 </style>
 <!-- AR gates (1.10.3, owner 29.12): the open project Shramko FPV AR: its film, where it is today, how to join and how to
-     pass it on. The page passes a kind and the window's language, never an address (gui/argates.py). Nothing here
-     reads the network: the poster comes from this program, the film opens in the browser. -->
+     pass it on. The page passes a kind and the window's language, never an address (gui/argates.py). The poster comes from
+     this program, the film opens in the browser. 1.10.5: the first button installs and opens the AR program
+     (gui/argates_app.py); the script below draws it here and on the card of Home ([data-agapp]). -->
 <div class="card hero">
   <button class="poster" type="button" data-ag="video" aria-label="Watch the film" title="Watch the film" data-i18n-aria-label="argates.watch" data-i18n-title="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#playsign"/></svg></span></button>
   <div>
     <h1 data-i18n="argates.title">Shramko FPV AR: virtual race gates for your own room</h1>
-    <p data-i18n="argates.what">Virtual race gates in your own room, over the live video of your analog drone, in DJI Goggles 3. The first alpha is out: try its sample room on your PC today. No goggles and no drone are needed for that. The code is open, and anyone can build along.</p>
-    <h2 data-i18n="argates.today_title">What is there today</h2>
+    <p data-i18n="argates.what">WHAT</p>
+    <div class="bar">
+      <button class="btn primary big" type="button" data-agapp="go" disabled><svg class="i lg" aria-hidden="true"><use href="icons.svg#gate"/></svg><span data-i18n="argates.app_install">Install and open</span></button>
+      <button class="btn" type="button" data-agapp="stop" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#stop"/></svg><span data-i18n="argates.app_stop">Stop</span></button>
+      <button class="btn" type="button" data-agapp="newer" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span data-i18n="argates.app_newer">Get the new version</span></button>
+    </div>
+    <div class="agbar" data-agapp="bar" hidden><i></i></div>
+    <p class="agline" data-agapp="line" role="status" hidden></p>
+    <h2 data-i18n="argates.today_title">TODAY_TITLE</h2>
     <ul>
-      <li data-i18n="argates.today_flat">Checked in our own DJI Goggles 3: seven gates stood in a real flat, over the live video of a drone carried by hand.</li>
-      <li data-i18n="argates.today_try">For everybody today: the sample room on a Windows PC, without goggles and without a drone.</li>
-      <li data-i18n="argates.today_yours">Next: the gates in your own goggles, with v0.11.0-alpha of Shramko Analog FPV Link. Then fast flight.</li>
-      <li data-i18n="argates.today_film">The film is a preview on a computer.</li>
-      <li data-i18n="argates.today_now">First flights with gates: slowly, and where there is plenty of room. What is new is on the page.</li>
+      <li data-i18n="argates.today_try">TODAY_TRY</li>
+      <li data-i18n="argates.today_gates">TODAY_GATES</li>
+      <li data-i18n="argates.today_scan">TODAY_SCAN</li>
+      <li data-i18n="argates.today_fly">TODAY_FLY</li>
     </ul>
     <div class="bar">
-      <button class="btn primary" type="button" data-ag="video"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the film</span></button>
-      <button class="btn" type="button" data-ag="try"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="argates.try">Try the sample room</span></button>
+      <button class="btn" type="button" data-ag="video"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the film</span></button>
       <button class="btn" type="button" data-ag="code"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="argates.code">Code on GitHub</span></button>
       <button class="btn" type="button" data-ag="page"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="argates.page">Read more</span></button>
+      <button class="btn" type="button" data-agapp="remove" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg><span data-i18n="argates.app_remove">Remove the program</span></button>
     </div>
+    <p class="quiet" data-i18n="argates.today_film">The film is a preview on a computer.</p>
     <p class="msg bad" id="ag-msg" role="status" hidden></p>
   </div>
 </div>
@@ -137,6 +153,40 @@
     }
     ggl.on('lang', draw);
     draw();
+
+    // ---- the AR program on this PC: one button here and on the card of Home. The steps come as `argates` events.
+    const parts = name => document.querySelectorAll('[data-agapp="' + name + '"]');
+    const show = (name, on) => parts(name).forEach(e => { e.hidden = !on; });
+    const words = (name, text) => parts(name).forEach(e => { (e.querySelector('[data-i18n]') || e).textContent = text; });
+    const WORKS = ['fetching', 'checking', 'unpacking'];
+    let app = null;
+    function drawApp(s){
+      if (!s || typeof s.state !== 'string') return;
+      app = s;
+      const mb = {done: s.done_mb, mb: s.size_mb, version: s.version, percent: s.percent};
+      const works = WORKS.indexOf(s.state) >= 0, there = !!s.installed, failed = s.state === 'failed';
+      show('go', s.offered && !works); show('stop', s.offered && works);
+      parts('go').forEach(b => { if (!b.classList.contains('pressed')) b.disabled = false; });
+      words('go', s.open ? ggl.t('argates.app_show') : there ? ggl.t('argates.app_open') : s.done_mb > 0
+        ? ggl.t('argates.app_go_on', mb) : s.size_mb > 0 ? ggl.t('argates.app_install_mb', mb) : ggl.t('argates.app_install'));
+      show('newer', s.offered && !works && there && s.newer); words('newer', ggl.t('argates.app_newer', mb));
+      show('remove', s.offered && !works && there && !s.open);
+      show('bar', works); parts('bar').forEach(b => { b.firstElementChild.style.width = (s.state === 'checking' ? 100 : s.percent) + '%'; });
+      const line = failed ? s.text : s.state === 'none' ? '' : ggl.t('argates.app_' + s.state, {done: s.done_mb, mb: s.size_mb,
+        percent: s.percent, version: s.installed || s.version});
+      parts('line').forEach(p => { p.textContent = line || ''; p.hidden = !line || !s.offered; p.classList.toggle('bad', failed); });
+    }
+    const press = (name, fn) => parts(name).forEach(b => b.addEventListener('click', () =>
+      ggl.act(b, fn).then(r => { if (r && r.ok) drawApp(r); }, () => {})));
+    press('go', () => app && app.installed ? api.argates.app_open(lang()) : api.argates.app_install(lang()));
+    press('newer', () => api.argates.app_install(lang()));
+    press('stop', () => api.argates.app_stop());
+    press('remove', () => ggl.ask('argates.remove_title', 'argates.remove_body', 'argates.app_remove', 'goggles.cancel', 'cancel')
+      .then(yes => yes ? api.argates.app_remove() : app));
+    ggl.on('argates', drawApp);
+    const askApp = () => Promise.resolve(api.argates.app(lang())).then(r => { if (r && r.ok) drawApp(r); }, () => {});
+    ggl.on('lang', askApp);
+    askApp();
   });
 })();
 </script>

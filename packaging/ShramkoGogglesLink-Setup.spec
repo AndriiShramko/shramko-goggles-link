@@ -92,6 +92,7 @@ hiddenimports += ['gui.sim', 'gui.community', 'gui.ecosystem']
 hiddenimports += ['gui.report', 'gui.update', 'gui.links']
 hiddenimports += ['gui.moves']   # 1.10.0: Million Moves (the card on Home, its screen)
 hiddenimports += ['gui.argates']   # 1.10.3: AR gates (the card on Home, its screen)
+hiddenimports += ['gui.argates_app', 'gui.argates_goggles']   # 1.10.5: the AR program on this PC, and who has the goggles
 hiddenimports += ['gui.stats']   # 1.6.9: optional anonymous version statistics (started by gui.host)
 hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
 hiddenimports += ['gui.goggles_versions']    # 1.10.4: the About screen's versions; its data rides with gui/ui

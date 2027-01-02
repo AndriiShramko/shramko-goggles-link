@@ -5,13 +5,14 @@ page passes a kind and the window's language, never an address; every page opens
 - film, code and tasks are our own permanent addresses <page>/video/, /code/, /tasks/: the site sends the person on, so a
   film or a repository that moves needs no new version of the program (the code moved once before the first release);
 - the person's agent reads <page>/index.md, the page as plain text: what works, the way to the code and its guide;
-- since 1.10.5 the sample room to try, the page that connects a person's agent to what the project knows, and that
-  page's address for agents (text to copy, never opened): fixed addresses, no tags;
+- since 1.10.5 the page that connects a person's agent to what the project knows, and that page's address for agents
+  (text to copy, never opened): fixed addresses, no tags;
 - people share the project's page (its picture, its film and the way to the code) with utm_source=share only;
 - the buttons to our site are tagged by gui/links.py like every other button of the window, the networks get no tags.
 The program holds only the poster (gui/ui/argates/gates.webp). Nothing here reads the network and nothing touches the
-goggles, adb or USB.
+goggles, adb or USB. Since 1.10.5 the first button installs and opens the AR program itself: gui/argates_app.py.
 """
+import threading
 import urllib.parse
 import webbrowser
 
@@ -25,12 +26,10 @@ PAGES = {'en': SITE + '/en/dji-goggles/ar-gates/',            # every language w
          'pl': SITE + '/pl/gogle-dji/bramki-ar/',
          'ru': SITE + '/ru/dji-goggles/ar-gates/',
          'uk': SITE + '/uk/dji-goggles/ar-gates/'}
-# 1.10.5: fixed addresses, opened as they are (the sample room's page, the door for the person's own agent)
-FIXED = {'try': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/ar-gates/README.md'
-                '#a-room-to-begin-with-no-goggles-no-drone',
-         'connect': 'https://fpv-ar.skills.flyreelstudio.eu/en/#connect'}
+# 1.10.5: a fixed address, opened as it is (the door for the person's own agent)
+FIXED = {'connect': 'https://fpv-ar.skills.flyreelstudio.eu/en/#connect'}
 MCP = 'https://fpv-ar.skills.flyreelstudio.eu/mcp'      # for agents that take an address; the screen copies it
-SHARE_TEXT = ("Race gates that aren't there, standing in a real room: for a small analog drone and DJI Goggles 3. Open "
+SHARE_TEXT = ("Race gates that aren't there, standing in a real room: for a small drone and DJI Goggles 3. Open "
               "source, and anyone can help build it:")
 SHARE_TITLE = 'Virtual race gates for your own room, in DJI Goggles 3 (open source)'
 # Each network's own share address; {url} is share_link(), {text} and {title} the words above in the person's language.
@@ -88,11 +87,35 @@ def address(kind, lang='en'):
 
 
 class ArGatesApi(js.ArGatesApi):
-    """`ArGatesApi(session, emit)`, built by gui/host.py lane_handler. Tests inject `opener` and `base` (the settings
-    folder)."""
+    """`ArGatesApi(session, emit)`, built by gui/host.py lane_handler. Tests inject `opener`, `base` (the settings
+    folder) and `app` (gui/argates_app.ArApp)."""
 
-    def __init__(self, session, emit, opener=None, base=None):
+    def __init__(self, session, emit, opener=None, base=None, app=None):
         self._open, self._base = opener or webbrowser.open, base
+        self._emit, self._made, self._making = emit, app, threading.Lock()
+
+    def _app(self):
+        """The AR program on this PC; made when the page first asks for it."""
+        with self._making:
+            if self._made is None:
+                from gui import argates_app
+                self._made = argates_app.ArApp(self._emit, adb=argates_app.our_adb)
+            return self._made
+
+    def app(self, lang='en'):
+        return js.ok(**self._app().snapshot(language(lang)))
+
+    def app_install(self, lang='en'):
+        return js.ok(**self._app().install(language(lang)))
+
+    def app_stop(self):
+        return js.ok(**self._app().stop())
+
+    def app_open(self, lang='en'):
+        return js.ok(**self._app().open(language(lang)))
+
+    def app_remove(self):
+        return js.ok(**self._app().remove())
 
     def _card(self):
         try:

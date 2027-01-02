@@ -978,7 +978,7 @@ def _local_header(f, info):
     return name, extra
 
 
-def check_zip(path, size, entry_path):
+def check_zip(path, size, entry_path, max_members=MAX_MEMBERS):
     """[(ZipInfo, relative name, is_folder)] of the zip at `path`, or PackageError before anything is written:
     every member name (member_problem), plain files and folders only, no encryption, stored or deflated only, no
     Info-ZIP unicode fields, the local header's name equal to the central directory's, no two names that are one
@@ -987,7 +987,7 @@ def check_zip(path, size, entry_path):
     try:
         with open(path, 'rb') as raw, zipfile.ZipFile(raw) as z:
             infos = z.infolist()
-            if not infos or len(infos) > MAX_MEMBERS:
+            if not infos or len(infos) > max_members:
                 raise PackageError('zip', '%d members' % len(infos))
             for info in infos:
                 name = info.orig_filename
