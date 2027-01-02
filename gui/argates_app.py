@@ -52,9 +52,9 @@ RELEASE = {
     'version': '0.2.1-alpha',
     'url': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/download/ar-gates-v0.2.1-alpha/'
            'Shramko-FPV-AR-0.2.1-alpha-win64.zip',
-    'size': 160268311,
-    'unpacked': 384554916,
-    'sha256': 'acd77b44ca77cb97e6580712215f74a3c50e563631b8e6e49afa7d37393c2d2d',
+    'size': 160268398,
+    'unpacked': 384555170,
+    'sha256': '4be33bdf0fb44f8497a5fc632d80f9d5a2bba1ceb12204faac074ec96904dbbc',
 }
 NAME = 'shramko-fpv-ar'                 # package.json `name`
 FOLDER = 'ShramkoFpvAr'                 # the zip's one folder, and the folder in %LOCALAPPDATA%
