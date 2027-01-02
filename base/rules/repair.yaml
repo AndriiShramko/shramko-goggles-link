@@ -1,0 +1,208 @@
+# SPDX-FileCopyrightText: 2026 Andrii Shramko, Shramko Goggles Link, https://github.com/AndriiShramko/shramko-goggles-link
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Repairing the program in an own copy, going back, sharing the repair.
+
+- id: repair.your_own_copy
+  kind: rule
+  title:
+    en: "Your own AI agent can repair the program on your PC today, in a copy"
+    es: "Tu propio agente de IA puede reparar el programa en tu PC hoy mismo, en una copia"
+    pl: "Twój agent AI może naprawić program na Twoim komputerze już dziś, w kopii"
+    ru: "Ваш ИИ-агент может починить программу на вашем компьютере уже сегодня, в копии"
+    uk: "Ваш ШІ-агент може полагодити програму на вашому комп'ютері вже сьогодні, у копії"
+  text:
+    en: "The program you installed stays as it is, and no GitHub account is needed. The agent takes the source with git, on Windows with Python, FFmpeg and adb; the page docs/your-own-copy.md in the repository has the list with versions and every command. It is a try and may not work: many faults show only with real goggles. Say so before you begin."
+    es: "El programa instalado se queda como está y no hace falta cuenta de GitHub. El agente toma el código con git, en Windows con Python, FFmpeg y adb; la página docs/your-own-copy.md del repositorio tiene la lista con versiones y todos los comandos. Es un intento y puede no funcionar: muchos fallos solo se ven con gafas reales. Dilo antes de empezar."
+    pl: "Zainstalowany program zostaje, jaki jest, a konto na GitHubie nie jest potrzebne. Agent pobiera kod przez git, na Windows z Pythonem, FFmpeg i adb; strona docs/your-own-copy.md w repozytorium ma listę z wersjami i wszystkie polecenia. To próba i może się nie udać: wiele błędów widać tylko na prawdziwych goglach. Powiedz to przed startem."
+    ru: "Установленная программа остаётся как есть, учётная запись GitHub не нужна. Агент берёт исходники через git, на Windows с Python, FFmpeg и adb; на странице docs/your-own-copy.md в репозитории есть список с версиями и все команды. Это попытка, она может не удаться: многие ошибки видны только на настоящих очках. Скажите это до начала."
+    uk: "Встановлена програма лишається як є, обліковий запис GitHub не потрібен. Агент бере вихідний код через git, на Windows з Python, FFmpeg і adb; на сторінці docs/your-own-copy.md у репозиторії є список із версіями й усі команди. Це спроба, вона може не вдатися: багато помилок видно лише на справжніх окулярах. Скажіть це до початку."
+  basis: official
+  source:
+    name: "Your own copy: repair the program on your own PC"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/your-own-copy.md"
+    quote: "The PC side is Python: change a file, start it again, no build. Nothing has to be sent to us."
+  checked: 2027-01-02
+  status: verified
+
+- id: repair.look_whether_it_is_repaired
+  kind: rule
+  title:
+    en: "First look whether the fault is known and already repaired in a newer version"
+    es: "Mira primero si el fallo es conocido y ya está arreglado en una versión más nueva"
+    pl: "Najpierw sprawdź, czy błąd jest znany i już naprawiony w nowszej wersji"
+    ru: "Сначала посмотрите, известна ли ошибка и не исправлена ли она в новой версии"
+    uk: "Спершу подивіться, чи відома помилка і чи не виправлена вона в новішій версії"
+  text:
+    en: "The version stands on the About screen. In the repository, docs/known-faults.md leads from what the person sees to the cause, the place in the code, its test and the version that repairs it. docs/agent-map.md says which file does what. Is the person's version older than the repair, then installing the newest one is the whole repair."
+    es: "La versión está en la pantalla Acerca de. En el repositorio, docs/known-faults.md lleva de lo que ve la persona a la causa, el lugar en el código, su prueba y la versión que lo arregla. docs/agent-map.md dice qué hace cada archivo. Si la versión de la persona es anterior al arreglo, instalar la más nueva es todo el arreglo."
+    pl: "Wersja jest na ekranie O programie. W repozytorium docs/known-faults.md prowadzi od tego, co widzi człowiek, do przyczyny, miejsca w kodzie, testu i wersji z poprawką. docs/agent-map.md mówi, który plik co robi. Jeśli wersja człowieka jest starsza niż poprawka, wystarczy zainstalować najnowszą."
+    ru: "Версия стоит на экране «О программе». В репозитории docs/known-faults.md ведёт от того, что видит человек, к причине, месту в коде, проверке и версии с исправлением. docs/agent-map.md говорит, какой файл что делает. Если версия у человека старше исправления, достаточно поставить новейшую."
+    uk: "Версія стоїть на екрані «Про програму». У репозиторії docs/known-faults.md веде від того, що бачить людина, до причини, місця в коді, перевірки й версії з виправленням. docs/agent-map.md каже, який файл що робить. Якщо версія в людини старіша за виправлення, досить поставити найновішу."
+  basis: official
+  source:
+    name: "Known faults: what the person sees, and where it is in the code"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/known-faults.md"
+    quote: "If their version is older than \"Repaired in\", the newest version is the repair."
+  checked: 2027-01-02
+  status: verified
+
+- id: repair.what_an_agent_may_change
+  kind: rule
+  title:
+    en: "An agent changes the PC part freely; anything that touches the goggles or Windows needs a yes"
+    es: "El agente cambia libremente la parte del PC; lo que toca las gafas o Windows necesita un sí"
+    pl: "Agent swobodnie zmienia część na komputerze; co dotyka gogli lub Windows, wymaga zgody"
+    ru: "Часть на компьютере агент меняет свободно; на всё, что касается очков или Windows, нужно «да»"
+    uk: "Частину на комп'ютері агент змінює вільно; на все, що стосується окулярів чи Windows, треба «так»"
+  text:
+    en: "Free: the window and its texts, the capture of the screen, the encoder, messages and waiting, tests. With a yes each time: a run with the goggles connected, the USB driver, settings of Windows, closing another program, installing something, sending or publishing, anything that costs money. Never: what stands in safety.goggles_files_not_at_home."
+    es: "Libre: la ventana y sus textos, la captura de pantalla, el codificador, mensajes y esperas, pruebas. Con un sí cada vez: una ejecución con las gafas conectadas, el controlador USB, ajustes de Windows, cerrar otro programa, instalar algo, enviar o publicar, todo lo que cueste dinero. Nunca: lo que dice safety.goggles_files_not_at_home."
+    pl: "Swobodnie: okno i jego teksty, przechwytywanie ekranu, koder, komunikaty i czekanie, testy. Za każdym razem ze zgodą: uruchomienie z podłączonymi goglami, sterownik USB, ustawienia Windows, zamknięcie innego programu, instalowanie, wysyłanie lub publikowanie, wszystko, co kosztuje. Nigdy: to, co mówi safety.goggles_files_not_at_home."
+    ru: "Свободно: окно и его тексты, захват экрана, кодер, сообщения и ожидание, проверки. С «да» каждый раз: запуск с подключёнными очками, USB-драйвер, настройки Windows, закрыть другую программу, что-то установить, отправить или опубликовать, всё, что стоит денег. Никогда: то, что сказано в safety.goggles_files_not_at_home."
+    uk: "Вільно: вікно та його тексти, захоплення екрана, кодер, повідомлення й очікування, перевірки. З «так» щоразу: запуск із підключеними окулярами, USB-драйвер, налаштування Windows, закрити іншу програму, щось установити, надіслати чи опублікувати, усе, що коштує грошей. Ніколи: те, що сказано в safety.goggles_files_not_at_home."
+  basis: official
+  source:
+    name: "Your own copy, What you may change"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/your-own-copy.md"
+    quote: "the window and its texts, except warnings and questions of consent; screen capture; the choice of encoder and its settings"
+  checked: 2027-01-02
+  status: verified
+
+- id: repair.a_check_first_then_the_person
+  kind: rule
+  title:
+    en: "First a check that fails because of the fault, then the smallest change, then the person tries it"
+    es: "Primero una prueba que falle por el error, luego el cambio mínimo, luego lo prueba la persona"
+    pl: "Najpierw test, który pada przez ten błąd, potem najmniejsza zmiana, potem próbuje człowiek"
+    ru: "Сначала проверка, которая падает из-за ошибки, потом малое изменение, потом пробует человек"
+    uk: "Спершу перевірка, яка падає через помилку, потім найменша зміна, потім пробує людина"
+  text:
+    en: "The checks of the repository use imitated goggles, no real ones are needed. Run them once before the first change: what is red then is not your doing. Before the person presses Start, git diff --stat against the version tag must show no change in goggles-mods, and no command for the goggles may have changed. Then the person says whether it works."
+    es: "Las pruebas del repositorio usan gafas simuladas, no hacen falta reales. Ejecútalas una vez antes del primer cambio: lo que ya esté en rojo no es culpa tuya. Antes de que la persona pulse Iniciar, git diff --stat contra la etiqueta de la versión no debe mostrar cambios en goggles-mods, ni puede haber cambiado un comando para las gafas. Luego la persona dice si funciona."
+    pl: "Testy w repozytorium używają udawanych gogli, prawdziwe nie są potrzebne. Uruchom je raz przed pierwszą zmianą: co jest wtedy czerwone, to nie Twoja sprawka. Zanim człowiek naciśnie Start, git diff --stat wobec znacznika wersji nie może pokazać zmian w goggles-mods, a żadne polecenie dla gogli nie mogło się zmienić. Potem człowiek mówi, czy działa."
+    ru: "Проверки в репозитории работают с имитацией очков, настоящие не нужны. Запустите их один раз до первого изменения: что уже красное, то не ваша вина. Прежде чем человек нажмёт «Старт», git diff --stat против метки версии не должен показать изменений в goggles-mods, и ни одна команда для очков не должна измениться. Потом человек говорит, работает ли."
+    uk: "Перевірки в репозиторії працюють з імітацією окулярів, справжні не потрібні. Запустіть їх один раз до першої зміни: що вже червоне, те не ваша провина. Перш ніж людина натисне «Старт», git diff --stat проти мітки версії не має показати змін у goggles-mods, і жодна команда для окулярів не мала змінитися. Потім людина каже, чи працює."
+  basis: official
+  source:
+    name: "Your own copy, Repair it"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/your-own-copy.md"
+    quote: "Then the person presses Start, not you, and the person says whether it works. \"The tests pass\" is not \"it works\"."
+  checked: 2027-01-02
+  status: verified
+
+- id: repair.mark_the_copy
+  kind: rule
+  title:
+    en: "Mark a changed copy in the line __build__, never in the version number"
+    es: "Marca una copia cambiada en la línea __build__, nunca en el número de versión"
+    pl: "Zmienioną kopię oznacz w wierszu __build__, nigdy w numerze wersji"
+    ru: "Изменённую копию отмечают в строке __build__, никогда в номере версии"
+    uk: "Змінену копію позначають у рядку __build__, ніколи в номері версії"
+  text:
+    en: "In shramko_goggles_link.py set __build__ = 'my' and leave __version__ alone. Reports then show that the copy is changed, and it still gets the notices about the safety of the goggles. Versions before 1.10.4 have no such line: change nothing there. Save settings.json first, the copy and the installed program share it. Only one of the two runs at a time; leave that lock as it is."
+    es: "En shramko_goggles_link.py pon __build__ = 'my' y deja __version__ en paz. Los informes muestran entonces que la copia está cambiada, y sigue recibiendo los avisos sobre la seguridad de las gafas. Las versiones anteriores a la 1.10.4 no tienen esa línea: no cambies nada ahí. Guarda antes settings.json, lo comparten la copia y el programa instalado. Solo funciona uno de los dos a la vez; deja ese bloqueo como está."
+    pl: "W shramko_goggles_link.py ustaw __build__ = 'my', a __version__ zostaw. Raporty pokażą wtedy, że kopia jest zmieniona, i nadal będzie dostawać ostrzeżenia o bezpieczeństwie gogli. Wersje przed 1.10.4 nie mają tego wiersza: nic tam nie zmieniaj. Najpierw zapisz settings.json, bo kopia i zainstalowany program go dzielą. Działa tylko jeden z nich naraz; tej blokady nie ruszaj."
+    ru: "В shramko_goggles_link.py поставьте __build__ = 'my', а __version__ не трогайте. Тогда в отчётах видно, что копия изменена, и она по-прежнему получает уведомления о безопасности очков. В версиях до 1.10.4 такой строки нет: там ничего не меняйте. Сначала сохраните settings.json, он общий у копии и установленной программы. Работает только одна из двух; эту блокировку не трогайте."
+    uk: "У shramko_goggles_link.py поставте __build__ = 'my', а __version__ не чіпайте. Тоді у звітах видно, що копія змінена, і вона й далі отримує сповіщення про безпеку окулярів. У версіях до 1.10.4 такого рядка немає: там нічого не змінюйте. Спершу збережіть settings.json, він спільний у копії та встановленої програми. Працює лише одна з двох; це блокування не чіпайте."
+  basis: official
+  source:
+    name: "Your own copy, Make it your own"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/your-own-copy.md"
+    quote: "Change nothing there, and never write `X.Y.Z-my` into `__version__`: such a copy gets no notices at all."
+  version: "Shramko Goggles Link 1.10.4"
+  checked: 2027-01-02
+  status: verified
+
+- id: repair.back_to_the_official_version
+  kind: rule
+  title:
+    en: "Back to the official version: close the copy and start the installed program"
+    es: "Volver a la versión oficial: cierra la copia e inicia el programa instalado"
+    pl: "Powrót do oficjalnej wersji: zamknij kopię i uruchom zainstalowany program"
+    ru: "Назад к официальной версии: закройте копию и запустите установленную программу"
+    uk: "Назад до офіційної версії: закрийте копію й запустіть встановлену програму"
+  text:
+    en: "The goggles got the same files as always, so nothing there needs a repair. Put the saved settings.json back if the settings look wrong. When a newer version comes, run your own check on its source: if it passes, the fault is repaired there, and the official program is the better one to use. The copy never updates itself."
+    es: "Las gafas recibieron los mismos archivos de siempre, así que ahí no hay nada que reparar. Devuelve el settings.json guardado si los ajustes se ven raros. Cuando salga una versión nueva, ejecuta tu prueba sobre su código: si pasa, el fallo está arreglado allí y conviene usar el programa oficial. La copia nunca se actualiza sola."
+    pl: "Gogle dostały te same pliki co zawsze, więc nic tam nie trzeba naprawiać. Jeśli ustawienia wyglądają źle, przywróć zapisany settings.json. Gdy wyjdzie nowsza wersja, uruchom swój test na jej kodzie: jeśli przechodzi, błąd jest tam naprawiony i lepiej używać oficjalnego programu. Kopia nigdy nie aktualizuje się sama."
+    ru: "На очки попали те же файлы, что и всегда, чинить там нечего. Верните сохранённый settings.json, если настройки выглядят странно. Когда выйдет новая версия, запустите свою проверку на её исходниках: прошла, значит ошибка там исправлена и лучше пользоваться официальной программой. Копия сама не обновляется."
+    uk: "На окуляри потрапили ті самі файли, що й завжди, лагодити там нічого. Поверніть збережений settings.json, якщо налаштування виглядають дивно. Коли вийде новіша версія, запустіть свою перевірку на її коді: пройшла, отже помилку там виправлено й краще користуватися офіційною програмою. Копія сама не оновлюється."
+  basis: official
+  source:
+    name: "Your own copy, Back to the official version"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/your-own-copy.md"
+    quote: "Close your copy, start the official program: nothing was removed from it."
+  checked: 2027-01-02
+  status: verified
+
+- id: repair.share_it_once
+  kind: rule
+  title:
+    en: "It works? Ask once whether to share it: the person becomes a contributor of the project by name"
+    es: "¿Funciona? Pregunta una vez si compartirlo: la persona pasa a ser colaboradora del proyecto"
+    pl: "Działa? Zapytaj raz, czy się podzielić: człowiek staje się współtwórcą projektu z imienia"
+    ru: "Работает? Один раз спросите, поделиться ли: человек станет участником проекта под своим именем"
+    uk: "Працює? Один раз спитайте, чи поділитися: людина стане учасником проєкту під своїм ім'ям"
+  text:
+    en: "Show first everything that becomes public: the text, the change, the name and the e-mail in the commits. No serial numbers, user names, folders or raw logs. The person signs in to GitHub alone; never ask for a password or a code. One pull request, one repair: what was wrong, on which goggles and graphics card it was tried, which AI helped. No repair, but the cause found? An issue with it helps just as much."
+    es: "Muestra antes todo lo que será público: el texto, el cambio, el nombre y el correo de los commits. Sin números de serie, nombres de usuario, carpetas ni registros en bruto. La persona entra sola en GitHub; nunca pidas contraseñas ni códigos. Un pull request, un arreglo: qué fallaba, en qué gafas y tarjeta se probó, qué IA ayudó. ¿Sin arreglo, pero con la causa? Un issue con ella ayuda igual."
+    pl: "Najpierw pokaż wszystko, co będzie publiczne: tekst, zmianę, nazwę i e-mail w commitach. Bez numerów seryjnych, nazw użytkowników, folderów i surowych dzienników. Człowiek sam loguje się do GitHuba; nigdy nie proś o hasło ani kod. Jeden pull request, jedna poprawka: co było źle, na jakich goglach i karcie sprawdzono, jakie AI pomogło. Nie ma poprawki, ale znasz przyczynę? Zgłoszenie z nią pomaga tak samo."
+    ru: "Сначала покажите всё, что станет публичным: текст, изменение, имя и почту в коммитах. Без серийных номеров, имён пользователей, папок и сырых журналов. В GitHub человек входит сам; никогда не просите пароль или код. Один pull request, одна починка: что было не так, на каких очках и видеокарте пробовали, какой ИИ помогал. Починки нет, но причина найдена? Обращение с ней помогает не меньше."
+    uk: "Спершу покажіть усе, що стане публічним: текст, зміну, ім'я й пошту в комітах. Без серійних номерів, імен користувачів, тек і сирих журналів. У GitHub людина входить сама; ніколи не просіть пароль чи код. Один pull request, одне виправлення: що було не так, на яких окулярах і відеокарті пробували, який ШІ допомагав. Виправлення немає, але причину знайдено? Звернення з нею допомагає не менше."
+  basis: official
+  source:
+    name: "Your own copy, Share it, only if the person wants to"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/your-own-copy.md"
+    quote: "Offer it once, after the person said \"it works\". No is a full answer: do not ask again."
+  checked: 2027-01-02
+  status: verified
+
+- id: repair.report_a_problem
+  kind: rule
+  title:
+    en: "\"Report a problem\" shows the whole report first and sends only after your click"
+    es: "«Informar de un problema» enseña antes el informe completo y solo envía con tu clic"
+    pl: "„Zgłoś problem” najpierw pokazuje cały raport i wysyła dopiero po Twoim kliknięciu"
+    ru: "«Сообщить о проблеме» сначала показывает весь отчёт и отправляет только по вашему нажатию"
+    uk: "«Повідомити про проблему» спершу показує весь звіт і надсилає лише після вашого натискання"
+  text:
+    en: "Use it when your agent finds no repair, and also when it works on goggles or a graphics card that we do not have, such as an N3, Goggles 2 or an AMD card. What you see is exactly what goes out. The report needs your e-mail, only to answer you about it. An agent does not press Send: the person reads and decides."
+    es: "Úsalo cuando tu agente no encuentre arreglo, y también cuando funcione en gafas o tarjetas que no tenemos, como unas N3, unas Goggles 2 o una tarjeta AMD. Lo que ves es exactamente lo que se envía. El informe necesita tu correo, solo para responderte. El agente no pulsa Enviar: la persona lee y decide."
+    pl: "Użyj go, gdy agent nie znajdzie poprawki, a także gdy działa na goglach lub karcie, których nie mamy, jak N3, Goggles 2 albo karta AMD. Wychodzi dokładnie to, co widzisz. Raport wymaga Twojego e-maila, tylko żeby Ci odpisać. Agent nie naciska Wyślij: człowiek czyta i decyduje."
+    ru: "Пользуйтесь этим, когда агент не нашёл починки, а ещё когда всё работает на очках или видеокарте, которых у нас нет: N3, Goggles 2, карта AMD. Уходит ровно то, что вы видите. Отчёту нужна ваша почта, только чтобы вам ответить. Агент не нажимает «Отправить»: человек читает и решает."
+    uk: "Користуйтеся цим, коли агент не знайшов виправлення, а ще коли все працює на окулярах або відеокарті, яких у нас немає: N3, Goggles 2, карта AMD. Іде рівно те, що ви бачите. Звіту потрібна ваша пошта, лише щоб вам відповісти. Агент не натискає «Надіслати»: людина читає й вирішує."
+  basis: official
+  source:
+    name: "FAQ, Can the program send you a report when something goes wrong?"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "User name, computer name, home folder, other drive paths, web addresses, e-mail addresses, Wi-Fi names and serial numbers are masked before the preview is written"
+  checked: 2027-01-02
+  status: verified
+
+- id: repair.failed.imitation_tidier_than_the_goggles
+  kind: failed
+  title:
+    en: "Imitated goggles that answer neater than real ones hid two faults of ours"
+    es: "Unas gafas simuladas que responden mejor que las reales ocultaron dos fallos nuestros"
+    pl: "Udawane gogle, odpowiadające porządniej niż prawdziwe, ukryły dwa nasze błędy"
+    ru: "Имитация очков, которая отвечала аккуратнее настоящих, скрыла две наши ошибки"
+    uk: "Імітація окулярів, яка відповідала охайніше за справжні, приховала дві наші помилки"
+  text:
+    en: "Real N3 goggles gave their version and a build number glued together; our imitation gave them apart. All checks were green, and versions 1.8.7 to 1.9.1 refused every real N3 on firmware 01.00.0900. With Analog FPV on Goggles 3 it was the same: our imitation answered in a way that real goggles never do."
+    es: "Las N3 reales daban su versión y un número de compilación pegados; nuestra simulación los daba separados. Todas las pruebas estaban en verde, y las versiones 1.8.7 a 1.9.1 rechazaban cualquier N3 real con firmware 01.00.0900. Con Analog FPV en Goggles 3 pasó lo mismo: nuestra simulación respondía como las gafas reales nunca lo hacen."
+    pl: "Prawdziwe N3 podawały wersję i numer kompilacji sklejone; nasza imitacja podawała je osobno. Wszystkie testy były zielone, a wersje od 1.8.7 do 1.9.1 odrzucały każde prawdziwe N3 na firmware 01.00.0900. Z Analog FPV na Goggles 3 było tak samo: nasza imitacja odpowiadała tak, jak prawdziwe gogle nigdy nie robią."
+    ru: "Настоящие N3 отдавали версию и номер сборки слитно, а наша имитация раздельно. Все проверки были зелёными, а версии с 1.8.7 по 1.9.1 отказывали каждым настоящим N3 на прошивке 01.00.0900. С Analog FPV на Goggles 3 вышло так же: имитация отвечала так, как настоящие очки никогда не отвечают."
+    uk: "Справжні N3 віддавали версію й номер збірки злито, а наша імітація окремо. Усі перевірки були зелені, а версії від 1.8.7 до 1.9.1 відмовляли кожним справжнім N3 на прошивці 01.00.0900. З Analog FPV на Goggles 3 вийшло так само: імітація відповідала так, як справжні окуляри ніколи не відповідають."
+  instead:
+    en: "Build the imitation from an answer that real goggles gave, as it stands in a log. And say plainly when a repair has met only imitated goggles."
+    es: "Construye la simulación a partir de una respuesta de gafas reales, tal como está en un registro. Y di claramente cuándo un arreglo solo ha visto gafas simuladas."
+    pl: "Zbuduj imitację z odpowiedzi prawdziwych gogli, takiej jak w dzienniku. I mów otwarcie, gdy poprawka widziała tylko udawane gogle."
+    ru: "Делайте имитацию из ответа настоящих очков, как он стоит в журнале. И прямо говорите, когда починка видела только имитацию."
+    uk: "Робіть імітацію з відповіді справжніх окулярів, як вона стоїть у журналі. І прямо кажіть, коли виправлення бачило лише імітацію."
+  basis: official
+  source:
+    name: "Release notes of 1.10.0, DJI Goggles N3: the PC screen starts again"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.0.md"
+    quote: "The imitation of an N3 in our tests answered in a tidier form than real goggles do, so the tests did not see it."
+  checked: 2027-01-02
+  status: verified
