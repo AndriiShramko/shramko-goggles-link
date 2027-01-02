@@ -25,7 +25,7 @@ def test_no_known_rate_keeps_raw_and_never_runs_converter(tmp_path, rate):
     rec = record.Recording(tmp_path)
     rec.write(CLIP, time.monotonic())
     run = Mock(side_effect=AssertionError('unknown timing must fail before conversion'))
-    word, path, detail = rec.finish(FFMPEG, rate, run=run, require_mp4=True)
+    word, path, detail = rec.finish('unused-converter', rate, run=run, require_mp4=True)
     assert word == 'failed' and 'No known recording frame rate' in detail
     assert Path(path).read_bytes() == CLIP and not list(tmp_path.glob('*.mp4'))
     run.assert_not_called()
@@ -33,8 +33,12 @@ def test_no_known_rate_keeps_raw_and_never_runs_converter(tmp_path, rate):
 
 @pytest.mark.parametrize('case', ['unknown', 'session', 'measured', 'paused', 'drift', 'source', 'invalid'])
 def test_measured_session_and_per_picture_priority(tmp_path, case):
+    if case != 'unknown' and not FFMPEG:
+        pytest.skip('real MP4 conversion and timestamp checks require FFmpeg and FFprobe')
+    # Unknown timing must fail before launching a converter, even on hosts without FFmpeg.
+    converter = 'unused-converter' if case == 'unknown' else FFMPEG
     ingress = Ingress(waiting=lambda: ([], 0))
-    rx = session.ReceiveSession(SimpleNamespace(ingress=ingress), folder=tmp_path, ffmpeg=FFMPEG, require_mp4=True)
+    rx = session.ReceiveSession(SimpleNamespace(ingress=ingress), folder=tmp_path, ffmpeg=converter, require_mp4=True)
     rx.phase = 'live'
     now = time.monotonic()
     if case != 'unknown':
@@ -95,6 +99,6 @@ def test_b_picture_cannot_be_timed_as_ordered(tmp_path):
     # first_mb_in_slice=0 and slice_type=1 (B). No presentation-order proof.
     rec.write(b'\x00\x00\x01\x41\xa0', .04, pts=40500)
     run = Mock()
-    word, path, detail = rec.finish(FFMPEG, 25, run=run)
+    word, path, detail = rec.finish('unused-converter', 25, run=run)
     assert word == 'failed' and 'reordered' in detail and Path(path).is_file()
     run.assert_not_called()
