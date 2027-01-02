@@ -1,0 +1,207 @@
+# SPDX-FileCopyrightText: 2026 Andrii Shramko, Shramko Goggles Link, https://github.com/AndriiShramko/shramko-goggles-link
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The questions people ask first. An answer says nothing that its rules do not say. The first one is the example on the page.
+
+- id: waiting-for-the-goggles
+  q:
+    en: "My goggles are plugged in, but the program only says \"Waiting for the goggles\". What do I do?"
+    es: "Mis gafas están conectadas, pero el programa solo dice «Esperando a las gafas». ¿Qué hago?"
+    pl: "Gogle są podłączone, a program tylko pisze „Czekam na gogle”. Co mam zrobić?"
+    ru: "Очки подключены, а программа только пишет «Жду очки». Что делать?"
+    uk: "Окуляри підключені, а програма лише пише «Чекаю на окуляри». Що робити?"
+  a:
+    en: "Windows does not see them on USB at all, so look at the goggles and the cable, not at the program. Put them on: a dark screen means asleep or off; press the power button once, then again and hold 2 seconds. Were they on before the cable came? Switch them off and on with the cable in. Use the cable from the box and a port on the PC itself. The window goes on by itself."
+    es: "Windows no las ve en el USB, así que mira las gafas y el cable, no el programa. Póntelas: pantalla oscura es dormidas o apagadas; pulsa el botón una vez y otra, manteniéndolo 2 segundos. ¿Estaban encendidas antes del cable? Apágalas y enciéndelas con el cable puesto. Usa el cable de la caja y un puerto del propio PC. La ventana sigue sola."
+    pl: "Windows w ogóle nie widzi ich na USB, więc sprawdź gogle i kabel, nie program. Załóż je: ciemny ekran znaczy, że śpią lub są wyłączone; naciśnij przycisk raz, potem znów i przytrzymaj 2 sekundy. Były włączone przed podłączeniem kabla? Wyłącz je i włącz z kablem. Użyj kabla z pudełka i portu w samym komputerze. Okno samo pójdzie dalej."
+    ru: "Windows вообще не видит их на USB, поэтому смотрите на очки и кабель, а не на программу. Наденьте их: тёмный экран значит, что спят или выключены; нажмите кнопку один раз, потом ещё раз и держите 2 секунды. Включили до кабеля? Выключите и включите с подключённым кабелем. Кабель из коробки, порт самого компьютера. Окно само пойдёт дальше."
+    uk: "Windows узагалі не бачить їх на USB, тож дивіться на окуляри й кабель, а не на програму. Надягніть їх: темний екран означає, що сплять або вимкнені; натисніть кнопку один раз, потім ще раз і тримайте 2 секунди. Увімкнули до кабелю? Вимкніть і ввімкніть з підключеним кабелем. Кабель із коробки, порт самого комп'ютера. Вікно саме піде далі."
+  rules:
+    - connection.waiting_for_the_goggles
+    - start.cable_then_power
+    - start.switch_them_on
+
+- id: which-goggles
+  q:
+    en: "Which goggles and which computers does it work with?"
+    es: "¿Con qué gafas y qué ordenadores funciona?"
+    pl: "Z jakimi goglami i komputerami to działa?"
+    ru: "С какими очками и компьютерами это работает?"
+    uk: "З якими окулярами й комп'ютерами це працює?"
+  a:
+    en: "DJI Goggles 3 and Goggles Integra: yes, we run it on our own. Goggles 2: an experiment, not checked by us. Goggles N3: experimental, the picture starts on firmware 01.00.0900 and 01.00.0400; owners have it, we have no N3. Windows 10 or 11, 64-bit, any graphics card. Mac as a beta and Linux from the source, both for Goggles 3 only."
+    es: "DJI Goggles 3 y Goggles Integra: sí, lo usamos en las nuestras. Goggles 2: un experimento, sin comprobar por nosotros. Goggles N3: experimental, la imagen arranca con el firmware 01.00.0900 y 01.00.0400; hay dueños que la tienen, nosotros no tenemos N3. Windows 10 u 11 de 64 bits, cualquier tarjeta gráfica. Mac como beta y Linux desde el código, ambos solo para Goggles 3."
+    pl: "DJI Goggles 3 i Goggles Integra: tak, używamy ich sami. Goggles 2: eksperyment, nie sprawdziliśmy. Goggles N3: eksperymentalnie, obraz startuje na firmware 01.00.0900 i 01.00.0400; właściciele go mają, my N3 nie mamy. Windows 10 lub 11, 64-bit, dowolna karta graficzna. Mac jako beta i Linux ze źródeł, oba tylko dla Goggles 3."
+    ru: "DJI Goggles 3 и Goggles Integra: да, запускаем на своих. Goggles 2: эксперимент, мы не проверяли. Goggles N3: экспериментально, картинка запускается на прошивках 01.00.0900 и 01.00.0400; у владельцев она есть, у нас N3 нет. Windows 10 или 11, 64 бита, любая видеокарта. Mac как бета и Linux из исходников, оба только для Goggles 3."
+    uk: "DJI Goggles 3 і Goggles Integra: так, запускаємо на своїх. Goggles 2: експеримент, ми не перевіряли. Goggles N3: експериментально, картинка запускається на прошивках 01.00.0900 і 01.00.0400; у власників вона є, у нас N3 немає. Windows 10 або 11, 64 біти, будь-яка відеокарта. Mac як бета і Linux із вихідного коду, обидва лише для Goggles 3."
+  rules:
+    - models.goggles_3
+    - models.integra
+    - models.goggles_2
+    - models.n3
+    - models.mac
+    - models.linux
+    - models.windows_pc
+
+- id: what-it-does-to-the-goggles
+  q:
+    en: "What does the program do to my goggles, and how do I get them back as they were?"
+    es: "¿Qué les hace el programa a mis gafas y cómo las dejo como estaban?"
+    pl: "Co program robi z moimi goglami i jak przywrócić je do poprzedniego stanu?"
+    ru: "Что программа делает с моими очками и как вернуть их в прежнее состояние?"
+    uk: "Що програма робить з моїми окулярами і як повернути їх до попереднього стану?"
+  a:
+    en: "On Goggles 3 it opens the service mode until power-off, relaxes one protection while the picture runs, and leaves a few files. The system partition is never written. The way back: Stop, switch the goggles off and on, then \"Remove from the goggles\" on the Goggles screen. On Integra and Goggles 2 nothing is installed. If Stop says that it could not confirm the end, switch them off and on before you fly."
+    es: "En las Goggles 3 abre el modo de servicio hasta apagarlas, relaja una protección mientras hay imagen y deja unos archivos. La partición de sistema nunca se escribe. Para volver: Detener, apagar y encender las gafas y «Quitar de las gafas» en la pantalla Gafas. En Integra y Goggles 2 no se instala nada. Si Detener dice que no pudo confirmar el final, apágalas y enciéndelas antes de volar."
+    pl: "Na Goggles 3 otwiera tryb serwisowy do wyłączenia, podczas obrazu luzuje jedną ochronę i zostawia kilka plików. Partycja systemowa nigdy nie jest zapisywana. Powrót: Stop, wyłącz i włącz gogle, potem „Usuń z gogli” na ekranie Gogle. Na Integra i Goggles 2 nic nie jest instalowane. Jeśli Stop mówi, że nie mógł potwierdzić końca, wyłącz je i włącz przed lotem."
+    ru: "На Goggles 3 она открывает сервисный режим до выключения, ослабляет одну защиту, пока идёт картинка, и оставляет несколько файлов. В системный раздел не пишет никогда. Путь назад: «Стоп», выключить и включить очки, потом «Удалить с очков» на экране «Очки». На Integra и Goggles 2 ничего не ставится. Если «Стоп» не смог подтвердить конец, выключите и включите их перед полётом."
+    uk: "На Goggles 3 вона відкриває сервісний режим до вимкнення, послаблює один захист, поки йде картинка, і лишає кілька файлів. У системний розділ не пише ніколи. Шлях назад: «Стоп», вимкнути й увімкнути окуляри, потім «Видалити з окулярів» на екрані «Окуляри». На Integra та Goggles 2 нічого не ставиться. Якщо «Стоп» не зміг підтвердити кінець, вимкніть і ввімкніть їх перед польотом."
+  rules:
+    - safety.what_a_start_changes
+    - safety.end_with_stop
+    - safety.way_back
+    - safety.remove_from_the_goggles
+    - safety.never_the_system_partition
+
+- id: n3
+  q:
+    en: "I have DJI Goggles N3. Can I get the PC screen in them?"
+    es: "Tengo las DJI Goggles N3. ¿Puedo ver en ellas la pantalla del PC?"
+    pl: "Mam DJI Goggles N3. Czy zobaczę w nich ekran komputera?"
+    ru: "У меня DJI Goggles N3. Можно ли получить в них экран компьютера?"
+    uk: "У мене DJI Goggles N3. Чи можна отримати в них екран комп'ютера?"
+  a:
+    en: "Yes, as an experiment, from a Windows PC. Look up the firmware number in DJI Fly or DJI Assistant 2. On 01.00.0900 and 01.00.0400 owners have got the picture; on any other number the program stops before it touches the goggles. The start is a card of its own on the Goggles screen, after a warning. We have no N3 ourselves: press \"Report a problem\" in either case, also when it works."
+    es: "Sí, como experimento, desde un PC con Windows. Busca el número de firmware en DJI Fly o DJI Assistant 2. Con 01.00.0900 y 01.00.0400 hay dueños que tienen la imagen; con otro número el programa se detiene antes de tocar las gafas. El inicio es una tarjeta propia en la pantalla Gafas, tras un aviso. No tenemos N3: pulsa «Informar de un problema» en ambos casos, también si funciona."
+    pl: "Tak, eksperymentalnie, z komputera z Windows. Sprawdź numer firmware w DJI Fly lub DJI Assistant 2. Na 01.00.0900 i 01.00.0400 właściciele mają obraz; przy innym numerze program staje, zanim dotknie gogli. Start to osobna karta na ekranie Gogle, po ostrzeżeniu. Sami nie mamy N3: w obu przypadkach naciśnij „Zgłoś problem”, także gdy działa."
+    ru: "Да, в порядке эксперимента, с компьютера на Windows. Посмотрите номер прошивки в DJI Fly или DJI Assistant 2. На 01.00.0900 и 01.00.0400 владельцы получили картинку; на любом другом номере программа останавливается раньше, чем коснётся очков. Старт: отдельная карточка на экране «Очки», после предупреждения. У нас N3 нет: в любом случае нажмите «Сообщить о проблеме», и когда работает тоже."
+    uk: "Так, як експеримент, з комп'ютера на Windows. Подивіться номер прошивки в DJI Fly або DJI Assistant 2. На 01.00.0900 і 01.00.0400 власники отримали картинку; на будь-якому іншому номері програма зупиняється раніше, ніж торкнеться окулярів. Старт: окрема картка на екрані «Окуляри», після попередження. У нас N3 немає: у будь-якому разі натисніть «Повідомити про проблему», і коли працює теж."
+  rules:
+    - models.n3
+    - models.n3_other_firmware
+    - safety.ask_before_goggles
+
+- id: mac-hears-nothing
+  q:
+    en: "My Goggles 3 are on the USB of my Mac, but they never answer. What is missing?"
+    es: "Mis Goggles 3 están en el USB de mi Mac, pero nunca responden. ¿Qué falta?"
+    pl: "Moje Goggles 3 są na USB Maca, ale nigdy nie odpowiadają. Czego brakuje?"
+    ru: "Goggles 3 подключены к Mac по USB, но никогда не отвечают. Чего не хватает?"
+    uk: "Goggles 3 підключені до Mac через USB, але ніколи не відповідають. Чого бракує?"
+  a:
+    en: "Probably one setting in the goggles. Unplug the cable and switch on OTG Wired Connection to Computer (Settings > About, near the end of the list), or Wireless Streaming with the goggles in a Wi-Fi network. Plug in again, then start. One owner found it after days without an answer; we have not checked it on our own goggles. On a Mac only Goggles 3 work, as a beta."
+    es: "Probablemente un ajuste de las gafas. Desconecta el cable y activa OTG Wired Connection to Computer (Settings > About, casi al final de la lista) o Wireless Streaming con las gafas en una red Wi-Fi. Conecta de nuevo e inicia. Lo descubrió un dueño tras días sin respuesta; no lo hemos comprobado en nuestras gafas. En Mac solo funcionan las Goggles 3, como beta."
+    pl: "Zapewne jednego ustawienia w goglach. Odłącz kabel i włącz OTG Wired Connection to Computer (Settings > About, blisko końca listy) albo Wireless Streaming z goglami w sieci Wi-Fi. Podłącz znów i startuj. Właściciel odkrył to po kilku dniach bez odpowiedzi; na naszych goglach tego nie sprawdziliśmy. Na Macu działają tylko Goggles 3, jako beta."
+    ru: "Скорее всего, одной настройки в очках. Отключите кабель и включите OTG Wired Connection to Computer (Settings > About, почти в конце списка) или Wireless Streaming, когда очки в сети Wi-Fi. Подключите снова и стартуйте. Это нашёл один владелец после нескольких дней без ответа; на своих очках мы не проверяли. На Mac работают только Goggles 3, пока бета."
+    uk: "Швидше за все, одного налаштування в окулярах. Відключіть кабель і ввімкніть OTG Wired Connection to Computer (Settings > About, майже в кінці списку) або Wireless Streaming, коли окуляри в мережі Wi-Fi. Підключіть знову й стартуйте. Це знайшов один власник після кількох днів без відповіді; на своїх окулярах ми не перевіряли. На Mac працюють лише Goggles 3, поки бета."
+  rules:
+    - start.failed.mac_both_settings_off
+    - models.mac
+    - connection.developer_access_does_not_come
+
+- id: picture-stops-with-the-game
+  q:
+    en: "The picture in the goggles stops when I start my game. What do I set?"
+    es: "La imagen de las gafas se para cuando inicio mi juego. ¿Qué ajusto?"
+    pl: "Obraz w goglach staje, gdy uruchamiam grę. Co ustawić?"
+    ru: "Картинка в очках встаёт, когда я запускаю игру. Что настроить?"
+    uk: "Картинка в окулярах стає, коли я запускаю гру. Що налаштувати?"
+  a:
+    en: "Set the game to borderless (windowed) full screen, or to 1920x1080. In exclusive full screen it changes the mode of the screen, and Windows ends the capture. On Goggles 3 the picture then comes back by itself. With a 4K or wide screen leave \"Switch to 1920x1080 while streaming\" on. If the goggles stay on the last picture: Stop, then switch them off and on."
+    es: "Pon el juego en pantalla completa sin bordes (en ventana) o en 1920x1080. En pantalla completa exclusiva cambia el modo de la pantalla y Windows termina la captura. En las Goggles 3 la imagen vuelve sola. Con pantalla 4K o ancha deja activado «Cambiar a 1920x1080 durante la transmisión». Si las gafas se quedan en la última imagen: Detener, luego apágalas y enciéndelas."
+    pl: "Ustaw w grze pełny ekran bez ramek (w oknie) albo 1920x1080. W wyłącznym pełnym ekranie gra zmienia tryb ekranu i Windows kończy przechwytywanie. Na Goggles 3 obraz wraca potem sam. Przy ekranie 4K lub szerokim zostaw włączone „Przełącz na 1920x1080 na czas transmisji”. Jeśli gogle stoją na ostatnim obrazie: Stop, potem wyłącz je i włącz."
+    ru: "Включите в игре полный экран без рамки (в окне) или 1920x1080. В эксклюзивном полном экране она меняет режим экрана, и Windows заканчивает захват. На Goggles 3 картинка потом возвращается сама. С экраном 4K или широким оставьте «Переключать на 1920x1080 на время трансляции». Если очки застыли на последней картинке: «Стоп», потом выключите и включите их."
+    uk: "Увімкніть у грі повний екран без рамки (у вікні) або 1920x1080. В ексклюзивному повному екрані вона змінює режим екрана, і Windows завершує захоплення. На Goggles 3 картинка потім повертається сама. З екраном 4K або широким лишіть «Перемикати на 1920x1080 на час трансляції». Якщо окуляри завмерли на останній картинці: «Стоп», потім вимкніть і ввімкніть їх."
+  rules:
+    - picture.game_in_full_screen
+    - picture.it_stops
+    - picture.screen_larger_than_1920x1080
+
+- id: disconnects-after-some-seconds
+  q:
+    en: "The picture comes, and after some seconds the goggles disconnect, again and again. Why?"
+    es: "Llega la imagen y a los pocos segundos las gafas se desconectan, una y otra vez. ¿Por qué?"
+    pl: "Obraz się pojawia, a po kilku sekundach gogle się rozłączają, w kółko. Dlaczego?"
+    ru: "Картинка появляется, и через несколько секунд очки отключаются, снова и снова. Почему?"
+    uk: "Картинка з'являється, і за кілька секунд окуляри відключаються, знову й знову. Чому?"
+  a:
+    en: "First look for another program for the goggles, such as wtfosG3: close it on the PC, switch the goggles off and on, do not start it again, press Start. If there is none: a USB port on the PC itself, another USB-C data cable, the goggles off and on. Does it go on? Then it is an open fault of ours, the cause is not found: press \"Report a problem\"."
+    es: "Busca primero otro programa para las gafas, como wtfosG3: ciérralo en el PC, apaga y enciende las gafas, no lo inicies de nuevo, pulsa Iniciar. Si no hay ninguno: un puerto USB del propio PC, otro cable USB-C de datos, apagar y encender las gafas. ¿Continúa? Entonces es un fallo abierto nuestro, sin causa encontrada: pulsa «Informar de un problema»."
+    pl: "Najpierw poszukaj innego programu do gogli, na przykład wtfosG3: zamknij go na komputerze, wyłącz i włącz gogle, nie uruchamiaj go ponownie, naciśnij Start. Jeśli takiego nie ma: port USB w samym komputerze, inny kabel USB-C do danych, wyłącz i włącz gogle. Trwa dalej? To nasz otwarty błąd, przyczyny nie znaleźliśmy: naciśnij „Zgłoś problem”."
+    ru: "Сначала ищите другую программу для очков, например wtfosG3: закройте её на компьютере, выключите и включите очки, не запускайте её снова, нажмите «Старт». Если такой нет: USB-порт самого компьютера, другой кабель USB-C для данных, выключить и включить очки. Продолжается? Это наша открытая ошибка, причина не найдена: нажмите «Сообщить о проблеме»."
+    uk: "Спершу шукайте іншу програму для окулярів, наприклад wtfosG3: закрийте її на комп'ютері, вимкніть і ввімкніть окуляри, не запускайте її знову, натисніть «Старт». Якщо такої немає: USB-порт самого комп'ютера, інший кабель USB-C для даних, вимкнути й увімкнути окуляри. Триває? Це наша відкрита помилка, причину не знайдено: натисніть «Повідомити про проблему»."
+  rules:
+    - connection.ends_again_and_again
+    - beside.wtfosg3_still_running
+    - connection.failed.cable_advice_beside_wtfosg3
+
+- id: assistant-does-not-see-them
+  q:
+    en: "DJI Assistant 2 no longer sees my goggles since I used the program. How do I undo it?"
+    es: "DJI Assistant 2 ya no ve mis gafas desde que usé el programa. ¿Cómo lo deshago?"
+    pl: "Odkąd użyłem programu, DJI Assistant 2 nie widzi gogli. Jak to cofnąć?"
+    ru: "После этой программы DJI Assistant 2 больше не видит мои очки. Как вернуть?"
+    uk: "Після цієї програми DJI Assistant 2 більше не бачить моїх окулярів. Як повернути?"
+  a:
+    en: "On the Goggles screen press \"Give the USB driver back to DJI\"; Windows asks for permission, and the window says what it did or why there was nothing to undo. If Assistant still does not see the goggles, install DJI Assistant 2 again: that helped two people. The next Start of our program sets its driver up again if it needs it."
+    es: "En la pantalla Gafas pulsa «Devolver el controlador USB a DJI»; Windows pide permiso y la ventana dice qué hizo o por qué no había nada que deshacer. Si Assistant sigue sin ver las gafas, reinstala DJI Assistant 2: a dos personas les ayudó. El siguiente Iniciar de nuestro programa vuelve a configurar su controlador si lo necesita."
+    pl: "Na ekranie Gogle naciśnij „Przywróć sterownik USB DJI”; Windows pyta o zgodę, a okno mówi, co zrobiło albo dlaczego nie było czego cofać. Jeśli Assistant nadal nie widzi gogli, zainstaluj DJI Assistant 2 ponownie: dwóm osobom to pomogło. Następny Start naszego programu w razie potrzeby znów ustawi swój sterownik."
+    ru: "На экране «Очки» нажмите «Вернуть USB-драйвер DJI»; Windows спросит разрешения, а окно скажет, что сделало или почему возвращать нечего. Если Assistant всё равно не видит очки, переустановите DJI Assistant 2: двум людям это помогло. Следующий «Старт» нашей программы снова поставит свой драйвер, если он нужен."
+    uk: "На екрані «Окуляри» натисніть «Повернути USB-драйвер DJI»; Windows спитає дозволу, а вікно скаже, що зробило або чому повертати нічого. Якщо Assistant і далі не бачить окулярів, перевстановіть DJI Assistant 2: двом людям це допомогло. Наступний «Старт» нашої програми знову поставить свій драйвер, якщо він потрібен."
+  rules:
+    - safety.give_the_driver_back
+
+- id: analog-fpv-installed
+  q:
+    en: "Analog FPV is installed on my Goggles 3. Do I have to remove it for the PC screen?"
+    es: "Tengo Analog FPV instalado en mis Goggles 3. ¿Debo quitarlo para la pantalla del PC?"
+    pl: "Mam Analog FPV na Goggles 3. Czy muszę go usunąć, żeby mieć ekran komputera?"
+    ru: "На моих Goggles 3 стоит Analog FPV. Нужно ли удалять его ради экрана компьютера?"
+    uk: "На моїх Goggles 3 стоїть Analog FPV. Чи треба видаляти його заради екрана комп'ютера?"
+  a:
+    en: "No, and nothing has to be installed again. Start asks once whether it may pause until you switch the goggles off; after the next power-on ANALOG is back. If a Try is running right now, press \"Stop analog\" first. The AR gates live beside it in the same way. Does the program say that it cannot tell the state of Analog FPV? Install 1.10.0 or newer."
+    es: "No, y tampoco hay que reinstalar nada. Iniciar pregunta una vez si puede pausarse hasta apagar las gafas; al encenderlas de nuevo ANALOG vuelve. Si ahora hay una prueba en marcha, pulsa antes «Detener analógico». Las puertas AR conviven igual. ¿El programa dice que no puede saber el estado de Analog FPV? Instala la 1.10.0 o posterior."
+    pl: "Nie, i niczego nie trzeba instalować od nowa. Start raz pyta, czy może się wstrzymać do wyłączenia gogli; po następnym włączeniu ANALOG wraca. Jeśli właśnie działa próba, najpierw naciśnij „Zatrzymaj analog”. Bramki AR żyją obok tak samo. Program pisze, że nie zna stanu Analog FPV? Zainstaluj 1.10.0 lub nowszą."
+    ru: "Нет, и заново ничего ставить не нужно. «Старт» один раз спросит, можно ли приостановить его до выключения очков; после следующего включения ANALOG вернётся. Если сейчас идёт проба, сначала нажмите «Остановить аналог». AR-ворота уживаются так же. Программа пишет, что не может понять состояние Analog FPV? Поставьте 1.10.0 или новее."
+    uk: "Ні, і знову ставити нічого не треба. «Старт» один раз спитає, чи можна призупинити його до вимкнення окулярів; після наступного ввімкнення ANALOG повернеться. Якщо зараз іде спроба, спершу натисніть «Зупинити аналог». AR-ворота уживаються так само. Програма пише, що не може зрозуміти стан Analog FPV? Поставте 1.10.0 або новішу."
+  rules:
+    - beside.analog_fpv_may_stay
+    - beside.analog_fpv_is_running
+    - beside.ar_gates
+    - beside.failed.restart_against_unknown_analog_state
+
+- id: old-nvidia-card
+  q:
+    en: "I have a GTX 1060 and the program says the driver is too old, or finds no encoder. Do I need a new card?"
+    es: "Tengo una GTX 1060 y el programa dice que el controlador es viejo o no halla codificador. ¿Necesito otra tarjeta?"
+    pl: "Mam GTX 1060, a program pisze, że sterownik jest za stary, albo nie znajduje kodera. Muszę zmienić kartę?"
+    ru: "У меня GTX 1060, программа пишет, что драйвер старый, или не находит кодер. Нужна новая карта?"
+    uk: "У мене GTX 1060, програма пише, що драйвер старий, або не знаходить кодера. Потрібна нова карта?"
+  a:
+    en: "No. Driver 610 does not exist for GTX 900 and GTX 10 cards, so do not look for it. The processor makes the picture instead: on Goggles 3, and since 1.8.6 on Integra and Goggles 2 too. On the N3 install 1.10.1 or newer, which has a sender that works with such cards. On newer cards, such as RTX, updating the NVIDIA driver does help."
+    es: "No. El controlador 610 no existe para las GTX 900 y GTX 10, así que no lo busques. La imagen la hace el procesador: en Goggles 3 y, desde la 1.8.6, también en Integra y Goggles 2. En las N3 instala la 1.10.1 o posterior, que trae un emisor que funciona con esas tarjetas. En tarjetas más nuevas, como las RTX, actualizar el controlador NVIDIA sí ayuda."
+    pl: "Nie. Sterownik 610 nie istnieje dla kart GTX 900 i GTX 10, więc go nie szukaj. Obraz robi wtedy procesor: na Goggles 3, a od 1.8.6 także na Integra i Goggles 2. Na N3 zainstaluj 1.10.1 lub nowszą, ma nadajnik, który działa z takimi kartami. Na nowszych kartach, jak RTX, aktualizacja sterownika NVIDIA pomaga."
+    ru: "Нет. Драйвера 610 для карт GTX 900 и GTX 10 не существует, не ищите его. Картинку тогда делает процессор: на Goggles 3, а с 1.8.6 и на Integra и Goggles 2. На N3 поставьте 1.10.1 или новее: там отправитель, который работает с такими картами. На более новых картах, например RTX, обновление драйвера NVIDIA помогает."
+    uk: "Ні. Драйвера 610 для карт GTX 900 і GTX 10 не існує, не шукайте його. Картинку тоді робить процесор: на Goggles 3, а від 1.8.6 і на Integra та Goggles 2. На N3 поставте 1.10.1 або новішу: там відправник, який працює з такими картами. На новіших картах, наприклад RTX, оновлення драйвера NVIDIA допомагає."
+  rules:
+    - picture.failed.driver_610_for_an_old_card
+    - picture.failed.n3_without_its_own_sender
+
+- id: can-my-agent-repair-it
+  q:
+    en: "Something is broken. Can my own AI agent repair it, and how do I share the repair?"
+    es: "Algo no funciona. ¿Puede repararlo mi propio agente de IA y cómo comparto el arreglo?"
+    pl: "Coś nie działa. Czy mój agent AI może to naprawić i jak podzielić się poprawką?"
+    ru: "Что-то сломано. Может ли мой ИИ-агент это починить и как поделиться починкой?"
+    uk: "Щось зламано. Чи може мій ШІ-агент це полагодити і як поділитися виправленням?"
+  a:
+    en: "Yes, on your PC, in a copy: the installed program stays as it is, and you need no GitHub account. First it looks whether a newer version repairs the fault. It leaves alone the files for the goggles, you press Start, and you say whether it works. If it does and you agree, it sends us the change as a pull request, and you become a contributor by name. No is a full answer."
+    es: "Sí, en tu PC, en una copia: el programa instalado se queda igual y no hace falta cuenta de GitHub. Primero mira si una versión nueva ya lo arregla. No toca los archivos de las gafas, tú pulsas Iniciar y tú dices si funciona. Si funciona y quieres, nos envía el cambio como pull request y pasas a ser colaborador con tu nombre. Un no también vale."
+    pl: "Tak, na Twoim komputerze, w kopii: zainstalowany program zostaje, jaki jest, a konto GitHub nie jest potrzebne. Najpierw sprawdza, czy nowsza wersja już to naprawia. Nie rusza plików dla gogli, Ty naciskasz Start i Ty mówisz, czy działa. Jeśli tak i się zgodzisz, wyśle nam zmianę jako pull request, a Ty zostaniesz współtwórcą z imienia. Nie to też odpowiedź."
+    ru: "Да, на вашем компьютере, в копии: установленная программа остаётся как есть, учётная запись GitHub не нужна. Сначала он смотрит, не исправлено ли это в новой версии. Файлы для очков он не трогает, «Старт» нажимаете вы, и работает ли, говорите вы. Если работает и вы согласны, он пришлёт нам изменение (pull request), и вы станете участником под своим именем. «Нет» тоже ответ."
+    uk: "Так, на вашому комп'ютері, у копії: встановлена програма лишається як є, обліковий запис GitHub не потрібен. Спершу він дивиться, чи не виправлено це в новішій версії. Файлів для окулярів він не чіпає, «Старт» натискаєте ви, і чи працює, кажете ви. Якщо працює і ви згодні, він надішле нам зміну (pull request), і ви станете учасником під своїм ім'ям. «Ні» теж відповідь."
+  rules:
+    - repair.your_own_copy
+    - repair.look_whether_it_is_repaired
+    - repair.share_it_once
+    - repair.back_to_the_official_version
+    - safety.files_for_goggles_not_at_home

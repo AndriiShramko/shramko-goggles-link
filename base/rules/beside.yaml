@@ -1,0 +1,199 @@
+# SPDX-FileCopyrightText: 2026 Andrii Shramko, Shramko Goggles Link, https://github.com/AndriiShramko/shramko-goggles-link
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Other programs on the same goggles: Analog FPV, the AR gates, wtfosG3, tinkerglass.
+
+- id: beside.analog_fpv_may_stay
+  kind: rule
+  title:
+    en: "Analog FPV may stay installed on Goggles 3: nothing has to be removed or installed again"
+    es: "Analog FPV puede quedarse instalado en las Goggles 3: no hay que quitar ni reinstalar nada"
+    pl: "Analog FPV może zostać na Goggles 3: niczego nie trzeba usuwać ani instalować od nowa"
+    ru: "Analog FPV может остаться на Goggles 3: ничего не нужно удалять или ставить заново"
+    uk: "Analog FPV може лишитися на Goggles 3: нічого не треба видаляти або ставити знову"
+  text:
+    en: "Start asks once whether Analog FPV may pause until the goggles are switched off. With a yes the PC screen comes. Switch the goggles off and on, and ANALOG is back in their menu. A running hotspot or Screen Cast of theirs ends too, and a protection of their system stays relaxed until you switch them off. Not checked again with 1.10.4: this question beside Analog FPV that was kept."
+    es: "Iniciar pregunta una vez si Analog FPV puede pausarse hasta apagar las gafas. Con un sí llega la pantalla del PC. Apaga y enciende las gafas, y ANALOG vuelve a su menú. También termina un hotspot o Screen Cast que estuviera activo, y una protección de su sistema queda relajada hasta apagarlas. No comprobado de nuevo con la 1.10.4: esa pregunta con Analog FPV instalado de forma fija."
+    pl: "Start raz pyta, czy Analog FPV może się wstrzymać do wyłączenia gogli. Po zgodzie pojawia się ekran komputera. Wyłącz i włącz gogle, a ANALOG wróci do ich menu. Kończy się też działający hotspot lub Screen Cast, a jedna ochrona systemu zostaje poluzowana do wyłączenia gogli. Nie sprawdzono ponownie w 1.10.4: tego pytania przy Analog FPV zainstalowanym na stałe."
+    ru: "«Старт» один раз спросит, можно ли приостановить Analog FPV до выключения очков. После «да» появляется экран компьютера. Выключите и включите очки, и ANALOG снова в их меню. Работающие точка доступа или Screen Cast тоже закончатся, а одна защита системы останется ослабленной до выключения очков. С 1.10.4 заново не проверено: этот вопрос при постоянно установленном Analog FPV."
+    uk: "«Старт» один раз спитає, чи можна призупинити Analog FPV до вимкнення окулярів. Після «так» з'являється екран комп'ютера. Вимкніть і ввімкніть окуляри, і ANALOG знову в їхньому меню. Запущені точка доступу або Screen Cast теж закінчаться, а один захист системи лишиться послабленим до вимкнення окулярів. З 1.10.4 заново не перевірено: це запитання при постійно встановленому Analog FPV."
+  basis: measured
+  source:
+    name: "Release notes of 1.7.2, Live check"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.7.2.md"
+    quote: "Start asked once, the PC screen ran, End. Analog FPV came back after the next power-on. Keep stayed through four restarts."
+  how:
+    en: "Our Goggles 3, firmware 01.00.1600, December 2026: with version 1.7.2 Analog FPV stayed through four restarts; before 1.10.0 two starts after one power-on, both with a picture."
+    es: "Nuestras Goggles 3, firmware 01.00.1600, diciembre de 2026: con la 1.7.2 Analog FPV siguió tras cuatro reinicios; antes de la 1.10.0, dos inicios seguidos sin apagar, ambos con imagen."
+    pl: "Nasze Goggles 3, firmware 01.00.1600, grudzień 2026: z 1.7.2 Analog FPV przetrwał cztery restarty; przed 1.10.0 dwa starty po jednym włączeniu, oba z obrazem."
+    ru: "Наши Goggles 3, прошивка 01.00.1600, декабрь 2026: с 1.7.2 Analog FPV пережил четыре перезапуска; перед 1.10.0 два старта после одного включения, оба с картинкой."
+    uk: "Наші Goggles 3, прошивка 01.00.1600, грудень 2026: з 1.7.2 Analog FPV пережив чотири перезапуски; перед 1.10.0 два старти після одного ввімкнення, обидва з картинкою."
+  checked: 2027-01-02
+  status: verified
+
+- id: beside.analog_fpv_is_running
+  kind: rule
+  title:
+    en: "Analog FPV that runs right now comes first: end it, then press Start"
+    es: "Si Analog FPV está en marcha ahora, va primero: termínalo y luego pulsa Iniciar"
+    pl: "Działający właśnie Analog FPV ma pierwszeństwo: zakończ go, potem naciśnij Start"
+    ru: "Если Analog FPV сейчас работает, сначала закончите его, потом нажмите «Старт»"
+    uk: "Якщо Analog FPV зараз працює, спершу завершіть його, потім натисніть «Старт»"
+  text:
+    en: "The program then starts nothing, changes nothing and says what helps. After a Try: press \"Stop analog\" in the Analog FPV panel. Its picture is on: choose O4 in the goggles' menu. Something may still run: switch the goggles off and on, press \"Check my goggles\", then start again. While Analog FPV is being installed, wait until it has finished."
+    es: "El programa entonces no inicia nada, no cambia nada y dice qué ayuda. Tras una prueba: pulsa «Detener analógico» en el panel Analog FPV. Si se ve su imagen: elige O4 en el menú de las gafas. Si quizá sigue algo activo: apaga y enciende las gafas, pulsa «Comprobar mis gafas» e inicia de nuevo. Mientras Analog FPV se instala, espera a que termine."
+    pl: "Program niczego wtedy nie uruchamia, nic nie zmienia i mówi, co pomaga. Po próbie: naciśnij „Zatrzymaj analog” w panelu Analog FPV. Gdy widać jego obraz: wybierz O4 w menu gogli. Coś może jeszcze działać: wyłącz i włącz gogle, naciśnij „Sprawdź moje gogle”, potem startuj. Gdy Analog FPV się instaluje, poczekaj, aż skończy."
+    ru: "Программа тогда ничего не запускает, ничего не меняет и говорит, что поможет. После пробы: нажмите «Остановить аналог» на экране Analog FPV. Видна его картинка: выберите O4 в меню очков. Возможно, что-то ещё работает: выключите и включите очки, нажмите «Проверить мои очки», потом снова старт. Пока Analog FPV ставится, подождите, когда он закончит."
+    uk: "Програма тоді нічого не запускає, нічого не змінює й каже, що допоможе. Після спроби: натисніть «Зупинити аналог» на екрані Analog FPV. Видно його картинку: виберіть O4 у меню окулярів. Можливо, щось іще працює: вимкніть і ввімкніть окуляри, натисніть «Перевірити мої окуляри», потім знову старт. Поки Analog FPV ставиться, зачекайте, доки він закінчить."
+  basis: measured
+  source:
+    name: "Release record of 1.10.4, Live checks"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/wip/1104-release.md"
+    quote: "Beside a temporary Analog FPV the program refuses and says what to do."
+  how:
+    en: "The installer of 1.10.4 on our Goggles 3, around New Year 2027, with a Try of Analog FPV running on them."
+    es: "El instalador de 1.10.4 en nuestras Goggles 3 hacia el Año Nuevo de 2027, con una prueba de Analog FPV en marcha en ellas."
+    pl: "Instalator 1.10.4 na naszych Goggles 3, około Nowego Roku 2027, gdy działała na nich próba Analog FPV."
+    ru: "Установщик 1.10.4 на наших Goggles 3, около Нового года 2027, на них работала проба Analog FPV."
+    uk: "Інсталятор 1.10.4 на наших Goggles 3, близько Нового року 2027, на них працювала спроба Analog FPV."
+  version: "Shramko Goggles Link 1.10.4"
+  checked: 2027-01-02
+  status: verified
+
+- id: beside.keep_on_while_analog_writes
+  kind: rule
+  title:
+    en: "While Analog FPV writes to the goggles, never switch them off and never pull the cable"
+    es: "Mientras Analog FPV escribe en las gafas, nunca las apagues ni quites el cable"
+    pl: "Gdy Analog FPV zapisuje w goglach, nigdy ich nie wyłączaj i nie wyjmuj kabla"
+    ru: "Пока Analog FPV пишет в очки, никогда не выключайте их и не вынимайте кабель"
+    uk: "Поки Analog FPV пише в окуляри, ніколи не вимикайте їх і не виймайте кабель"
+  text:
+    en: "This concerns installing and removing Analog FPV 0.8.0 and later, not the PC screen. If the goggles lose power in that moment, they might never start again. Charge them to at least half before. The window says when the writing begins, and the message goes away when it is over. Only the person presses Install, after reading what it changes; \"Remove\" is the way back."
+    es: "Esto afecta a instalar y quitar Analog FPV 0.8.0 y posteriores, no a la pantalla del PC. Si las gafas pierden la corriente en ese momento, puede que no vuelvan a arrancar. Cárgalas antes al menos a la mitad. La ventana dice cuándo empieza la escritura, y el mensaje desaparece al acabar. Instalar lo pulsa solo la persona, tras leer qué cambia; «Eliminar» es la vuelta atrás."
+    pl: "Dotyczy to instalowania i usuwania Analog FPV 0.8.0 i nowszych, nie ekranu komputera. Jeśli gogle stracą wtedy zasilanie, mogą się już nigdy nie uruchomić. Naładuj je wcześniej co najmniej do połowy. Okno mówi, kiedy zaczyna się zapis, a komunikat znika po jego końcu. Zainstaluj naciska tylko człowiek, po przeczytaniu, co się zmieni; „Usuń” to droga powrotna."
+    ru: "Это касается установки и удаления Analog FPV 0.8.0 и новее, а не экрана компьютера. Если очки в этот момент останутся без питания, они могут больше не включиться. Сначала зарядите их хотя бы наполовину. Окно говорит, когда началась запись, и сообщение исчезает, когда она закончилась. «Установить» нажимает только человек, прочитав, что изменится; путь назад: «Удалить»."
+    uk: "Це стосується встановлення й видалення Analog FPV 0.8.0 і новіших, а не екрана комп'ютера. Якщо окуляри в цей момент лишаться без живлення, вони можуть більше не ввімкнутися. Спершу зарядіть їх хоча б наполовину. Вікно каже, коли почався запис, і повідомлення зникає, коли він закінчився. «Встановити» натискає лише людина, прочитавши, що зміниться; шлях назад: «Видалити»."
+  basis: official
+  source:
+    name: "Text of the program window, Analog FPV"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/gui/ui/i18n/en.json"
+    quote: "Charge the goggles to at least half first. If they lose power while analog writes to their system memory, they might never start again."
+  checked: 2027-01-02
+  status: verified
+
+- id: beside.ar_gates
+  kind: rule
+  title:
+    en: "The AR gates live beside this program: for them nothing has to be removed or installed again"
+    es: "Las puertas AR conviven con este programa: no hay que quitar ni reinstalar nada por ellas"
+    pl: "Bramki AR żyją obok tego programu: niczego nie trzeba dla nich usuwać ani instalować od nowa"
+    ru: "AR-ворота живут рядом с этой программой: ради них ничего не удаляют и не ставят заново"
+    uk: "AR-ворота живуть поруч із цією програмою: заради них нічого не видаляють і не ставлять знову"
+  text:
+    en: "Only one of the programs uses the goggles at a time. The gates have a first alpha: its sample room runs on a Windows PC without goggles. For gates in the goggles a newer Analog FPV is needed than the one that is out today. Not checked by us: the PC screen right after a run of the gates on the same goggles. Switch the goggles off and on in between, that ends what runs in their memory."
+    es: "Solo uno de los programas usa las gafas a la vez. Las puertas tienen una primera alfa: su habitación de muestra funciona en un PC con Windows, sin gafas. Para verlas en las gafas hace falta un Analog FPV más nuevo que el publicado hoy. No lo hemos comprobado: la pantalla del PC justo después de las puertas en las mismas gafas. Apágalas y enciéndelas entre medias, eso termina lo que corre en su memoria."
+    pl: "Gogli używa naraz tylko jeden z programów. Bramki mają pierwszą wersję alfa: jej przykładowy pokój działa na komputerze z Windows, bez gogli. Do bramek w goglach potrzebny jest nowszy Analog FPV niż ten dostępny dziś. Nie sprawdziliśmy ekranu komputera tuż po bramkach na tych samych goglach. Między nimi wyłącz i włącz gogle, to kończy, co działa w ich pamięci."
+    ru: "Очками одновременно пользуется только одна из программ. У ворот есть первая альфа: её пробная комната работает на компьютере с Windows без очков. Для ворот в очках нужен Analog FPV новее того, что вышел на сегодня. Мы не проверяли экран компьютера сразу после ворот на тех же очках. Между ними выключите и включите очки: это заканчивает то, что работает в их памяти."
+    uk: "Окулярами одночасно користується лише одна з програм. У воріт є перша альфа: її пробна кімната працює на комп'ютері з Windows без окулярів. Для воріт в окулярах потрібен Analog FPV, новіший за той, що вийшов на сьогодні. Ми не перевіряли екран комп'ютера одразу після воріт на тих самих окулярах. Між ними вимкніть і ввімкніть окуляри: це завершує те, що працює в їхній пам'яті."
+  basis: official
+  source:
+    name: "README of Shramko FPV AR, the part for the goggles"
+    url: "https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/35226cb39d991fd730c3c6f56b193b85b3e99160/ar-gates/README.md"
+    quote: "Nothing has to be taken off for it: the analog program, Goggles Link and the gates live side by side. Only one of them uses the goggles at a time"
+  checked: 2027-01-02
+  recheck_by: 2027-02-01
+  status: verified
+
+- id: beside.wtfosg3_still_running
+  kind: rule
+  title:
+    en: "wtfosG3 (ThirdParty) on Goggles 3: switch them off and on, do not start it again, press Start"
+    es: "wtfosG3 (ThirdParty) en las Goggles 3: apágalas y enciéndelas, no lo inicies más, pulsa Iniciar"
+    pl: "wtfosG3 (ThirdParty) na Goggles 3: wyłącz je i włącz, nie uruchamiaj go ponownie, naciśnij Start"
+    ru: "wtfosG3 (ThirdParty) на Goggles 3: выключите и включите их, не запускайте её снова, нажмите «Старт»"
+    uk: "wtfosG3 (ThirdParty) на Goggles 3: вимкніть і ввімкніть їх, не запускайте її знову, натисніть «Старт»"
+  text:
+    en: "Close other programs for the goggles on the PC first, also those next to the clock. Since 1.10.2 Start looks for wtfosG3 before it installs anything and asks for this at most once a day. Does it come back? Remove it from the goggles with its own uninstaller; switching off only its Visor part is not enough. Our program never removes it. Nothing of this has been tried by us on goggles with wtfosG3."
+    es: "Cierra antes en el PC otros programas para las gafas, también los que están junto al reloj. Desde la 1.10.2, Iniciar busca wtfosG3 antes de instalar nada y pide esto como mucho una vez al día. ¿Vuelve? Quítalo de las gafas con su propio desinstalador; apagar solo su parte Visor no basta. Nuestro programa nunca lo quita. Nada de esto lo hemos probado en gafas con wtfosG3."
+    pl: "Najpierw zamknij na komputerze inne programy do gogli, także te przy zegarze. Od 1.10.2 Start szuka wtfosG3, zanim cokolwiek zainstaluje, i prosi o to najwyżej raz dziennie. Wraca? Usuń go z gogli jego własnym deinstalatorem; wyłączenie samej części Visor nie wystarczy. Nasz program nigdy go nie usuwa. Nic z tego nie próbowaliśmy na goglach z wtfosG3."
+    ru: "Сначала закройте на компьютере другие программы для очков, и те, что возле часов. С 1.10.2 «Старт» ищет wtfosG3 до установки чего-либо и просит об этом не чаще раза в день. Возвращается? Удалите её с очков её собственным удалением; выключить только её часть Visor мало. Наша программа её никогда не удаляет. На очках с wtfosG3 мы ничего из этого не пробовали."
+    uk: "Спершу закрийте на комп'ютері інші програми для окулярів, і ті, що біля годинника. Від 1.10.2 «Старт» шукає wtfosG3 до встановлення чогось і просить про це не частіше ніж раз на день. Повертається? Видаліть її з окулярів її власним видаленням; вимкнути лише її частину Visor замало. Наша програма її ніколи не видаляє. На окулярах із wtfosG3 ми нічого з цього не пробували."
+  basis: official
+  source:
+    name: "Text of the program window, wtfosG3 / ThirdParty"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/gui/ui/i18n/en.json"
+    quote: "If it comes back, remove wtfosG3 / ThirdParty from the goggles with its own uninstaller. Switching off only its Visor plugin is not enough."
+  checked: 2027-01-02
+  status: verified
+
+- id: beside.tinkerglass_from_its_own_page
+  kind: rule
+  title:
+    en: "tinkerglass from its own web page is on: our program stops and leaves the goggles as they are"
+    es: "tinkerglass de su propia web está activo: nuestro programa se detiene y deja las gafas como están"
+    pl: "tinkerglass z własnej strony jest włączony: nasz program staje i zostawia gogle, jakie są"
+    ru: "Включён tinkerglass со своей страницы: наша программа останавливается и очки не трогает"
+    uk: "Увімкнено tinkerglass зі своєї сторінки: наша програма зупиняється й окулярів не чіпає"
+  text:
+    en: "Two ways on. To use our program: in the web app of tinkerglass turn off \"Start automatically at power-on\", then switch the goggles off and on. To keep tinkerglass: show the PC screen with its own PC Display. What tinkerglass put on the goggles is removed in its own web app, not by us."
+    es: "Dos salidas. Para usar nuestro programa: en la web de tinkerglass apaga «Start automatically at power-on» y luego apaga y enciende las gafas. Para quedarte con tinkerglass: muestra la pantalla del PC con su propio PC Display. Lo que tinkerglass puso en las gafas se quita en su web, no con nosotros."
+    pl: "Są dwie drogi. Aby używać naszego programu: w aplikacji webowej tinkerglass wyłącz „Start automatically at power-on”, potem wyłącz i włącz gogle. Aby zostać przy tinkerglass: pokaż ekran komputera jego własnym PC Display. To, co tinkerglass wgrał na gogle, usuwa się w jego aplikacji, nie u nas."
+    ru: "Есть два пути. Чтобы работала наша программа: на странице tinkerglass выключите «Start automatically at power-on», потом выключите и включите очки. Чтобы остаться с tinkerglass: показывайте экран компьютера его собственным PC Display. То, что tinkerglass поставил на очки, удаляется на его странице, а не у нас."
+    uk: "Є два шляхи. Щоб працювала наша програма: на сторінці tinkerglass вимкніть «Start automatically at power-on», потім вимкніть і ввімкніть окуляри. Щоб лишитися з tinkerglass: показуйте екран комп'ютера його власним PC Display. Те, що tinkerglass поставив на окуляри, видаляється на його сторінці, а не в нас."
+  basis: official
+  source:
+    name: "Text of the program beside tinkerglass"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/orchestrator/tinkerglass_guard.py"
+    quote: "its own receiver and tinkerglass must not act on the same goggles."
+  checked: 2027-01-02
+  status: verified
+
+- id: beside.other_mods_are_named_not_removed
+  kind: rule
+  title:
+    en: "Other people's programs on Goggles 3 are named by ours, and never removed"
+    es: "Nuestro programa nombra los programas ajenos en las Goggles 3, pero nunca los quita"
+    pl: "Cudze programy na Goggles 3 nasz program nazywa po imieniu, ale nigdy ich nie usuwa"
+    ru: "Чужие программы на Goggles 3 наша программа называет, но никогда не удаляет"
+    uk: "Чужі програми на Goggles 3 наша програма називає, але ніколи не видаляє"
+  text:
+    en: "It knows Raven, OpenG3, AnalG3N, natartos, Second Sight, free-visor, tinkerglass, wtfosG3 and some more, and only reads. Such a program and the PC screen can disturb each other, so keep one of the two on the goggles. Remove the other with its own program, with the person's yes. The line \"mods:\" in the log says what was found."
+    es: "Conoce Raven, OpenG3, AnalG3N, natartos, Second Sight, free-visor, tinkerglass, wtfosG3 y algunos más, y solo lee. Un programa así y la pantalla del PC pueden estorbarse: deja uno de los dos en las gafas. Quita el otro con su propio programa, con el sí de la persona. La línea «mods:» del registro dice qué se encontró."
+    pl: "Zna Raven, OpenG3, AnalG3N, natartos, Second Sight, free-visor, tinkerglass, wtfosG3 i kilka innych, i tylko czyta. Taki program i ekran komputera mogą sobie przeszkadzać, więc zostaw na goglach jeden z nich. Drugi usuń jego własnym programem, za zgodą człowieka. Wiersz „mods:” w dzienniku mówi, co znaleziono."
+    ru: "Она знает Raven, OpenG3, AnalG3N, natartos, Second Sight, free-visor, tinkerglass, wtfosG3 и ещё несколько, и только читает. Такая программа и экран компьютера могут мешать друг другу, поэтому оставьте на очках одно из двух. Другое удалите его собственной программой, с согласия человека. Строка «mods:» в журнале говорит, что найдено."
+    uk: "Вона знає Raven, OpenG3, AnalG3N, natartos, Second Sight, free-visor, tinkerglass, wtfosG3 і ще кілька, і лише читає. Така програма й екран комп'ютера можуть заважати одне одному, тож лишіть на окулярах щось одне. Інше видаліть його власною програмою, за згодою людини. Рядок «mods:» у журналі каже, що знайдено."
+  basis: official
+  source:
+    name: "How it works and safety, Other mods on the goggles"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/warnings.md"
+    quote: "It only reads. If it finds one, it names it and says how to remove it with that mod's own program."
+  checked: 2027-01-02
+  status: verified
+
+- id: beside.failed.restart_against_unknown_analog_state
+  kind: failed
+  title:
+    en: "\"Analog FPV is installed, but this program cannot tell its state\": a restart did not help"
+    es: "«Analog FPV is installed, but this program cannot tell its state»: reiniciar no ayudaba"
+    pl: "„Analog FPV is installed, but this program cannot tell its state”: restart gogli nie pomagał"
+    ru: "«Analog FPV is installed, but this program cannot tell its state»: перезапуск очков не помогал"
+    uk: "«Analog FPV is installed, but this program cannot tell its state»: перезапуск окулярів не допомагав"
+  text:
+    en: "Versions 1.7.1 to 1.9.1 could say so on Goggles 3 that have, or once had, Analog FPV, also when it was not running at all. The goggles had refused a question about their own protection, and the program took that for \"unknown\". Nothing was wrong with the goggles."
+    es: "Las versiones 1.7.1 a 1.9.1 podían decirlo en Goggles 3 que tienen o tuvieron Analog FPV, aunque no estuviera en marcha. Las gafas habían rechazado una pregunta sobre su propia protección y el programa lo tomó por «desconocido». A las gafas no les pasaba nada."
+    pl: "Wersje od 1.7.1 do 1.9.1 mogły to pisać na Goggles 3, które mają lub miały Analog FPV, także gdy wcale nie działał. Gogle odmówiły odpowiedzi o własnej ochronie, a program uznał to za „nieznane”. Goglom nic nie dolegało."
+    ru: "Версии с 1.7.1 по 1.9.1 могли так писать на Goggles 3, где есть или был Analog FPV, даже когда он вовсе не работал. Очки отказались ответить на вопрос о своей защите, а программа приняла это за «неизвестно». С очками всё было в порядке."
+    uk: "Версії від 1.7.1 до 1.9.1 могли так писати на Goggles 3, де є або був Analog FPV, навіть коли він зовсім не працював. Окуляри відмовилися відповісти на запитання про свій захист, а програма сприйняла це як «невідомо». З окулярами все було гаразд."
+  instead:
+    en: "Install 1.10.0 or newer, for an Analog FPV on tinkerglass 0.5.0 version 1.10.4. Nothing has to be removed from the goggles."
+    es: "Instala la 1.10.0 o posterior; para un Analog FPV sobre tinkerglass 0.5.0, la 1.10.4. No hay que quitar nada de las gafas."
+    pl: "Zainstaluj 1.10.0 lub nowszą, a przy Analog FPV na tinkerglass 0.5.0 wersję 1.10.4. Z gogli nic nie trzeba usuwać."
+    ru: "Поставьте 1.10.0 или новее, а для Analog FPV на tinkerglass 0.5.0 версию 1.10.4. С очков ничего удалять не нужно."
+    uk: "Поставте 1.10.0 або новішу, а для Analog FPV на tinkerglass 0.5.0 версію 1.10.4. З окулярів нічого видаляти не треба."
+  basis: official
+  source:
+    name: "Release notes of 1.10.0, DJI Goggles 3 with Analog FPV: the PC screen starts again"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.0.md"
+    quote: "Switching the goggles off and on did not help. It happened in three cases, and all three start now"
+  checked: 2027-01-02
+  status: verified

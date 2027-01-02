@@ -1,0 +1,370 @@
+# SPDX-FileCopyrightText: 2026 Andrii Shramko, Shramko Goggles Link, https://github.com/AndriiShramko/shramko-goggles-link
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The picture stops, is slow, late or has wrong colours; games in full screen, 4K.
+
+- id: picture.it_stops
+  kind: rule
+  title:
+    en: "The picture stops: let the program try first, then Stop, then the goggles off and on"
+    es: "La imagen se para: deja que el programa lo intente, luego Detener, luego apagar y encender las gafas"
+    pl: "Obraz się zatrzymuje: najpierw daj spróbować programowi, potem Stop, potem wyłącz i włącz gogle"
+    ru: "Картинка встала: сначала дайте попробовать программе, потом «Стоп», потом выключить и включить очки"
+    uk: "Картинка стала: спершу дайте спробувати програмі, потім «Стоп», потім вимкнути й увімкнути окуляри"
+  text:
+    en: "The program notices it, says so and tries by itself. After a lost connection it connects again and brings the picture back; that can take about half a minute. Did it stop when a game started? See picture.game_in_full_screen. Does it come and go again and again? See connection.ends_again_and_again. Goggles that stay on the last picture: off and on."
+    es: "El programa lo nota, lo dice y lo intenta solo. Tras perder la conexión, vuelve a conectar y trae la imagen; puede tardar cerca de medio minuto. ¿Se paró al iniciar un juego? Mira picture.game_in_full_screen. ¿Va y viene sin parar? Mira connection.ends_again_and_again. Si las gafas se quedan con la última imagen: apágalas y enciéndelas."
+    pl: "Program to zauważa, mówi o tym i sam próbuje. Po utracie połączenia łączy się ponownie i przywraca obraz; może to trwać około pół minuty. Stanął przy starcie gry? Zobacz picture.game_in_full_screen. Pojawia się i znika w kółko? Zobacz connection.ends_again_and_again. Gogle stoją na ostatnim obrazie: wyłącz je i włącz."
+    ru: "Программа это замечает, говорит об этом и пробует сама. После потери связи она соединяется снова и возвращает картинку, это может занять около полуминуты. Встала при запуске игры? См. picture.game_in_full_screen. То есть, то нет, снова и снова? См. connection.ends_again_and_again. Очки застыли на последней картинке: выключите и включите их."
+    uk: "Програма це помічає, каже про це й пробує сама. Після втрати зв'язку вона з'єднується знову й повертає картинку, це може тривати близько пів хвилини. Стала під час запуску гри? Див. picture.game_in_full_screen. То є, то немає, знову й знову? Див. connection.ends_again_and_again. Окуляри завмерли на останній картинці: вимкніть і ввімкніть їх."
+  basis: official
+  source:
+    name: "FAQ, What does the program do when the picture stops"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "if the goggles stop showing the picture while the PC keeps sending it, the program stops the stream, says so, and tries once to bring the picture back; if the goggles do not return to their own screen, switch them off and on."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.game_in_full_screen
+  kind: rule
+  title:
+    en: "A game in exclusive full screen interrupts the picture: set it to borderless full screen"
+    es: "Un juego en pantalla completa exclusiva corta la imagen: ponlo en pantalla completa sin bordes"
+    pl: "Gra w wyłącznym pełnym ekranie przerywa obraz: ustaw pełny ekran bez ramek"
+    ru: "Игра в эксклюзивном полном экране обрывает картинку: включите в ней полный экран без рамки"
+    uk: "Гра в ексклюзивному повному екрані обриває картинку: увімкніть у ній повний екран без рамки"
+  text:
+    en: "Such a game changes the mode of the screen, and Windows ends the capture. In the settings of the game choose borderless (windowed) full screen, or 1920x1080. On Goggles 3 the picture comes back by itself and the window says why; on Integra and Goggles 2 the capture is started once more. We checked it with a change of the refresh rate, not with a real game in this mode."
+    es: "Ese juego cambia el modo de la pantalla y Windows termina la captura. En los ajustes del juego elige pantalla completa sin bordes (en ventana) o 1920x1080. En las Goggles 3 la imagen vuelve sola y la ventana dice por qué; en Integra y Goggles 2 la captura se reinicia una vez. Lo comprobamos cambiando la frecuencia de la pantalla, no con un juego real en ese modo."
+    pl: "Taka gra zmienia tryb ekranu i Windows kończy przechwytywanie. W ustawieniach gry wybierz pełny ekran bez ramek (w oknie) albo 1920x1080. Na Goggles 3 obraz wraca sam, a okno mówi dlaczego; na Integra i Goggles 2 przechwytywanie jest uruchamiane jeszcze raz. Sprawdziliśmy to zmianą częstotliwości odświeżania, nie prawdziwą grą w tym trybie."
+    ru: "Такая игра меняет режим экрана, и Windows заканчивает захват. В настройках игры выберите полный экран без рамки (в окне) или 1920x1080. На Goggles 3 картинка возвращается сама, окно говорит почему; на Integra и Goggles 2 захват запускается ещё один раз. Мы проверяли это сменой частоты экрана, а не настоящей игрой в этом режиме."
+    uk: "Така гра змінює режим екрана, і Windows завершує захоплення. У налаштуваннях гри виберіть повний екран без рамки (у вікні) або 1920x1080. На Goggles 3 картинка повертається сама, вікно каже чому; на Integra та Goggles 2 захоплення запускається ще один раз. Ми перевіряли це зміною частоти екрана, а не справжньою грою в цьому режимі."
+  basis: official
+  source:
+    name: "Release notes of 1.6.9, a game in exclusive fullscreen that changes the screen mode"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.6.9.md"
+    quote: "Set the game to borderless (windowed) fullscreen, or to 1920x1080."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.screen_larger_than_1920x1080
+  kind: rule
+  title:
+    en: "A 4K or wide screen with Goggles 3: leave \"Switch to 1920x1080 while streaming\" on"
+    es: "Pantalla 4K o ancha con Goggles 3: deja activado «Cambiar a 1920x1080 durante la transmisión»"
+    pl: "Ekran 4K lub szeroki z Goggles 3: zostaw włączone „Przełącz na 1920x1080 na czas transmisji”"
+    ru: "Экран 4K или широкий с Goggles 3: оставьте «Переключать на 1920x1080 на время трансляции»"
+    uk: "Екран 4K або широкий з Goggles 3: лишіть «Перемикати на 1920x1080 на час трансляції»"
+  text:
+    en: "The goggles show 1920x1080, so the PC has to make a larger screen smaller for every picture. The switch stands on the Quality screen and is on since 1.6.4. The monitor goes black for a moment at Start and at Stop, windows may move, and its own mode comes back at Stop. For Integra and Goggles 2 it does not exist; there set the screen to 1920x1080 yourself when the picture is slow."
+    es: "Las gafas muestran 1920x1080, así que el PC tiene que reducir una pantalla mayor en cada imagen. El interruptor está en la pantalla Calidad y viene activado desde la 1.6.4. El monitor se pone negro un momento en Iniciar y en Detener, las ventanas pueden moverse y su modo vuelve al Detener. Para Integra y Goggles 2 no existe; ahí pon tú la pantalla en 1920x1080 si la imagen va lenta."
+    pl: "Gogle pokazują 1920x1080, więc komputer musi zmniejszać większy ekran przy każdym obrazie. Przełącznik jest na ekranie Jakość i od 1.6.4 jest włączony. Monitor na chwilę gaśnie przy Starcie i Stopie, okna mogą się przesunąć, a jego własny tryb wraca po Stopie. Dla Integra i Goggles 2 go nie ma; tam sam ustaw ekran na 1920x1080, gdy obraz jest wolny."
+    ru: "Очки показывают 1920x1080, поэтому больший экран компьютеру приходится уменьшать для каждого кадра. Переключатель стоит на экране «Качество» и с 1.6.4 включён. Монитор на миг гаснет при старте и остановке, окна могут сдвинуться, его собственный режим возвращается после «Стоп». Для Integra и Goggles 2 его нет; там поставьте экран на 1920x1080 сами, если картинка идёт медленно."
+    uk: "Окуляри показують 1920x1080, тому більший екран комп'ютеру доводиться зменшувати для кожного кадру. Перемикач стоїть на екрані «Якість» і від 1.6.4 увімкнений. Монітор на мить гасне під час старту й зупинки, вікна можуть зсунутися, його власний режим повертається після «Стоп». Для Integra та Goggles 2 його немає; там поставте екран на 1920x1080 самі, якщо картинка йде повільно."
+  basis: measured
+  source:
+    name: "Release notes of 1.6.2, \"Switch to 1920x1080 while streaming\""
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.6.2.md"
+    quote: "the program used 12% of one CPU core against 151% with it off, and sent 50-57 pictures per second against 30-37 (part of that comes from the 60 Hz mode)."
+  how:
+    en: "Our Goggles 3, an RTX 4090 and a 4K monitor at 30 Hz, December 2026: 12% of one processor core with it against 151% without, 50-57 pictures a second against 30-37."
+    es: "Nuestras Goggles 3, una RTX 4090 y un monitor 4K a 30 Hz, diciembre de 2026: 12% de un núcleo con él frente a 151% sin él, 50-57 imágenes por segundo frente a 30-37."
+    pl: "Nasze Goggles 3, RTX 4090 i monitor 4K przy 30 Hz, grudzień 2026: 12% jednego rdzenia z przełącznikiem wobec 151% bez, 50-57 obrazów na sekundę wobec 30-37."
+    ru: "Наши Goggles 3, RTX 4090 и монитор 4K на 30 Гц, декабрь 2026: 12% одного ядра с ним против 151% без него, 50-57 кадров в секунду против 30-37."
+    uk: "Наші Goggles 3, RTX 4090 і монітор 4K на 30 Гц, грудень 2026: 12% одного ядра з ним проти 151% без нього, 50-57 кадрів на секунду проти 30-37."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.fewer_pictures_than_asked
+  kind: rule
+  title:
+    en: "Fewer pictures than you asked for: look at the rate of the monitor, then at the version"
+    es: "Menos imágenes de las pedidas: mira la frecuencia del monitor y luego la versión"
+    pl: "Mniej obrazów, niż chcesz: sprawdź częstotliwość monitora, potem wersję programu"
+    ru: "Кадров меньше, чем просили: посмотрите частоту монитора, потом версию программы"
+    uk: "Кадрів менше, ніж просили: подивіться частоту монітора, потім версію програми"
+  text:
+    en: "A monitor at 30 Hz gave our Integra about 33 pictures a second. Before 1.8.7 even a strong PC reached about 65 when 100 were asked. A game that draws fewer looks like what it draws. Since 1.10.4 a PC that captures far fewer than 50 gets an even 30, Home says so, and the program tries 50 again later: that is meant so and no fault."
+    es: "Con un monitor a 30 Hz, nuestras Integra recibían unas 33 imágenes por segundo. Antes de la 1.8.7, incluso un PC potente llegaba a unas 65 al pedir 100. Un juego que dibuja menos se ve como lo que dibuja. Desde la 1.10.4, un PC que captura muchas menos de 50 recibe 30 regulares, Inicio lo dice y el programa vuelve a probar 50 más tarde: es a propósito, no un fallo."
+    pl: "Monitor przy 30 Hz dawał naszym Integra około 33 obrazów na sekundę. Przed 1.8.7 nawet mocny komputer dochodził do około 65, gdy chciano 100. Gra, która rysuje mniej, wygląda tak, jak rysuje. Od 1.10.4 komputer, który przechwytuje dużo mniej niż 50, dostaje równe 30, ekran Główna o tym mówi, a program później znów próbuje 50: tak ma być, to nie błąd."
+    ru: "Монитор на 30 Гц давал нашим Integra около 33 кадров в секунду. До 1.8.7 даже сильный компьютер доходил примерно до 65, когда просили 100. Игра, которая рисует меньше, так и выглядит. С 1.10.4 компьютер, который захватывает намного меньше 50, получает ровные 30, «Главная» об этом говорит, а программа позже снова пробует 50: так задумано, это не ошибка."
+    uk: "Монітор на 30 Гц давав нашим Integra близько 33 кадрів на секунду. До 1.8.7 навіть сильний комп'ютер доходив приблизно до 65, коли просили 100. Гра, яка малює менше, так і виглядає. Від 1.10.4 комп'ютер, який захоплює набагато менше 50, отримує рівні 30, «Головна» про це каже, а програма пізніше знову пробує 50: так задумано, це не помилка."
+  basis: measured
+  source:
+    name: "Release notes of 1.8.7, Smoother, faster capture on a strong PC"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.7.md"
+    quote: "the rate rises from about **65 to about 98** pictures a second, and the gaps get even."
+  how:
+    en: "One PC without goggles, December 2026, a screen of 1920x1080 with 100 pictures a second asked: about 65 before, about 98 after the change."
+    es: "Un PC sin gafas, diciembre de 2026, pantalla de 1920x1080 y 100 imágenes por segundo pedidas: unas 65 antes, unas 98 después del cambio."
+    pl: "Jeden komputer bez gogli, grudzień 2026, ekran 1920x1080, 100 obrazów na sekundę: około 65 przed zmianą, około 98 po niej."
+    ru: "Один компьютер без очков, декабрь 2026, экран 1920x1080, просили 100 кадров в секунду: около 65 до изменения, около 98 после."
+    uk: "Один комп'ютер без окулярів, грудень 2026, екран 1920x1080, просили 100 кадрів на секунду: близько 65 до зміни, близько 98 після."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.short_freezes
+  kind: rule
+  title:
+    en: "Short freezes on Goggles 3: set 50 pictures a second and install 1.8.6 or newer"
+    es: "Congelaciones breves en Goggles 3: pon 50 imágenes por segundo e instala la 1.8.6 o posterior"
+    pl: "Krótkie zacięcia na Goggles 3: ustaw 50 obrazów na sekundę i zainstaluj 1.8.6 lub nowszą"
+    ru: "Короткие замирания на Goggles 3: поставьте 50 кадров в секунду и версию 1.8.6 или новее"
+    uk: "Короткі завмирання на Goggles 3: поставте 50 кадрів на секунду й версію 1.8.6 або новішу"
+  text:
+    en: "Now and then the picture stands still for a moment and goes on. Since 1.8.6 this is rarer up to 75 pictures a second; above that it is an open fault. Quality > Manual settings > Frames per second: 50, and back to Auto if it changes nothing. A faster USB port helped some people. If it stays, send a report: the log says how long each freeze was and why."
+    es: "De vez en cuando la imagen se queda quieta un momento y sigue. Desde la 1.8.6 es más raro hasta 75 imágenes por segundo; por encima es un fallo abierto. Calidad > Ajustes manuales > Fotogramas por segundo: 50, y vuelve a Auto si no cambia nada. A algunos les ayudó un puerto USB más rápido. Si sigue, envía un informe: el registro dice cuánto duró cada pausa y por qué."
+    pl: "Czasem obraz na chwilę staje i rusza dalej. Od 1.8.6 do 75 obrazów na sekundę zdarza się to rzadziej; powyżej to otwarty błąd. Jakość > Ręczne ustawienia > Klatki na sekundę: 50, a jeśli nic to nie zmieni, wróć na Auto. Niektórym pomógł szybszy port USB. Jeśli zostaje, wyślij raport: dziennik mówi, jak długie było każde zacięcie i dlaczego."
+    ru: "Иногда картинка на миг замирает и идёт дальше. С 1.8.6 до 75 кадров в секунду это бывает реже; выше это открытая ошибка. «Качество» > «Ручные настройки» > «Кадров в секунду»: 50, и обратно на «Авто», если ничего не изменилось. Некоторым помог более быстрый USB-порт. Если остаётся, пришлите отчёт: в журнале видно, как долго длилось каждое замирание и почему."
+    uk: "Інколи картинка на мить завмирає і йде далі. Від 1.8.6 до 75 кадрів на секунду це буває рідше; вище це відкрита помилка. «Якість» > «Ручні налаштування» > «Кадрів на секунду»: 50, і назад на «Авто», якщо нічого не змінилося. Декому допоміг швидший USB-порт. Якщо лишається, надішліть звіт: у журналі видно, скільки тривало кожне завмирання й чому."
+  basis: official
+  source:
+    name: "Release notes of 1.10.4, Known open problems"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.4.md"
+    quote: "Above 75 pictures a second short freezes remain."
+  version: "Shramko Goggles Link 1.10.4"
+  checked: 2027-01-02
+  recheck_by: 2027-04-02
+  status: verified
+
+- id: picture.colours_too_dark
+  kind: rule
+  title:
+    en: "Greens too dark on Goggles 3 with an NVIDIA card and a 1920x1080 screen: install 1.10.4"
+    es: "Verdes demasiado oscuros en Goggles 3 con NVIDIA y pantalla 1920x1080: instala la 1.10.4"
+    pl: "Zbyt ciemna zieleń na Goggles 3 z kartą NVIDIA i ekranem 1920x1080: zainstaluj 1.10.4"
+    ru: "Зелёный слишком тёмный на Goggles 3 с картой NVIDIA и экраном 1920x1080: поставьте 1.10.4"
+    uk: "Зелений надто темний на Goggles 3 з картою NVIDIA і екраном 1920x1080: поставте 1.10.4"
+  text:
+    en: "The program needs about 220 MB of free room on the PC for it. Still the old colours at the first picture? Press Stop, then Start, once. Without room, or when a virus scanner forbids the copy that the program makes, you get the old colours and the log says why. Open: the colour sits about 2 pixels to the left (issue #199), and the colours on Integra and Goggles 2 are as before."
+    es: "El programa necesita para ello unos 220 MB libres en el PC. ¿La primera imagen aún tiene los colores viejos? Pulsa Detener y luego Iniciar, una vez. Sin espacio, o si un antivirus prohíbe la copia que hace el programa, tienes los colores de antes y el registro dice por qué. Abierto: el color queda unos 2 píxeles a la izquierda (issue #199), y en Integra y Goggles 2 los colores siguen igual."
+    pl: "Program potrzebuje do tego około 220 MB wolnego miejsca na komputerze. Pierwszy obraz ma jeszcze stare kolory? Naciśnij raz Stop, potem Start. Bez miejsca albo gdy antywirus nie pozwala na kopię, którą robi program, dostajesz dawne kolory, a dziennik mówi dlaczego. Otwarte: kolor leży około 2 piksele w lewo (zgłoszenie #199), a na Integra i Goggles 2 kolory są jak wcześniej."
+    ru: "Программе нужно для этого около 220 МБ свободного места на компьютере. Первая картинка ещё со старыми цветами? Один раз нажмите «Стоп», потом «Старт». Если места нет или антивирус запрещает копию, которую делает программа, цвета будут прежние, а журнал скажет почему. Открыто: цвет сдвинут примерно на 2 пикселя влево (обращение #199), а на Integra и Goggles 2 цвета прежние."
+    uk: "Програмі потрібно для цього близько 220 МБ вільного місця на комп'ютері. Перша картинка ще зі старими кольорами? Один раз натисніть «Стоп», потім «Старт». Якщо місця немає або антивірус забороняє копію, яку робить програма, кольори будуть колишні, а журнал скаже чому. Відкрито: колір зсунутий приблизно на 2 пікселі вліво (звернення #199), а на Integra та Goggles 2 кольори колишні."
+  basis: measured
+  source:
+    name: "Release notes of 1.10.4, DJI Goggles 3"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.4.md"
+    quote: "Greens were too dark. In our measurement on a PC the largest error went from 39 to 1 (of 255), and the delay did not grow."
+  how:
+    en: "Measured on a PC with an NVIDIA card for 1.10.4: the largest error was 39 of 255 before and 1 after. Nobody has looked at the new colours in the goggles yet."
+    es: "Medido en un PC con NVIDIA para la 1.10.4: el error mayor era 39 de 255 antes y 1 después. Nadie ha mirado aún los colores nuevos en las gafas."
+    pl: "Zmierzone na komputerze z kartą NVIDIA dla 1.10.4: największy błąd 39 z 255 przed, 1 po. Nowych kolorów nikt jeszcze nie oglądał w goglach."
+    ru: "Измерено на компьютере с картой NVIDIA для 1.10.4: наибольшая ошибка была 39 из 255, стала 1. Новые цвета в очках ещё никто не смотрел."
+    uk: "Виміряно на комп'ютері з картою NVIDIA для 1.10.4: найбільша похибка була 39 з 255, стала 1. Нові кольори в окулярах ще ніхто не дивився."
+  version: "Shramko Goggles Link 1.10.4"
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.delay_from_the_head_is_not_measured
+  kind: rule
+  title:
+    en: "The whole delay from turning your head to the picture has not been measured"
+    es: "El retraso completo, del giro de cabeza a la imagen, no se ha medido"
+    pl: "Całe opóźnienie, od obrotu głowy do obrazu, nie zostało zmierzone"
+    ru: "Вся задержка от поворота головы до картинки не измерена"
+    uk: "Уся затримка від повороту голови до картинки не виміряна"
+  text:
+    en: "There are numbers for pieces of the way on one PC, and none for the whole way with a camera. If somebody names one number for it, ask how it was measured. The picture feels late? Close programs that load the graphics card, use a fast USB port on the PC itself, leave Quality on Auto. Turn your head slowly at first and stop when you feel unwell."
+    es: "Hay números para partes del camino en un PC y ninguno para el camino entero con una cámara. Si alguien da una sola cifra, pregunta cómo se midió. ¿La imagen llega tarde? Cierra programas que carguen la tarjeta gráfica, usa un puerto USB rápido del propio PC, deja Calidad en Auto. Gira la cabeza despacio al principio y para si te encuentras mal."
+    pl: "Są liczby dla części drogi na jednym komputerze, a żadnej dla całej drogi z kamerą. Gdy ktoś poda jedną liczbę, zapytaj, jak ją zmierzono. Obraz się spóźnia? Zamknij programy obciążające kartę graficzną, użyj szybkiego portu USB w samym komputerze, zostaw Jakość na Auto. Na początku obracaj głowę powoli i przestań, gdy źle się poczujesz."
+    ru: "Есть числа для частей пути на одном компьютере и ни одного для всего пути с камерой. Если кто-то называет одно число, спросите, как его измерили. Картинка запаздывает? Закройте программы, которые грузят видеокарту, возьмите быстрый USB-порт самого компьютера, оставьте «Качество» на «Авто». Сначала поворачивайте голову медленно и остановитесь, если стало нехорошо."
+    uk: "Є числа для частин шляху на одному комп'ютері й жодного для всього шляху з камерою. Якщо хтось називає одне число, спитайте, як його виміряли. Картинка запізнюється? Закрийте програми, що вантажать відеокарту, візьміть швидкий USB-порт самого комп'ютера, лишіть «Якість» на «Авто». Спершу повертайте голову повільно й зупиніться, якщо стало недобре."
+  basis: official
+  source:
+    name: "FAQ, Can I watch a 360 video from a website"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/FAQ.md"
+    quote: "The delay between turning your head and the picture is noticeable, and it is an estimate: it has not been measured with a camera."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.failed.driver_610_for_an_old_card
+  kind: failed
+  title:
+    en: "\"Update the driver to 610\" does not help a GTX 900 or GTX 10 card: it gets no such driver"
+    es: "«Actualiza el controlador a 610» no sirve con una GTX 900 o GTX 10: no existe para ellas"
+    pl: "„Zaktualizuj sterownik do 610” nie pomoże karcie GTX 900 ani GTX 10: takiego nie dostanie"
+    ru: "«Обновите драйвер до 610» не поможет карте GTX 900 или GTX 10: такого драйвера для неё нет"
+    uk: "«Оновіть драйвер до 610» не допоможе карті GTX 900 або GTX 10: такого драйвера для неї немає"
+  text:
+    en: "The program makes the picture with FFmpeg, and its NVIDIA part needs driver 610 or newer. Older versions of ours sent everybody to update, also owners of cards for which NVIDIA makes no newer one. On newer cards, such as RTX, the update does help."
+    es: "El programa hace la imagen con FFmpeg, y su parte NVIDIA necesita el controlador 610 o posterior. Nuestras versiones antiguas mandaban a todos a actualizar, también a dueños de tarjetas para las que NVIDIA ya no hace uno nuevo. En tarjetas más nuevas, como las RTX, la actualización sí ayuda."
+    pl: "Program robi obraz przez FFmpeg, a jego część NVIDIA wymaga sterownika 610 lub nowszego. Nasze starsze wersje każdemu kazały aktualizować, także właścicielom kart, dla których NVIDIA nowszego nie robi. Na nowszych kartach, jak RTX, aktualizacja pomaga."
+    ru: "Картинку программа делает через FFmpeg, а его части для NVIDIA нужен драйвер 610 или новее. Наши старые версии отправляли обновляться всех, в том числе владельцев карт, для которых NVIDIA новее не делает. На более новых картах, например RTX, обновление помогает."
+    uk: "Картинку програма робить через FFmpeg, а його частині для NVIDIA потрібен драйвер 610 або новіший. Наші старі версії відправляли оновлюватися всіх, зокрема власників карт, для яких NVIDIA новішого не робить. На новіших картах, наприклад RTX, оновлення допомагає."
+  instead:
+    en: "Leave the card as it is: the processor makes the picture, on Goggles 3 and, since 1.8.6, on Integra and Goggles 2. On the N3 such a card works since 1.10.1."
+    es: "Deja la tarjeta como está: la imagen la hace el procesador, en Goggles 3 y, desde la 1.8.6, en Integra y Goggles 2. En las N3 esa tarjeta funciona desde la 1.10.1."
+    pl: "Zostaw kartę, jaka jest: obraz robi procesor, na Goggles 3, a od 1.8.6 także na Integra i Goggles 2. Na N3 taka karta działa od 1.10.1."
+    ru: "Оставьте карту как есть: картинку делает процессор, на Goggles 3, а с 1.8.6 и на Integra и Goggles 2. На N3 такая карта работает с 1.10.1."
+    uk: "Лишіть карту як є: картинку робить процесор, на Goggles 3, а від 1.8.6 і на Integra та Goggles 2. На N3 така карта працює від 1.10.1."
+  basis: official
+  source:
+    name: "Release notes of 1.7.0, Old NVIDIA cards"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.7.0.md"
+    quote: "texts no longer say \"update the driver to 610\", which cannot help such a card."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.failed.n3_without_its_own_sender
+  kind: failed
+  title:
+    en: "On the N3, leaving out the sender of OpenN3Display ended in \"No video encoder found\""
+    es: "En las N3, prescindir del emisor de OpenN3Display acabó en «No video encoder found»"
+    pl: "Na N3 pominięcie nadajnika OpenN3Display skończyło się komunikatem „No video encoder found”"
+    ru: "На N3 без отправителя из OpenN3Display получалось «No video encoder found»"
+    uk: "На N3 без відправника з OpenN3Display виходило «No video encoder found»"
+  text:
+    en: "Version 1.10.0 said so on good PCs with a GTX 900 or GTX 10 card, and advised a newer driver that does not exist. On the same PCs the open project OpenN3Display showed the picture, because it sends the screen with a small program of its own."
+    es: "La versión 1.10.0 lo decía en PC buenos con una GTX 900 o GTX 10 y aconsejaba un controlador que no existe. En los mismos PC, el proyecto abierto OpenN3Display mostraba la imagen, porque envía la pantalla con un pequeño programa propio."
+    pl: "Wersja 1.10.0 mówiła tak na dobrych komputerach z kartą GTX 900 lub GTX 10 i radziła nowszy sterownik, którego nie ma. Na tych samych komputerach otwarty projekt OpenN3Display pokazywał obraz, bo wysyła ekran własnym małym programem."
+    ru: "Версия 1.10.0 так писала на хороших компьютерах с картой GTX 900 или GTX 10 и советовала драйвер, которого нет. На тех же компьютерах открытый проект OpenN3Display показывал картинку, потому что отправляет экран своей маленькой программой."
+    uk: "Версія 1.10.0 так писала на добрих комп'ютерах із картою GTX 900 або GTX 10 і радила драйвер, якого немає. На тих самих комп'ютерах відкритий проєкт OpenN3Display показував картинку, бо надсилає екран власною маленькою програмою."
+  instead:
+    en: "Use 1.10.1 or newer: that sender is tried first, then NVIDIA, Intel and AMD another way, then the processor."
+    es: "Usa la 1.10.1 o posterior: ese emisor se prueba primero, luego NVIDIA, Intel y AMD de otra forma, luego el procesador."
+    pl: "Używaj 1.10.1 lub nowszej: najpierw próbowany jest ten nadajnik, potem NVIDIA, Intel i AMD inną drogą, na końcu procesor."
+    ru: "Берите 1.10.1 или новее: сначала пробуется этот отправитель, потом NVIDIA, Intel и AMD другим путём, в конце процессор."
+    uk: "Беріть 1.10.1 або новішу: спершу пробується цей відправник, потім NVIDIA, Intel і AMD іншим шляхом, наприкінці процесор."
+  basis: official
+  source:
+    name: "Release notes of 1.10.1, \"No video encoder found\" on a good PC"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.10.1.md"
+    quote: "We had taken over the rest of its way and left that program out, because we took it for a gain in latency only."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.failed.more_data_made_it_later
+  kind: failed
+  title:
+    en: "More data a second as the default made the picture of Goggles 3 later"
+    es: "Más datos por segundo por defecto hicieron llegar más tarde la imagen en Goggles 3"
+    pl: "Więcej danych na sekundę jako ustawienie domyślne opóźniło obraz w Goggles 3"
+    ru: "Больше данных в секунду по умолчанию сделали картинку Goggles 3 более запоздалой"
+    uk: "Більше даних на секунду типово зробили картинку Goggles 3 пізнішою"
+  text:
+    en: "We tried 48 Mbit/s in place of 30 as the default and took it back. It is not the same on every PC: one owner with an uneven picture wrote that 60 Mbit/s made it smooth. So one try by hand is worth it, and back to Auto if it does not help."
+    es: "Probamos 48 Mbit/s en lugar de 30 por defecto y lo retiramos. No es igual en todos los PC: un dueño con imagen irregular escribió que con 60 Mbit/s iba fluida. Así que vale la pena un intento a mano, y vuelta a Auto si no ayuda."
+    pl: "Próbowaliśmy 48 Mbit/s zamiast 30 jako domyślne i wycofaliśmy to. Nie na każdym komputerze jest tak samo: właściciel z nierównym obrazem napisał, że 60 Mbit/s go wygładziło. Warto więc raz spróbować ręcznie, a gdy nie pomoże, wrócić na Auto."
+    ru: "Мы пробовали 48 Мбит/с вместо 30 по умолчанию и вернули назад. Не на всех компьютерах одинаково: один владелец с неровной картинкой написал, что на 60 Мбит/с она стала плавной. Поэтому один раз попробовать вручную стоит, и обратно на «Авто», если не помогло."
+    uk: "Ми пробували 48 Мбіт/с замість 30 типово й повернули назад. Не на всіх комп'ютерах однаково: один власник з нерівною картинкою написав, що на 60 Мбіт/с вона стала плавною. Тож один раз спробувати вручну варто, і назад на «Авто», якщо не допомогло."
+  instead:
+    en: "Leave Quality on Auto or Smooth: 30 Mbit/s on Goggles 3. \"Sharpest\" takes 50, for a sharper picture."
+    es: "Deja Calidad en Auto o Fluida: 30 Mbit/s en Goggles 3. «Más nítida» usa 50, para una imagen más nítida."
+    pl: "Zostaw Jakość na Auto lub Płynnie: 30 Mbit/s na Goggles 3. „Największa ostrość” bierze 50, dla ostrzejszego obrazu."
+    ru: "Оставьте «Качество» на «Авто» или «Плавная»: 30 Мбит/с на Goggles 3. «Самая чёткая» берёт 50, ради чёткости."
+    uk: "Лишіть «Якість» на «Авто» або «Плавна»: 30 Мбіт/с на Goggles 3. «Найчіткіша» бере 50, заради чіткості."
+  basis: measured
+  source:
+    name: "Release notes of 1.8.2, Default bitrate on Goggles 3 as in 1.8.1"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.2.md"
+    quote: "A candidate at 48 Mbit/s had a higher send-to-display latency on our rig (p95 34.7 against 24.1 ms)."
+  how:
+    en: "One PC and one Goggles 3, December 2026, from sending to showing: 95 of 100 pictures within 34.7 ms at 48 Mbit/s, within 24.1 ms at 30."
+    es: "Un PC y unas Goggles 3, diciembre de 2026, de enviar a mostrar: 95 de 100 imágenes en 34,7 ms con 48 Mbit/s, en 24,1 ms con 30."
+    pl: "Jeden komputer i jedne Goggles 3, grudzień 2026, od wysłania do pokazania: 95 na 100 obrazów w 34,7 ms przy 48 Mbit/s, w 24,1 ms przy 30."
+    ru: "Один компьютер и одни Goggles 3, декабрь 2026, от отправки до показа: 95 из 100 кадров за 34,7 мс при 48 Мбит/с, за 24,1 мс при 30."
+    uk: "Один комп'ютер і одні Goggles 3, грудень 2026, від надсилання до показу: 95 зі 100 кадрів за 34,7 мс при 48 Мбіт/с, за 24,1 мс при 30."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.failed.less_data_for_a_hot_card
+  kind: failed
+  title:
+    en: "Cooling a hot graphics card by sending less data froze the picture at every step"
+    es: "Enfriar una tarjeta gráfica caliente enviando menos datos congelaba la imagen en cada paso"
+    pl: "Chłodzenie gorącej karty przez wysyłanie mniejszej ilości danych zacinało obraz przy każdym kroku"
+    ru: "Охлаждать горячую видеокарту меньшим потоком данных: картинка замирала на каждом шаге"
+    uk: "Охолоджувати гарячу відеокарту меншим потоком даних: картинка завмирала на кожному кроці"
+  text:
+    en: "On a laptop with a game on its NVIDIA card the program lowered the amount of data again and again. Each step restarted the encoder, and the picture stood still for 1.4 to 1.6 seconds."
+    es: "En un portátil con un juego en su tarjeta NVIDIA, el programa bajaba la cantidad de datos una y otra vez. Cada paso reiniciaba el codificador y la imagen quedaba quieta de 1,4 a 1,6 segundos."
+    pl: "Na laptopie z grą na karcie NVIDIA program raz za razem zmniejszał ilość danych. Każdy krok uruchamiał koder od nowa i obraz stał od 1,4 do 1,6 sekundy."
+    ru: "На ноутбуке с игрой на карте NVIDIA программа раз за разом уменьшала поток данных. Каждый шаг перезапускал кодер, и картинка стояла от 1,4 до 1,6 секунды."
+    uk: "На ноутбуці з грою на карті NVIDIA програма раз у раз зменшувала потік даних. Кожен крок перезапускав кодер, і картинка стояла від 1,4 до 1,6 секунди."
+  instead:
+    en: "Lower only the number of pictures, as the program does since 1.8.2: one step from 100 to 50, and no freeze of 200 ms or more in two runs."
+    es: "Baja solo el número de imágenes, como hace el programa desde la 1.8.2: un paso de 100 a 50 y ninguna pausa de 200 ms o más en dos pruebas."
+    pl: "Zmniejszaj tylko liczbę obrazów, jak robi program od 1.8.2: jeden krok ze 100 do 50 i żadnego zacięcia od 200 ms w dwóch próbach."
+    ru: "Уменьшайте только число кадров, как программа делает с 1.8.2: один шаг со 100 до 50 и ни одного замирания от 200 мс в двух запусках."
+    uk: "Зменшуйте лише кількість кадрів, як програма робить від 1.8.2: один крок зі 100 до 50 і жодного завмирання від 200 мс у двох запусках."
+  basis: measured
+  source:
+    name: "Release notes of 1.8.2, Under GPU heat only the fps goes down"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.2.md"
+    quote: "each heat step restarted the encoder, a 1.4-1.6 s freeze in the goggles, and the bitrate step left 30 Mbit/s set at about 13 Mbit/s received."
+  how:
+    en: "One laptop with an RTX 3070, the card at 95-96 °C with a simulator running, and one Goggles 3, December 2026."
+    es: "Un portátil con una RTX 3070, la tarjeta a 95-96 °C con un simulador en marcha, y unas Goggles 3, diciembre de 2026."
+    pl: "Jeden laptop z RTX 3070, karta przy 95-96 °C z działającym symulatorem, i jedne Goggles 3, grudzień 2026."
+    ru: "Один ноутбук с RTX 3070, карта при 95-96 °C с запущенным симулятором, и одни Goggles 3, декабрь 2026."
+    uk: "Один ноутбук з RTX 3070, карта при 95-96 °C із запущеним симулятором, і одні Goggles 3, грудень 2026."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.failed.leaving_out_late_pictures
+  kind: failed
+  title:
+    en: "Leaving out one late picture to save time made the whole image stand still"
+    es: "Omitir una imagen atrasada para ganar tiempo dejaba quieta toda la imagen"
+    pl: "Pominięcie jednej spóźnionej klatki dla oszczędności czasu zatrzymywało cały obraz"
+    ru: "Пропуск одного опоздавшего кадра ради скорости останавливал всю картинку"
+    uk: "Пропуск одного запізнілого кадру заради швидкості зупиняв усю картинку"
+  text:
+    en: "When several pictures reached the sending queue at once, the program took them for a backlog and dropped one. But each picture builds on the one before it, so the goggles had to wait for the next complete one: 0.5 to 0.7 seconds."
+    es: "Cuando varias imágenes llegaban juntas a la cola de envío, el programa las tomaba por un atasco y tiraba una. Pero cada imagen se apoya en la anterior, así que las gafas debían esperar a la siguiente completa: de 0,5 a 0,7 segundos."
+    pl: "Gdy kilka klatek naraz trafiało do kolejki wysyłania, program brał je za zator i jedną wyrzucał. Każda klatka opiera się jednak na poprzedniej, więc gogle czekały na następną pełną: od 0,5 do 0,7 sekundy."
+    ru: "Когда несколько кадров приходили в очередь отправки сразу, программа принимала их за затор и один выбрасывала. Но каждый кадр опирается на предыдущий, и очки ждали следующего полного: от 0,5 до 0,7 секунды."
+    uk: "Коли кілька кадрів приходили в чергу надсилання одразу, програма вважала їх затором і один викидала. Але кожен кадр спирається на попередній, і окуляри чекали наступного повного: від 0,5 до 0,7 секунди."
+  instead:
+    en: "Send the bunch when the goggles can catch up in a moment, as 1.8.6 and newer do up to 75 pictures a second."
+    es: "Enviar el grupo entero si las gafas pueden ponerse al día enseguida, como hacen la 1.8.6 y posteriores hasta 75 imágenes por segundo."
+    pl: "Wysłać całą grupę, gdy gogle zaraz ją nadrobią, jak robią wersje od 1.8.6 do 75 obrazów na sekundę."
+    ru: "Отправить всю группу, если очки сразу её догонят, как делают 1.8.6 и новее до 75 кадров в секунду."
+    uk: "Надіслати всю групу, якщо окуляри одразу її наздоженуть, як роблять 1.8.6 і новіші до 75 кадрів на секунду."
+  basis: measured
+  source:
+    name: "Release notes of 1.8.6, Fewer short freezes of the picture"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.6.md"
+    quote: "After pauses of 0.1 and 0.18 seconds the picture stopped in 32 of 32 cases with 1.8.5, for 0.5 to 0.7 seconds, and in none of 32 with 1.8.6."
+  how:
+    en: "Our Goggles 3 at 60 pictures a second, December 2026, with pauses that we made ourselves: 32 of 32 stopped before, none of 32 after. How often it happens on people's PCs we do not know."
+    es: "Nuestras Goggles 3 a 60 imágenes por segundo, diciembre de 2026, con pausas hechas por nosotros: 32 de 32 se pararon antes, ninguna de 32 después. No sabemos cuánto ocurre en los PC de la gente."
+    pl: "Nasze Goggles 3 przy 60 obrazach na sekundę, grudzień 2026, przerwy robiliśmy sami: wcześniej stanęło 32 na 32, potem 0 na 32. Jak często zdarza się to u ludzi, nie wiemy."
+    ru: "Наши Goggles 3 на 60 кадрах в секунду, декабрь 2026, паузы мы делали сами: раньше встали 32 из 32, потом ни одной из 32. Как часто это бывает у людей, мы не знаем."
+    uk: "Наші Goggles 3 на 60 кадрах на секунду, грудень 2026, паузи ми робили самі: раніше стали 32 з 32, потім жодна з 32. Як часто це буває в людей, ми не знаємо."
+  checked: 2027-01-02
+  status: verified
+
+- id: picture.failed.nvidia_on_a_laptop_with_two_chips
+  kind: failed
+  title:
+    en: "On a laptop with two graphics chips the NVIDIA one was not the faster way to the goggles"
+    es: "En un portátil con dos gráficas, la NVIDIA no fue el camino más rápido hacia las gafas"
+    pl: "Na laptopie z dwoma układami graficznymi NVIDIA nie była szybszą drogą do gogli"
+    ru: "На ноутбуке с двумя видеокартами NVIDIA оказалась не более быстрым путём к очкам"
+    uk: "На ноутбуці з двома відеокартами NVIDIA виявилася не швидшим шляхом до окулярів"
+  text:
+    en: "The screen of such a laptop hangs on the Intel chip, the game runs on the NVIDIA one. Every picture is then copied from one chip to the other, and only about 30 a second came through."
+    es: "En un portátil así la pantalla depende del chip Intel y el juego corre en el NVIDIA. Cada imagen se copia entonces de un chip al otro, y solo pasaban unas 30 por segundo."
+    pl: "W takim laptopie ekran wisi na układzie Intel, a gra działa na NVIDIA. Każdy obraz jest wtedy kopiowany z jednego układu do drugiego i przechodziło tylko około 30 na sekundę."
+    ru: "В таком ноутбуке экран подключён к чипу Intel, а игра идёт на NVIDIA. Каждый кадр копируется с одного чипа на другой, и проходило только около 30 в секунду."
+    uk: "У такому ноутбуці екран підключений до чипа Intel, а гра йде на NVIDIA. Кожен кадр копіюється з одного чипа на інший, і проходило лише близько 30 на секунду."
+  instead:
+    en: "Try the Intel encoder: Quality > Manual settings > Encoder. On the same laptop it held 100 pictures a second. Back: Auto."
+    es: "Prueba el codificador Intel: Calidad > Ajustes manuales > Codificador. En el mismo portátil mantuvo 100 imágenes por segundo. Para volver: Auto."
+    pl: "Wypróbuj koder Intel: Jakość > Ręczne ustawienia > Koder. Na tym samym laptopie utrzymał 100 obrazów na sekundę. Powrót: Auto."
+    ru: "Попробуйте кодер Intel: «Качество» > «Ручные настройки» > «Кодер». На том же ноутбуке он держал 100 кадров в секунду. Назад: «Авто»."
+    uk: "Спробуйте кодер Intel: «Якість» > «Ручні налаштування» > «Кодер». На тому самому ноутбуці він тримав 100 кадрів на секунду. Назад: «Авто»."
+  basis: measured
+  source:
+    name: "Release notes of 1.8.2, Known problems"
+    url: "https://github.com/AndriiShramko/shramko-goggles-link/blob/57c1ede55d1fc784dfb2383d8b0e474a56f170f6/docs/releases/1.8.2.md"
+    quote: "NVENC gets about 30 pictures a second through the copies between the two graphics chips."
+  how:
+    en: "One laptop with a 165 Hz screen and one Goggles 3, December 2026: 18 runs with Intel's encoder at about 100 pictures a second."
+    es: "Un portátil con pantalla de 165 Hz y unas Goggles 3, diciembre de 2026: 18 pruebas con el codificador Intel a unas 100 imágenes por segundo."
+    pl: "Jeden laptop z ekranem 165 Hz i jedne Goggles 3, grudzień 2026: 18 prób z koderem Intel przy około 100 obrazach na sekundę."
+    ru: "Один ноутбук с экраном 165 Гц и одни Goggles 3, декабрь 2026: 18 запусков с кодером Intel примерно по 100 кадров в секунду."
+    uk: "Один ноутбук з екраном 165 Гц і одні Goggles 3, грудень 2026: 18 запусків із кодером Intel приблизно по 100 кадрів на секунду."
+  checked: 2027-01-02
+  status: verified
