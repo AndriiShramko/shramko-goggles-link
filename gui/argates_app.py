@@ -49,12 +49,12 @@ from gui.i18n import tr
 # The package of this version of Goggles Link. scripts/argates_package.py <zip> writes this block from the released file.
 TEST_SHA = '0' * 64                     # the mark "no released package yet"
 RELEASE = {
-    'version': '0.2.0-alpha',
-    'url': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/download/ar-gates-v0.2.0-alpha/'
-           'Shramko-FPV-AR-0.2.0-alpha-win64.zip',
-    'size': 160267328,
-    'unpacked': 384551349,
-    'sha256': 'aa30708a91d4515d27f87eb5bb7822e205626bec275a738b392e230cf640b493',
+    'version': '0.2.1-alpha',
+    'url': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/download/ar-gates-v0.2.1-alpha/'
+           'Shramko-FPV-AR-0.2.1-alpha-win64.zip',
+    'size': 160268311,
+    'unpacked': 384554916,
+    'sha256': 'acd77b44ca77cb97e6580712215f74a3c50e563631b8e6e49afa7d37393c2d2d',
 }
 NAME = 'shramko-fpv-ar'                 # package.json `name`
 FOLDER = 'ShramkoFpvAr'                 # the zip's one folder, and the folder in %LOCALAPPDATA%
