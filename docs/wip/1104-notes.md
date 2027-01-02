@@ -59,4 +59,4 @@ Issues answered: #24, #26, #35, #154, #452, #453, #454, #455, #465, #466, #467, 
 
 What ran on our own goggles before this release is on the [release page](https://github.com/AndriiShramko/shramko-goggles-link/releases/tag/v1.10.4).
 
-Tested by us without goggles only: N3, Goggles 2, Mac and Linux. The repairs for Intel and AMD graphics ran only in our tests, not on such a card. Have one of these? Press Start, then **Report a problem**, also when it works.
+Tested by us without goggles only: N3, Goggles 2, Mac and Linux. The repairs for Intel and AMD graphics ran only in our tests, not on such a card. With an NVIDIA card we measured the new colours on a PC and have not looked at them in the goggles yet. Have one of these? Press Start, then **Report a problem**, also when it works.
