@@ -511,6 +511,35 @@ def test_remove_takes_the_program_and_leaves_the_rooms(make):
     assert s['state'] == 'none' and os.listdir(a.base / 'app') == [] and room.read_text(encoding='utf-8') == 'gate'
 
 
+def link(at, to):
+    """A link to a folder that needs no rights: on Windows a junction."""
+    if os.name == 'nt':
+        import _winapi
+        _winapi.CreateJunction(str(to), str(at))
+    else:
+        os.symlink(to, at, target_is_directory=True)
+
+
+def test_remove_takes_only_version_folders_of_ours_and_never_a_link(make, tmp_path):
+    a = make(release(b'x'))
+    put(a, VERSION)
+    put(a, '0.1.0', folder='0.1.0.old.part')
+    where, other = a.base / 'app', tmp_path / 'work'
+    (other / 'rooms').mkdir(parents=True)
+    (other / 'rooms' / 'course.txt').write_text('gate', encoding='utf-8')
+    for name in ('0.3.0', '0.3.1.part', '0.3.2.old.part'):          # named like ours, and lead out of app/
+        link(where / name, other)
+    (where / 'my tracks').mkdir()
+    (where / 'my tracks' / 'a.toml').write_text('mine', encoding='utf-8')
+    (where / 'notes.txt').write_text('mine', encoding='utf-8')
+    for s in (a.remove(), a.snapshot('en'), a.remove()):            # the look after it takes nothing either
+        assert (s['state'], s.get('code'), s['left']) == ('none', None, False)
+        assert sorted(os.listdir(where)) == ['0.3.0', '0.3.1.part', '0.3.2.old.part', 'my tracks', 'notes.txt']
+    for name in ('0.3.0', '0.3.1.part', '0.3.2.old.part'):
+        assert ch._is_link(where / name) and (where / name / 'rooms' / 'course.txt').read_text(encoding='utf-8') == 'gate'
+    assert (where / 'my tracks' / 'a.toml').read_text(encoding='utf-8') == 'mine'
+
+
 def test_remove_waits_for_a_file_that_is_held_for_a_moment(make, monkeypatch):
     a = make(release(b'x'))
     put(a, VERSION)

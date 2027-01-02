@@ -304,7 +304,7 @@ class ArApp:
             names = os.listdir(self.base / 'app')
         except OSError:
             return []
-        return [self.base / 'app' / n for n in names if n.endswith('.part') and key(n[:-5].removesuffix('.old'))]
+        return [self.base / 'app' / n for n in names if n.endswith('.part') and _our_folder(self.base / 'app' / n)]
 
     def _sweep(self):
         """The leftovers go when the page looks the next time; what is still held waits for the look after that."""
@@ -669,8 +669,9 @@ class ArApp:
         return next((x.strip()[:200] for x in reversed(lines) if x.strip()), '')
 
     def remove(self):
-        """The program goes with its icons, the person's rooms and tracks (data/) stay. Never under an open program. What is
-        held for longer than some seconds is said, and the button stays to press it again. -> snapshot."""
+        """The program goes with its icons, the person's rooms and tracks (data/) stay, and so does whatever in app/ is not
+        ours (_our_folder). Never under an open program. What is held for longer than some seconds is said, and the button
+        stays to press it again. -> snapshot."""
         with self._lock:
             if self._state is not None:
                 return self.snapshot()
@@ -683,6 +684,8 @@ class ArApp:
                 app = self.base / 'app'
                 for name in os.listdir(app) if app.is_dir() else []:
                     p = app / name
+                    if not _our_folder(p):
+                        continue
                     if not name.endswith('.part'):          # first out of sight: a half removed one never starts
                         _move(p, app / (name + '.old.part'), self._sleep)
                         p = app / (name + '.old.part')
@@ -725,6 +728,13 @@ class ArApp:
                 note.unlink()
         except (OSError, ValueError, KeyError, TypeError):
             pass
+
+
+def _our_folder(p):
+    """Is `p` in app/ a folder that this program made: `<version>`, or what was cut short, `<version>.part` and
+    `<version>.old.part`? A link (a junction too) and every other name are somebody else's: nothing here deletes them."""
+    name = p.name[:-5].removesuffix('.old') if p.name.endswith('.part') else p.name
+    return key(name) is not None and not ch._is_link(p) and p.is_dir()
 
 
 def _short(e):
