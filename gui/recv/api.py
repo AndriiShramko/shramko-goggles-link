@@ -2,8 +2,8 @@
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 
-One ReceiveSession at a time. A start is refused while the PC -> goggles Session is busy, and gui/stream.py refuses
-a PC -> goggles start while this receives (gui/recv/session.receiving). The network state is read in a thread of
+One ReceiveSession at a time. A start is refused while the PC -> goggles Session is busy or the AR program flies with
+the goggles (_ar_flies), and gui/stream.py refuses a PC -> goggles start while this receives (gui/recv/session.receiving). The network state is read in a thread of
 its own every few seconds while nothing is received (one PowerShell call), so state() never waits for it. On Windows
 Start reads it once more and, on needs_setup (again after every goggles power-on), runs the network step itself.
 
@@ -66,6 +66,8 @@ MESSAGES = tuple('shell.rx_msg_' + k for k in (
     'tg_no_goggles', 'tg_not_installed', 'tg_busy', 'tg_no_frames', 'tg_ended', 'tile_off', 'share_paused',
     'playback', 'playback_copy', 'service_mode', 'consent_needed', 'service_stopping', 'fallback', 'goggles_silent',
     'goggles_off'))
+#: And the one sentence every start of this program has while the AR program flies (gui/stream.py AR_BUSY_TEXT).
+AR_BUSY = 'py.stream.ar_busy'
 #: The sources start() takes: DJI's Live View (OTG network) and tinkerglass' Screen Cast (tinkerglass USB mode).
 SOURCES = ('live', 'screencast')
 
@@ -171,6 +173,15 @@ def save_folder(folder, base=None):
 
 def _answer(ok, message, detail=''):
     return {'ok': bool(ok), 'message': message, 'detail': str(detail or '')}
+
+
+def _ar_flies():
+    """The AR program of this PC flies with the goggles (gui/argates_goggles.py flying()); the Mac app has no such file."""
+    try:
+        from gui import argates_goggles
+    except ImportError:
+        return False
+    return argates_goggles.flying()
 
 
 def folder_dialog(start):
@@ -345,8 +356,8 @@ class ReceiveApi(js.ReceiveApi):
         return out
 
     def _refused(self, own=False):
-        """The answer when a start cannot begin now (receiving, the service-mode step or the network step runs), else
-        None. `own`: the service-mode step's own start of the session."""
+        """The answer when a start cannot begin now (receiving, the service-mode step or the network step runs, the AR
+        program flies), else None. `own`: the service-mode step's own start of the session."""
         if self._running():
             snap = self._rx.snapshot()
             return _answer(False, snap['message'], snap['detail'])
@@ -354,6 +365,8 @@ class ReceiveApi(js.ReceiveApi):
             return _answer(False, 'shell.rx_msg_service_mode', 'the service-mode step is running')
         if self._setting_up:
             return _answer(False, 'shell.rx_msg_needs_setup', 'the network step is running')
+        if _ar_flies():
+            return _answer(False, AR_BUSY)
         return None
 
     def _network_first(self):

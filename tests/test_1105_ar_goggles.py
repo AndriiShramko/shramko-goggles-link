@@ -199,6 +199,57 @@ def test_while_it_flies_start_and_the_panel_refuse_and_afterwards_all_is_ours_ag
     assert w.api.check()['ok']
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='the AR program is for Windows')
+def test_while_it_flies_goggles_to_pc_refuses_with_the_same_sentence(tmp_path, base, flight):
+    from gui.recv import api as recv
+    looked = []
+
+    def link():
+        looked.append('source')
+        raise RuntimeError('no goggles in a test')
+    rx = recv.ReceiveApi(None, None, net_status=lambda: 'ready', net_setup=lambda *_a: looked.append('net'), make_source=link,
+                         make_adb_source=link, service_goggles=lambda: looked.append('adb'),
+                         normal_goggles=lambda: looked.append('usb'), reach_service=lambda *_a, **_k: looked.append('reach'),
+                         tg_present=lambda: False, ffmpeg=lambda: None, folder=tmp_path / 'v', settings_base=tmp_path)
+    try:
+        r = rx.start({'consent': True})
+        assert r == {'ok': False, 'message': stream._KNOWN[stream.AR_BUSY_TEXT], 'detail': ''} and looked == []
+        assert rx._begin('live', True, False, own=True)['message'] == r['message'] and looked == []   # a flight since Start
+        flight.stdin.close()
+        flight.wait(20)
+        with pytest.raises(RuntimeError):
+            rx.start({'consent': True})
+        assert 'adb' in looked and looked[-1] == 'source'         # the flight is over: it goes to the goggles again
+    finally:
+        rx._close(wait=10)
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='the AR program is for Windows')
+@pytest.mark.parametrize('argv', (['--cli'], ['--cli', '--experimental-bridge'], ['--cli', '--experimental-n3-stream'],
+                                  ['--cli', '--uninstall']))
+def test_while_it_flies_the_console_refuses_with_the_same_sentence(base, flight, monkeypatch, argv):
+    import shramko_goggles_link as sl
+
+    class WentOn(Exception):
+        pass
+
+    class Hooks:
+        instance_guard = staticmethod(lambda _argv: None)
+
+    def went_on(*_a, **_k):
+        raise WentOn
+    for name in ('start_log', 'sim_cap_leftover', 'display_check_at_start'):
+        monkeypatch.setattr(sl, name, lambda *_a: None)
+    monkeypatch.setattr(sl, 'assistant_gate', went_on)           # the last step before anything that talks to goggles
+    with pytest.raises(sl.Fatal) as e:
+        sl.main(argv, Hooks())
+    assert str(e.value).splitlines()[0] == stream.AR_BUSY_TEXT
+    flight.stdin.close()
+    flight.wait(20)
+    with pytest.raises(WentOn):
+        sl.main(argv, Hooks())
+
+
 def test_no_note_or_no_lock_is_no_flight(base):
     d = base / 'data' / 'ar'
     assert gg.flying() is False
@@ -226,5 +277,6 @@ def test_a_build_without_the_ar_program_has_no_flight(tmp_path, base, monkeypatc
     import shramko_goggles_link as sl
     monkeypatch.setitem(sys.modules, 'gui.argates_goggles', None)
     monkeypatch.delattr(gui, 'argates_goggles')
-    assert analog._ar_flies() is False and sl._analog_run_live() is False
+    from gui.recv import api as recv
+    assert analog._ar_flies() is False and sl._analog_run_live() is False and sl._ar_flies() is False and recv._ar_flies() is False
     assert World(tmp_path).api.check()['ok']
