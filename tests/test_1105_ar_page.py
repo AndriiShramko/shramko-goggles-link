@@ -45,6 +45,7 @@ LOOK = APP + """
       ggl.emit('argates', say(Object.assign({state: 'ready'}, ours))); seen('ready');
       part('go').click(); await wait(200); seen('open');
       ggl.emit('argates', say({state: 'ready', installed: '0.1.0', newer: true})); seen('newer');
+      ggl.emit('argates', say({state: 'failed', code: 'held', text: 'A sentence.', left: true})); seen('held');
       ggl.emit('argates', say({offered: false})); seen('not for this PC');
     }
     const pre = document.createElement('pre'); pre.id = 'page-out'; pre.textContent = JSON.stringify({out: out, calls: calls});
@@ -93,13 +94,14 @@ def test_both_places_install_open_and_show_what_happens(tmp_path):
         'ready': {'go': 'Open', 'line': 'It is on your PC: version 0.2.0-alpha'},
         'open': {'go': 'Show its window', 'line': 'Shramko FPV AR is open. It stays open when you close this window.'},
         'newer': {'go': 'Open', 'line': 'It is on your PC: version 0.1.0'},
+        'held': {'go': install, 'line': 'A sentence.'},
         'not for this PC': {},
     }
     for name in ('home', 'argates'):
         seen = {o.pop('what'): o for n, o in got['out'] if n == name}
         here = {k: dict(v) for k, v in want.items()}
         if name == 'argates':                       # the screen also has the newer version and the way to remove it
-            here['ready']['remove'] = here['newer']['remove'] = 'Remove the program'
+            here['ready']['remove'] = here['newer']['remove'] = here['held']['remove'] = 'Remove the program'
             here['newer']['newer'] = 'Get version 0.2.0-alpha (228 MB)'
         assert seen == here, name
     assert got['calls'] == first * 2

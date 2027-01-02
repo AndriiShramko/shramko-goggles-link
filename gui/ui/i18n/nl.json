@@ -1094,6 +1094,7 @@
  "py.argates.app_start": "Shramko FPV AR is niet gestart. Druk nog eens op Openen. De laatste woorden: {error}",
  "py.argates.app_not_there": "Het programma staat nog niet op deze pc. Druk op Installeren en openen.",
  "py.argates.app_open_now": "Shramko FPV AR is open. Sluit eerst het venster ervan.",
+ "py.argates.app_held": "Sommige bestanden van het programma zijn nog in gebruik en staan daarom nog op je pc ({error}). Wacht een minuut en druk nog eens op Programma verwijderen. Helpt dat niet, start dan eerst je pc opnieuw op.",
  "py.argates.goggles_working": "Shramko Goggles Link opent je bril. Laat hem aan en de kabel erin.",
  "py.argates.goggles_ready": "Je bril is klaar.",
  "py.argates.goggles_picture": "Je pc-scherm is nu in de bril. Druk op Stop in Shramko Goggles Link en probeer het hier opnieuw.",

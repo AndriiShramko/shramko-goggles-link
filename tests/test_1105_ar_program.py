@@ -1,5 +1,6 @@
 """The AR program on this PC (gui/argates_app.py): fetched, checked, unpacked, opened, removed. The "GitHub" here is a server
 on 127.0.0.1, the program a fake process, every folder pytest's own. No goggles, no adb, no USB."""
+import contextlib
 import hashlib
 import http.server
 import io
@@ -18,6 +19,7 @@ import pytest
 
 import gui.argates as argates
 import gui.argates_app as app
+import gui.argates_goggles as gg
 from gui import analog_channel as ch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,10 +45,11 @@ def package(version=VERSION, more=(), start=START, links=()):
 
 class GitHub:
     """Serves `data` at every path. `cut`: a list of byte counts after which an answer breaks off (None: whole).
-    `ranges` off: every answer is the whole file. `says`: what it was asked for."""
+    `ranges` off: every answer is the whole file. `says`: what it was asked for. `pages`: for each answer None, or
+    (a page that a proxy gives in its place, whether its length is told)."""
 
-    def __init__(self, data, cut=(), ranges=True, status=None):
-        hub, self.cut, self.says = self, list(cut), []
+    def __init__(self, data, cut=(), ranges=True, status=None, pages=()):
+        hub, self.cut, self.says, self.pages = self, list(cut), [], list(pages)
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -54,6 +57,14 @@ class GitHub:
                 hub.says.append(asked)
                 if status:
                     self.send_error(status)
+                    return
+                page = hub.pages.pop(0) if hub.pages else None
+                if page:
+                    self.send_response(200)
+                    if page[1]:
+                        self.send_header('Content-Length', str(len(page[0])))
+                    self.end_headers()
+                    self.wfile.write(page[0])
                     return
                 begin = int(re.match(r'bytes=(\d+)-', asked)[1]) if asked and ranges else 0
                 body = data[begin:]
@@ -123,6 +134,8 @@ def release(data, url='http://127.0.0.1:9/x.zip', **more):
 @pytest.fixture
 def make(tmp_path, monkeypatch):
     monkeypatch.delenv(app.PACKAGE_ENV, raising=False)
+    monkeypatch.setattr(app, 'icon_places', lambda: [], raising=False)           # never this PC's desktop and registry
+    monkeypatch.setattr(app, 'registry', lambda: None, raising=False)
     popen = Popen()
 
     def make(rel, **kw):
@@ -231,6 +244,26 @@ def test_a_server_without_ranges_sends_it_all_again(make, hub):
     a = make(release(data, h.url))
     a.install()
     assert done(a)['state'] == 'running' and h.says == [None, 'bytes=90000-']
+
+
+PAGE = b'<html>Please sign in to the network</html>'
+
+
+@pytest.mark.parametrize('told', [True, False])
+def test_a_page_in_the_place_of_the_file_never_costs_what_had_come(make, hub, told):
+    data = package()
+    h = hub(data, cut=[90_000], pages=[None, (PAGE, told)])
+    a = make(release(data, h.url))
+    a.install()
+    assert done(a)['state'] == 'running' and h.says == [None, 'bytes=90000-', 'bytes=90000-']      # and the line goes on by itself
+
+
+@pytest.mark.parametrize('told', [True, False])
+def test_a_page_every_time_is_a_broken_line_not_another_file(make, hub, told):
+    data = package()
+    a = make(release(data, hub(data, cut=[90_000], pages=[None] + [(PAGE, told)] * 20).url))
+    a.install()
+    assert done(a)['code'] == 'network' and a._part().read_bytes() == data[:90_000]
 
 
 # ---- every refusal -----------------------------------------------------------------------------------------------------
@@ -476,6 +509,122 @@ def test_remove_takes_the_program_and_leaves_the_rooms(make):
     until(lambda: a.snapshot()['state'] == 'ready')
     s = a.remove()
     assert s['state'] == 'none' and os.listdir(a.base / 'app') == [] and room.read_text(encoding='utf-8') == 'gate'
+
+
+def test_remove_waits_for_a_file_that_is_held_for_a_moment(make, monkeypatch):
+    a = make(release(b'x'))
+    put(a, VERSION)
+    real, held = ch._remove, [3]
+
+    def remove(p):                                      # an adb.exe of the program that is still ending
+        if str(p).endswith('.old.part') and os.path.exists(p) and held[0]:
+            held[0] -= 1
+            raise PermissionError(13, 'Access is denied')
+        real(p)
+    monkeypatch.setattr(ch, '_remove', remove)
+    monkeypatch.setattr(app.shutil, 'rmtree', lambda p, ignore_errors=False, _real=app.shutil.rmtree: None if held[0] else _real(p, ignore_errors))
+    s = a.remove()
+    assert s['state'] == 'none' and not s['left'] and os.listdir(a.base / 'app') == [] and held == [0]
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='an open file can be deleted there')
+def test_what_stays_held_is_said_and_the_button_finishes_it_later(make):
+    a = make(release(b'x'))
+    old = put(a, '0.1.0', folder='0.1.0.old.part')      # the rename went well, a program out of it still runs
+    with open(old / 'python' / 'python.exe', 'rb'):
+        s = a.remove()
+        assert (s['state'], s['code'], s['installed'], s['left']) == ('failed', 'held', None, True)
+        assert s['text'] == app.TEXTS['held'].format(error=s['text'].split('(')[1].split(')')[0])
+        assert not (old / 'package.json').exists()      # everything else is gone at once
+        assert a.snapshot('en')['code'] == 'held'       # a look takes nothing from whoever holds it
+        assert make(release(b'x')).snapshot('en')['left'] is True
+    s = a.remove()
+    assert s['state'] == 'none' and s['left'] is False and os.listdir(a.base / 'app') == []
+
+
+def test_what_a_removal_left_goes_at_the_next_look_never_under_an_open_program(make):
+    a = make(release(b'x'))
+    put(a, VERSION)
+    for folder in ('0.1.0.old.part', '0.1.1.part', 'mine.part'):
+        put(a, '0.1.0', folder=folder)
+    a.open()
+    assert a.snapshot('en')['left'] is True and len(os.listdir(a.base / 'app')) == 4
+    a.popen.procs[0].end()
+    until(lambda: a.snapshot()['state'] == 'ready')
+    s = make(release(b'x')).snapshot('en')              # the window opened again
+    assert s['state'] == 'ready' and s['left'] is False and sorted(os.listdir(a.base / 'app')) == [VERSION, 'mine.part']
+
+
+@pytest.mark.parametrize('how', ['open', 'flies'])
+def test_a_program_opened_by_its_own_icon_is_not_removed_either(make, monkeypatch, how):
+    a = make(release(b'x'))
+    put(a, VERSION)
+    if how == 'open':
+        note = a.base / 'data' / 'ar' / 'home.json'
+        note.parent.mkdir(parents=True)
+        note.write_text(json.dumps({'port': 42484, 'pid': 777}), encoding='utf-8')
+        born = [note.stat().st_mtime - 1]
+        a._start_time = lambda pid: int((born[0] + 11644473600) * 1e7) if pid == 777 else None
+    else:
+        fly = [True]
+        monkeypatch.setattr(gg, 'flying', lambda base=None: base == a.base and fly[0])
+    s = a.remove()
+    assert s['code'] == 'open_now' and s['text'] == app.TEXTS['open_now'] and s['installed'] == VERSION
+    if how == 'open':
+        born[0] += 60                                   # it has ended, another program has its number
+    else:
+        fly[0] = False
+    assert a.remove()['state'] == 'none'
+
+
+class Registry:
+    """winreg with the one key."""
+    HKEY_CURRENT_USER = 'HKCU'
+
+    def __init__(self, where):
+        self.where, self.gone = where, []
+
+    def OpenKey(self, root, name):
+        assert (root, name) == ('HKCU', app.UNINSTALL)
+        if self.where is None:
+            raise FileNotFoundError(2, 'no such key')
+        return contextlib.nullcontext(name)
+
+    def QueryValueEx(self, _key, name):
+        assert name == 'InstallLocation'
+        return self.where, 1
+
+    def DeleteKey(self, root, name):
+        self.gone.append((root, name))
+
+
+@pytest.mark.parametrize('ours', [True, False])
+def test_the_icons_and_the_line_in_settings_go_with_the_program_only_when_they_are_its_own(make, monkeypatch, tmp_path, ours):
+    a = make(release(b'x'))
+    top = put(a, VERSION) if ours else tmp_path / 'unpacked by hand' / 'ShramkoFpvAr'
+    if not ours:
+        put(a, VERSION)
+    icons = [tmp_path / 'desktop' / 'Shramko FPV AR.lnk', tmp_path / 'menu' / 'Shramko FPV AR.lnk', tmp_path / 'no such' / 'x.lnk']
+    for odd, f in enumerate(icons[:2]):
+        f.parent.mkdir()
+        f.write_bytes(b'L\0\0\0' + b'x' * odd + ('"%s" open' % (top / 'ar-gates' / 'ar.py')).upper().encode('utf-16-le'))
+    note = a.base / 'data' / 'ar' / 'icons.json'
+    note.parent.mkdir(parents=True)
+    note.write_text(json.dumps({'package': str(top), 'version': VERSION}), encoding='utf-8')
+    reg = Registry(str(top))
+    monkeypatch.setattr(app, 'icon_places', lambda: icons, raising=False)
+    monkeypatch.setattr(app, 'registry', lambda: reg, raising=False)
+    assert a.remove()['state'] == 'none'
+    assert [f.exists() for f in icons[:2]] == [not ours] * 2 and note.exists() is not ours
+    assert reg.gone == ([('HKCU', app.UNINSTALL)] if ours else [])
+    reg.where = None
+    assert a.remove()['state'] == 'none'                # nothing there any more: nothing to say
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='the package is for Windows')
+def test_windows_says_where_the_icons_lie():
+    desktop, menu = app.icon_places()
+    assert desktop.name == menu.name == 'Shramko FPV AR.lnk' and desktop.parent.is_dir() and menu.parent.is_dir()
 
 
 def test_the_program_gets_nothing_of_our_python():

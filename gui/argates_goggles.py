@@ -116,7 +116,7 @@ class Door:
             ask = json.loads(raw.decode('utf-8'))
             good = (len(raw) <= MAX_ASK and ask['v'] == 1 and re.fullmatch(r'[0-9a-f]{8,64}', ask['id'])
                     and type(ask['pid']) is int and -ASK_S < age < ASK_S and self._alive(ask['pid']))
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             return None
         return ask if good else None
 
@@ -144,7 +144,7 @@ class Door:
             self._say(ask, 'working')
             try:
                 why = self._lend()
-            except Exception:  # noqa: BLE001 - whoever waits gets an answer, whatever broke
+            except (Exception, SystemExit):  # noqa: BLE001 - whoever waits gets an answer, whatever broke; find_adb ends so
                 why = 'closed'
             self._say(ask, 'no' if why else 'ready', why)
         except OSError:
@@ -153,7 +153,10 @@ class Door:
 
     def run(self):
         while not self.end.wait(POLL_S):
-            self.look()
+            try:
+                self.look()
+            except (Exception, SystemExit):  # noqa: BLE001 - one ask that breaks never shuts the door for the next
+                pass
 
 
 def start(base=None):

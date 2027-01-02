@@ -172,7 +172,7 @@
       words('go', s.open ? ggl.t('argates.app_show') : there ? ggl.t('argates.app_open') : s.done_mb > 0
         ? ggl.t('argates.app_go_on', mb) : s.size_mb > 0 ? ggl.t('argates.app_install_mb', mb) : ggl.t('argates.app_install'));
       show('newer', s.offered && !works && there && s.newer); words('newer', ggl.t('argates.app_newer', mb));
-      show('remove', s.offered && !works && there && !s.open);
+      show('remove', s.offered && !works && (there || s.left) && !s.open);      // left: a removal to finish
       show('bar', works); parts('bar').forEach(b => { b.firstElementChild.style.width = (s.state === 'checking' ? 100 : s.percent) + '%'; });
       const line = failed ? s.text : !SAYS[s.state] ? '' : ggl.t(SAYS[s.state], {done: s.done_mb, mb: s.size_mb,
         percent: s.percent, version: s.installed || s.version});

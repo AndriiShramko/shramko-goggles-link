@@ -61,9 +61,10 @@ def test_a_no_has_its_sentence_in_the_language_of_the_one_who_asks(base, why):
     assert (a['state'], a['code'], a['text']) == ('no', why, table['py.argates.goggles_' + why])
 
 
-def test_whatever_breaks_gets_an_answer(base):
+@pytest.mark.parametrize('fault', [RuntimeError('x'), SystemExit('adb not found')])
+def test_whatever_breaks_gets_an_answer(base, fault):
     def breaks():
-        raise RuntimeError('x')
+        raise fault
     ask(base, lang=5)
     gg.Door(base, lend=breaks).look()
     assert answer(base)['code'] == 'closed'
@@ -77,7 +78,7 @@ def test_a_strange_ask_is_thrown_away(base, more):
     assert os.listdir(base / 'goggles') == []
 
 
-@pytest.mark.parametrize('raw', [b'', b'{', b'[]', b'"x"', b'\xff\xfe', b'null'])
+@pytest.mark.parametrize('raw', [b'', b'{', b'[]', b'"x"', b'\xff\xfe', b'null', b'[' * 4000])
 def test_a_broken_ask_is_thrown_away(base, raw):
     (base / 'goggles' / 'ask.json').write_bytes(raw)
     assert gg.Door(base, lend=lambda: pytest.fail('the goggles were touched')).look() is False and answer(base) is None
@@ -105,6 +106,21 @@ def test_the_window_looks_by_itself_until_it_ends(base, monkeypatch):
     door.end.set()
     t.join(5)
     assert not t.is_alive()
+
+
+@pytest.mark.parametrize('fault', [RuntimeError('x'), SystemExit('x')])
+def test_one_look_that_breaks_does_not_shut_the_door(base, monkeypatch, fault):
+    monkeypatch.setattr(gg, 'POLL_S', 0.01)
+    door, seen = gg.Door(base), []
+
+    def look():
+        seen.append(1)
+        if len(seen) == 1:
+            raise fault
+        door.end.set()
+    door.look = look
+    door.run()
+    assert len(seen) == 2
 
 
 # ---- the work: gui/analog.py lend() --------------------------------------------------------------------------------------------

@@ -1094,6 +1094,7 @@
  "py.argates.app_start": "Shramko FPV AR 没有启动。请再按一次“打开”。它最后的输出：{error}",
  "py.argates.app_not_there": "这台电脑上还没有该程序。请按“安装并打开”。",
  "py.argates.app_open_now": "Shramko FPV AR 正在运行。请先关闭它的窗口。",
+ "py.argates.app_held": "程序的一些文件仍在使用中，所以还留在您的电脑上（{error}）。请等一分钟，再按一次“删除程序”。如果还是不行，请先重启电脑。",
  "py.argates.goggles_working": "Shramko Goggles Link 正在打开您的眼镜。请保持眼镜开机，不要拔下数据线。",
  "py.argates.goggles_ready": "您的眼镜已就绪。",
  "py.argates.goggles_picture": "眼镜里现在显示的是您的电脑屏幕。请在 Shramko Goggles Link 中按“停止”，然后在这里重试。",

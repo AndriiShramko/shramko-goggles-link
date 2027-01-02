@@ -1094,6 +1094,7 @@
  "py.argates.app_start": "Shramko FPV AR शुरू नहीं हुआ। \"खोलें\" फिर दबाएँ। उसके आख़िरी शब्द: {error}",
  "py.argates.app_not_there": "प्रोग्राम अभी इस PC पर नहीं है। \"इंस्टॉल करें और खोलें\" दबाएँ।",
  "py.argates.app_open_now": "Shramko FPV AR खुला है। पहले उसकी विंडो बंद करें।",
+ "py.argates.app_held": "प्रोग्राम की कुछ फ़ाइलें अभी इस्तेमाल में हैं, इसलिए वे अब भी आपके PC पर हैं ({error})। एक मिनट रुकें और फिर से प्रोग्राम हटाएँ दबाएँ। इससे बात न बने तो पहले PC को रीस्टार्ट करें।",
  "py.argates.goggles_working": "Shramko Goggles Link आपके गॉगल्स खोल रहा है। उन्हें चालू रखें और केबल लगी रहने दें।",
  "py.argates.goggles_ready": "आपके गॉगल्स तैयार हैं।",
  "py.argates.goggles_picture": "अभी गॉगल्स में आपके PC की स्क्रीन है। Shramko Goggles Link में \"रोकें\" दबाएँ, फिर यहाँ दोबारा कोशिश करें।",

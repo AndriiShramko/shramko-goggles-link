@@ -78,7 +78,8 @@ EVENTS = {
                    "(gui/analog.py AnalogApi.snapshot; the drawer renders it with ggl.on('analog', …))",
     # 1.10.5: the AR program on this PC, while it is fetched, unpacked, opened or closed (gui/argates_app.py)
     'argates':     "what argates.app() answers: {'state': 'none'|'fetching'|'checking'|'unpacking'|'ready'|'running'|'failed', "
-                   "'offered': bool, 'version': str, 'installed': str|None, 'newer': bool, 'open': bool, 'size_mb': int, "
+                   "'offered': bool, 'version': str, 'installed': str|None, 'newer': bool, 'open': bool, 'left': bool, "
+                   "'size_mb': int, "
                    "'done_mb': int, 'percent': int, 'test': bool, 'code' and 'text': str (only when failed)}",
     # lane 1103: the window is to close while the analog package writes to the goggles' system memory
     'close_ask':   "{}: ask the person; the answer goes to analog.close_window(yes)",

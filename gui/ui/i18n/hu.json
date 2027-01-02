@@ -1094,6 +1094,7 @@
  "py.argates.app_start": "A Shramko FPV AR nem indult el. Nyomd meg újra a Megnyitás gombot. Az utolsó szavai: {error}",
  "py.argates.app_not_there": "A program még nincs ezen a PC-n. Nyomd meg a Telepítés és megnyitás gombot.",
  "py.argates.app_open_now": "A Shramko FPV AR nyitva van. Előbb zárd be az ablakát.",
+ "py.argates.app_held": "A program néhány fájlja még használatban van, ezért még a PC-den vannak ({error}). Várj egy percet, és nyomd meg újra: A program eltávolítása. Ha ez nem segít, előbb indítsd újra a PC-det.",
  "py.argates.goggles_working": "A Shramko Goggles Link megnyitja a szemüvegedet. Hagyd bekapcsolva, és a kábelt bedugva.",
  "py.argates.goggles_ready": "A szemüveged készen áll.",
  "py.argates.goggles_picture": "Most a PC-d képernyője van a szemüvegben. Nyomd meg a Leállítást a Shramko Goggles Linkben, majd próbáld újra itt.",

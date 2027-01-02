@@ -1094,6 +1094,7 @@
  "py.argates.app_start": "Shramko FPV AR başlamadı. Yeniden Aç düğmesine basın. Son sözleri: {error}",
  "py.argates.app_not_there": "Program henüz bu bilgisayarda değil. Kur ve aç düğmesine basın.",
  "py.argates.app_open_now": "Shramko FPV AR açık. Önce onun penceresini kapatın.",
+ "py.argates.app_held": "Programın bazı dosyaları hâlâ kullanımda, bu yüzden hâlâ bilgisayarınızda ({error}). Bir dakika bekleyip Programı kaldır düğmesine yeniden basın. İşe yaramazsa önce bilgisayarınızı yeniden başlatın.",
  "py.argates.goggles_working": "Shramko Goggles Link gözlüğünüzü açıyor. Gözlük açık, kablo takılı kalsın.",
  "py.argates.goggles_ready": "Gözlüğünüz hazır.",
  "py.argates.goggles_picture": "Şu anda gözlükte bilgisayarınızın ekranı var. Shramko Goggles Link içinde Durdur düğmesine basın, sonra burada yeniden deneyin.",

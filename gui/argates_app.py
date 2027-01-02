@@ -14,7 +14,8 @@ steps, each with its own state in snapshot():
 The disk is looked at before the download and again before the unpacking.
 
 Everything lies in `%LOCALAPPDATA%\\ShramkoFpvAr\\`: downloads/, app/<version>/, data/ (the person's rooms and tracks: never
-touched here, also not by remove()), start.log and run.json (which process the window started).
+touched here, also not by remove()), start.log and run.json (which process the window started). On its first start the
+program makes icons and a line in Settings > Apps; remove() takes them away with it (_remove_icons).
 
 `SHRAMKO_AR_PACKAGE=<path of a zip>`: that file in place of the download; its size and SHA-256 are checked just the same.
 Only while RELEASE still holds the mark TEST_SHA (no released package yet) a file given this way is taken as it is, and
@@ -23,6 +24,7 @@ the snapshot says `test`. packaging/ShramkoGogglesLink-Setup.spec builds nothing
 No adb, no USB and no goggles here; who has the goggles: gui/argates_goggles.py.
 """
 import ctypes
+import errno
 import http.client
 import json
 import os
@@ -35,6 +37,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import zipfile
 import zlib
 from pathlib import Path
@@ -65,6 +68,10 @@ CHUNK = 1 << 18
 VERSION = re.compile(r'(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-(alpha|beta|rc)(?:\.?(\d{1,4}))?)?\Z')
 DETACHED = ar.SPAWN_FLAGS
 BUSY = ('fetching', 'checking', 'unpacking')
+# what the program makes outside its folder (its install/first_start.py: NAME, KEY, places())
+ICON = 'Shramko FPV AR.lnk'
+ICON_FOLDERS = ('{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}', '{A77F5D77-2E2B-44C3-A6A2-ABA601054A51}')      # desktop, Start menu
+UNINSTALL = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\ShramkoFpvAr'
 
 TEXTS = {
     'network': 'The line to GitHub broke off. Press the button again: it goes on from where it stopped.',
@@ -77,6 +84,8 @@ TEXTS = {
     'start': 'Shramko FPV AR did not start. Press Open again. Its last words: {error}',
     'not_there': 'The program is not on this PC yet. Press Install and open.',
     'open_now': 'Shramko FPV AR is open. Close its window first.',
+    'held': 'Some files of the program are still in use, so they are still on your PC ({error}). Wait a minute and press Remove '
+            'the program again. If that does not help, restart your PC first.',
 }
 OTHER_FILE = ('size', 'sha256', 'zip', 'member', 'entry')
 
@@ -91,6 +100,7 @@ _SAY = {
     'start': lambda lang, v: tr('py.argates.app_start', TEXTS['start'], lang=lang, **v),
     'not_there': lambda lang, v: tr('py.argates.app_not_there', TEXTS['not_there'], lang=lang, **v),
     'open_now': lambda lang, v: tr('py.argates.app_open_now', TEXTS['open_now'], lang=lang, **v),
+    'held': lambda lang, v: tr('py.argates.app_held', TEXTS['held'], lang=lang, **v),
 }
 
 
@@ -196,6 +206,25 @@ def our_adb():
     return ar.adb_copy(path, analog._default_adb_version(path)) if path else None
 
 
+def icon_places():
+    """Where the program puts its icon: the desktop and the Start menu of this person, where Windows has them now."""
+    out = []
+    for what in ICON_FOLDERS if os.name == 'nt' else ():
+        guid, path = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(what).bytes_le), ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(path)) == 0:
+            out.append(Path(path.value) / ICON)
+        ctypes.windll.ole32.CoTaskMemFree(path)
+    return out
+
+
+def registry():
+    """winreg; None on another system."""
+    if os.name != 'nt':
+        return None
+    import winreg
+    return winreg
+
+
 class ArApp:
     """What the card and the screen show and press. Every part that touches the PC can be given by a test: `base` (the
     folder), `release`, `allowed(url)`, `disk_free(path)`, `popen`, `start_time(pid)`, `adb()` -> path or None."""
@@ -256,11 +285,47 @@ class ArApp:
         p = self._pid
         return p is not None and self._start_time(p[0]) == p[1]
 
+    def _in_use(self):
+        """True while the program is open or flies, whoever started it: this window, or its own icon. The program notes its
+        process in data/ar/home.json; a process younger than that note is another one with the same number."""
+        from gui import argates_goggles
+        if self.running() or argates_goggles.flying(self.base):
+            return True
+        note = self.base / 'data' / 'ar' / 'home.json'
+        try:
+            born = self._start_time(json.loads(note.read_text(encoding='utf-8'))['pid'])
+            return born is not None and born / 1e7 - 11644473600 < note.stat().st_mtime + 2         # 100 ns since 1601
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def _leftovers(self):
+        """What an unpacking or a removal that was cut short left in app/: `<version>.part`, `<version>.old.part`."""
+        try:
+            names = os.listdir(self.base / 'app')
+        except OSError:
+            return []
+        return [self.base / 'app' / n for n in names if n.endswith('.part') and key(n[:-5].removesuffix('.old'))]
+
+    def _sweep(self):
+        """The leftovers go when the page looks the next time; what is still held waits for the look after that."""
+        left = self._leftovers() if self._state is None else []
+        if not left or self._in_use():
+            return
+        for p in left:
+            try:
+                _wipe(p)
+            except OSError:
+                pass
+        if self._fault and self._fault[0] == 'held' and not self._leftovers():
+            self._fault = None
+
     def snapshot(self, lang=None):
-        """What the page draws. `state`: none, fetching, checking, unpacking, ready, running, failed (with `text`)."""
+        """What the page draws. `state`: none, fetching, checking, unpacking, ready, running, failed (with `text`). `lang` is
+        given when the page looks by itself."""
         with self._lock:
             if lang:
                 self._lang = lang
+                self._sweep()
             have = self.versions()
             installed = have[0][0] if have else None
             newer = installed is not None and key(self.release['version']) > key(installed)
@@ -275,6 +340,7 @@ class ArApp:
                                     'ready' if installed else 'none')
             out = {'offered': bool(self.offered), 'state': state, 'version': self.release['version'],
                    'installed': installed, 'newer': newer, 'open': self.running(), 'size_mb': round(size / 1e6),
+                   'left': self._state is None and bool(self._leftovers()),         # a removal to finish: its button stays
                    'done_mb': round(done / 1e6), 'percent': int(100 * done / size) if size else 0, 'test': is_test(self.release)}
             if self._fault and self._state is None:
                 code, values = self._fault
@@ -447,15 +513,22 @@ class ArApp:
             head['Range'] = 'bytes=%d-' % have
         opener = urllib.request.build_opener(_Redirects(self._allowed))
         with opener.open(urllib.request.Request(url, headers=head), timeout=TIMEOUT_S) as r:
+            kept, begin = have, b''
             if have and not (r.status == 206 and re.match(r'bytes %d-\d+/%d\Z' % (have, size), r.headers.get('Content-Range') or '')):
                 if r.status == 206:                         # another part than the one asked for: from the beginning
                     ch._remove(part)
                     return
                 have = 0                                    # the server sends the whole file
             said = r.headers.get('Content-Length')
-            if said and said.isdigit() and int(said) != size - have:
+            fits = not (said and said.isdigit() and int(said) != size - have)
+            if kept and not have:                           # a page of a proxy, say: what had come stays, _fetch asks again
+                begin = r.read(2) if fits else b''
+                if begin != b'PK':
+                    return
+            if not fits:
                 raise ch.PackageError('size')
             with open(part, 'ab' if have else 'wb') as out:
+                have += out.write(begin)
                 while have < size:
                     self._cancel()
                     chunk = r.read1(CHUNK)
@@ -596,13 +669,16 @@ class ArApp:
         return next((x.strip()[:200] for x in reversed(lines) if x.strip()), '')
 
     def remove(self):
-        """The program goes, the person's rooms and tracks (data/) stay. -> snapshot."""
+        """The program goes with its icons, the person's rooms and tracks (data/) stay. Never under an open program. What is
+        held for longer than some seconds is said, and the button stays to press it again. -> snapshot."""
         with self._lock:
             if self._state is not None:
                 return self.snapshot()
-            if self.running():
+            if self._in_use():
                 self._set(None, ('open_now', {}))
                 return self.snapshot()
+            fault = None
+            self._remove_icons()                            # first: they lead into what goes now
             try:
                 app = self.base / 'app'
                 for name in os.listdir(app) if app.is_dir() else []:
@@ -610,28 +686,72 @@ class ArApp:
                     if not name.endswith('.part'):          # first out of sight: a half removed one never starts
                         _move(p, app / (name + '.old.part'), self._sleep)
                         p = app / (name + '.old.part')
-                    ch._remove(p)
+                    _again(lambda p=p: _wipe(p), self._sleep)
                 self._clean_downloads()
                 (self.base / 'run.json').unlink(missing_ok=True)
             except OSError as e:
-                self._set(None, ('unpack', {'error': _short(e)}))
-                return self.snapshot()
-        self._set()
+                fault = ('held', {'error': _short(e)})
+        self._set(None, fault)
         return self.snapshot()
+
+    def _remove_icons(self):
+        """What the program made on its first start: the icons, its line in Settings > Apps, and its note of them (with the
+        note there, the program installed again would make none). Only what leads into our app/: another copy of the program
+        on this PC keeps its own."""
+        app = self.base / 'app'
+        ours = {str(p).lower() + os.sep for p in (app, app.resolve())}
+
+        def here(said):
+            return any(o in said.lower() for o in ours)
+        for icon in icon_places():
+            try:
+                raw = icon.read_bytes()                     # a .lnk holds its words as UTF-16, at an even or an odd place
+                if here(raw.decode('utf-16-le', 'ignore')) or here(raw[1:].decode('utf-16-le', 'ignore')):
+                    icon.unlink()
+            except OSError:
+                pass
+        reg = registry()
+        if reg is not None:
+            try:
+                with reg.OpenKey(reg.HKEY_CURRENT_USER, UNINSTALL) as k:
+                    where = str(reg.QueryValueEx(k, 'InstallLocation')[0])
+                if here(where + os.sep):
+                    reg.DeleteKey(reg.HKEY_CURRENT_USER, UNINSTALL)
+            except OSError:
+                pass
+        note = self.base / 'data' / 'ar' / 'icons.json'
+        try:
+            if here(json.loads(note.read_text(encoding='utf-8'))['package'] + os.sep):
+                note.unlink()
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
 
 
 def _short(e):
     return str(getattr(e, 'strerror', None) or e or type(e).__name__)[:120]
 
 
-def _move(src, dst, sleep):
-    """A rename that waits for a virus scanner that still holds a new file (up to 10 s)."""
+def _again(do, sleep):
+    """do(), and again while a virus scanner or a program that is just ending still holds a file (up to 10 s)."""
     for attempt in range(40):
         try:
-            ch._remove(dst)
-            os.replace(src, dst)
-            return
-        except PermissionError:
-            if attempt == 39:
+            return do()
+        except OSError as e:
+            if attempt == 39 or not (isinstance(e, PermissionError) or e.errno == errno.ENOTEMPTY):
                 raise
             sleep(0.25)
+
+
+def _move(src, dst, sleep):
+    """A rename that waits for whoever still holds a file."""
+    def go():
+        ch._remove(dst)
+        os.replace(src, dst)
+    _again(go, sleep)
+
+
+def _wipe(p):
+    """Deletes file or folder `p`, never through a link. Of a folder everything goes that can; then the fault of the rest."""
+    if os.path.isdir(p) and not ch._is_link(p):
+        shutil.rmtree(p, ignore_errors=True)
+    ch._remove(p)
