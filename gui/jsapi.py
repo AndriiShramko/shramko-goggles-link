@@ -44,7 +44,7 @@ EVENTS = {
     'pose':        "{'yaw': float, 'pitch': float, 'roll': float, 'age_ms': float}  (stats['pose'], for the 360 indicator)",
     'goggles_log': "{'line': str}  (on_goggles_log)",
     'health':      "{'temp_c': float|None, 'battery_pct': int|None, 'state': 'ok'|'warn'|'stop'|'unknown', 'why': str}",
-    'report_offer': "{'trigger': 'error'|'trouble'|'unclean', 'text': str}  (where the console prints OFFER_*)",
+    'report_offer': "{'trigger': 'error'|'trouble'|'unclean', 'text': str, 'problem': str (error/trouble: the reasons)}  (where the console prints OFFER_*)",
     'session_end': "{'kind': str, 'reason': str, 'clean': bool, 'text': str, 'code': str (only when set: C1 consent "
                    "refusal, 'analog_pause' = ask P1, Continue = home.pause_analog(True) restarts that start)}",
     # u164-q Q2 (lead 33): once per 360 session when its page keeps drawing slowly (gui/stream.Events.slow_draw_line)

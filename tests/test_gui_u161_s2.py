@@ -187,9 +187,9 @@ def test_after_a_sent_report_the_panel_is_offered_with_the_problem_line():
     done = next(n for n in root.iter() if n.attrs.get('data-stage') == 'done')
     b = _by_id(root, 'rp-build-us')
     assert any(a is done for a in b.chain()) and 'data-build' in b.attrs
-    assert 'Want to fix it yourself with your AI?' in done.text()
+    assert 'Do not want to wait for us?' in done.text()
     src = scripts(SCREENS / 'report.html')
-    assert "$('rp-build-us').dataset.problem = $('rp-text').value.trim();" in src
+    assert "b.dataset.problem = $('rp-text').value.trim();" in src and 'data-mine' in b.attrs
     # u161-ux S2 r1 (review 28 m3): without a report's note, the error the window shows
     assert ("if (bb) { ggl.build(bb.dataset.problem || (ggl.state === 'error' ? lastError : '')); return; }"
             in scripts(SHELL))

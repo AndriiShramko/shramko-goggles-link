@@ -5,6 +5,8 @@ page passes a kind and the window's language, never an address; every page opens
 - film, code and tasks are our own permanent addresses <page>/video/, /code/, /tasks/: the site sends the person on, so a
   film or a repository that moves needs no new version of the program (the code moved once before the first release);
 - the person's agent reads <page>/index.md, the page as plain text: what works, the way to the code and its guide;
+- since 1.10.5 the sample room to try, the page that connects a person's agent to what the project knows, and that
+  page's address for agents (text to copy, never opened): fixed addresses, no tags;
 - people share the project's page (its picture, its film and the way to the code) with utm_source=share only;
 - the buttons to our site are tagged by gui/links.py like every other button of the window, the networks get no tags.
 The program holds only the poster (gui/ui/argates/gates.webp). Nothing here reads the network and nothing touches the
@@ -23,6 +25,11 @@ PAGES = {'en': SITE + '/en/dji-goggles/ar-gates/',            # every language w
          'pl': SITE + '/pl/gogle-dji/bramki-ar/',
          'ru': SITE + '/ru/dji-goggles/ar-gates/',
          'uk': SITE + '/uk/dji-goggles/ar-gates/'}
+# 1.10.5: fixed addresses, opened as they are (the sample room's page, the door for the person's own agent)
+FIXED = {'try': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/ar-gates/README.md'
+                '#a-room-to-begin-with-no-goggles-no-drone',
+         'connect': 'https://fpv-ar.skills.flyreelstudio.eu/en/#connect'}
+MCP = 'https://fpv-ar.skills.flyreelstudio.eu/mcp'      # for agents that take an address; the screen copies it
 SHARE_TEXT = ("Race gates that aren't there, standing in a real room: for a small analog drone and DJI Goggles 3. Still in "
               "development, open source, and anyone can help build it:")
 SHARE_TITLE = 'Virtual race gates for your own room, in DJI Goggles 3 (open source, in development)'
@@ -35,7 +42,7 @@ SHARE = {'whatsapp': 'https://wa.me/?text={text}%20{url}',
          'linkedin': 'https://www.linkedin.com/sharing/share-offsite/?url={url}'}
 PASTE = ('facebook', 'linkedin')        # these take only the link: the screen puts text and link on the clipboard first
 OURS = {'code': 'code/', 'tasks': 'tasks/', 'page': '', 'video': 'video/'}        # under the page in the person's language
-KINDS = tuple(OURS) + tuple(SHARE)      # all the page may ask for
+KINDS = tuple(OURS) + tuple(FIXED) + tuple(SHARE)      # all the page may ask for
 CAMPAIGN = 'ar_gates'                   # utm_campaign of every button here; utm_content is the kind
 CARD_KEY = 'argates_card'               # false in the window's settings: the person closed the card on Home
 NO_BROWSER_TEXT = 'Could not open the browser. Open {url} yourself.'
@@ -72,6 +79,8 @@ def address(kind, lang='en'):
     """The whitelisted address of `kind`; None for anything else."""
     if not isinstance(kind, str) or kind not in KINDS:
         return None
+    if kind in FIXED:
+        return FIXED[kind]
     if kind in SHARE:
         url, text, title = (urllib.parse.quote(s, safe='') for s in (share_link(lang),) + share_words(lang))
         return SHARE[kind].format(url=url, text=text, title=title)
@@ -97,7 +106,7 @@ class ArGatesApi(js.ArGatesApi):
 
     def state(self, lang='en'):
         link = share_link(lang)
-        return js.ok(card=self._card(), link=link, guide=guide(lang), paste=share_words(lang)[0] + ' ' + link)
+        return js.ok(card=self._card(), link=link, guide=guide(lang), mcp=MCP, paste=share_words(lang)[0] + ' ' + link)
 
     def hide_card(self):
         try:

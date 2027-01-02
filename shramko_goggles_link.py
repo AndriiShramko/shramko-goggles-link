@@ -38,7 +38,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
 # Always three numbers, in an early version and in a changed copy too (the build scripts read this line as it is); what
 # kind of build it is stands in __build__: '' = the official release, 'alpha.1' = our early version, 'my' = a copy its
 # owner changed. Both kinds keep getting the goggles-safety notices.
-__version__ = '1.10.4'
+__version__ = '1.10.5'
 __build__ = ''
 
 HERE = Path(__file__).resolve().parent

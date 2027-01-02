@@ -22,6 +22,8 @@
   #scr-argates textarea,#scr-argates input{display:block;width:100%;box-sizing:border-box;margin:12px 0 0;padding:12px 14px;border-radius:11px;
     border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:14px;line-height:1.5;font-family:inherit}
   #scr-argates textarea{resize:vertical;field-sizing:content}
+  #scr-argates .mcp{display:block;margin-top:16px;color:var(--muted);font-size:13px}
+  #scr-argates .mcp input{margin-top:6px}
   #scr-argates .nets .btn{padding:10px 14px}
   #scr-argates .msg{font-size:13px;margin-top:10px;color:var(--good)}
   #scr-argates .msg.bad{color:var(--bad)}
@@ -35,17 +37,18 @@
   <button class="poster" type="button" data-ag="video" aria-label="Watch the film" title="Watch the film" data-i18n-aria-label="argates.watch" data-i18n-title="argates.watch"><img src="argates/gates.webp" alt="" width="720" height="1280"><span class="sign"><svg class="i" aria-hidden="true"><use href="icons.svg#playsign"/></svg></span></button>
   <div>
     <h1 data-i18n="argates.title">Shramko FPV AR: virtual race gates for your own room</h1>
-    <p data-i18n="argates.what">Virtual race gates over the live video of your analog drone, in DJI Goggles 3. In development, and not for flying yet: so far we have drawn one gate in the goggles, a thin line, on a table. The film is a preview on a computer. The code is open, and anyone can work on it.</p>
-    <h2 data-i18n="argates.today_title">Where it is today</h2>
+    <p data-i18n="argates.what">Virtual race gates over the live video of your analog drone, in DJI Goggles 3. In development, and not for flying yet. The first alpha is out (2 January 2027): you can try its sample room on a PC. No goggles and no drone are needed for that. The film is a preview on a computer. The code is open, and anyone can work on it.</p>
+    <h2 data-i18n="argates.today_title">Where it stood on 2 January 2027</h2>
     <ul>
-      <li data-i18n="argates.today_table">In real DJI Goggles 3, on a table: one gate, a thin line, was drawn beside live analog video for ten minutes.</li>
-      <li data-i18n="argates.today_pc">On a computer: the whole chain runs, with made-up flights.</li>
-      <li data-i18n="argates.today_room">With a live drone in a room: not yet.</li>
-      <li data-i18n="argates.today_install">There is nothing to install today.</li>
+      <li data-i18n="argates.today_flat">In our own DJI Goggles 3: seven gates stood in a real flat over the live video of a drone that a person carried in the hand. They tremble when the picture turns quickly. Nobody has flown with it.</li>
+      <li data-i18n="argates.today_try">The first alpha is out. Anyone can try the sample room on a Windows PC, without goggles and without a drone.</li>
+      <li data-i18n="argates.today_yours">In your own goggles: it waits for v0.11.0-alpha of Shramko Analog FPV Link. No date yet.</li>
       <li data-i18n="argates.today_film">The film is a preview on a computer. It was not filmed in the goggles.</li>
+      <li data-i18n="argates.today_now">It is not for flying. The page says where it is now.</li>
     </ul>
     <div class="bar">
       <button class="btn primary" type="button" data-ag="video"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="argates.watch">Watch the film</span></button>
+      <button class="btn" type="button" data-ag="try"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="argates.try">Try the sample room</span></button>
       <button class="btn" type="button" data-ag="code"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="argates.code">Code on GitHub</span></button>
       <button class="btn" type="button" data-ag="page"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="argates.page">Read more</span></button>
     </div>
@@ -61,6 +64,14 @@
     <div class="bar">
       <button class="btn primary" type="button" id="ag-copy-ask"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span data-i18n="argates.copy_ask">Copy the line</span></button>
       <button class="btn" type="button" data-ag="tasks"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="argates.tasks">Open tasks on GitHub</span></button>
+    </div>
+    <div class="bar">
+      <button class="btn" type="button" data-ag="connect"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="argates.know">Connect my AI to what we know</span></button>
+    </div>
+    <label class="mcp"><span data-i18n="argates.mcp_label">Address for agents that take one (MCP)</span>
+      <input id="ag-mcp" type="text" readonly></label>
+    <div class="bar">
+      <button class="btn" type="button" id="ag-copy-mcp"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span data-i18n="argates.copy_mcp">Copy the address</span></button>
     </div>
     <p class="msg" id="ag-asked" role="status" hidden></p>
   </div>
@@ -94,7 +105,7 @@
 
   ggl.ready.then(api => {
     document.querySelectorAll('#scr-argates [data-ag]').forEach(b => {
-      const where = b.closest('.two') ? (b.dataset.ag === 'tasks' ? 'ag-asked' : 'ag-shared') : 'ag-msg';
+      const where = b.closest('.two') ? (b.dataset.ag === 'tasks' || b.dataset.ag === 'connect' ? 'ag-asked' : 'ag-shared') : 'ag-msg';
       b.addEventListener('click', () => {
         const failed = r => line(where, (r && r.error && r.error.text) || ggl.t('moves.no_browser'), true);
         line(where, '');
@@ -111,15 +122,17 @@
     }
     copy('ag-copy-ask', 'ag-ask', 'ag-asked', 'argates.ask_copied');
     copy('ag-copy-link', 'ag-link', 'ag-shared', 'argates.link_copied');
+    copy('ag-copy-mcp', 'ag-mcp', 'ag-asked', 'argates.link_copied');
     function draw(){
       const asked = lang();
-      $('ag-copy-ask').disabled = $('ag-copy-link').disabled = true;
+      $('ag-copy-ask').disabled = $('ag-copy-link').disabled = $('ag-copy-mcp').disabled = true;
       line('ag-asked', ''); line('ag-shared', '');
       Promise.resolve(api.argates.state(asked)).then(r => {
         if (lang() !== asked || !r || !r.ok) return;           // the language changed meanwhile: its own answer follows
         $('ag-link').value = r.link || ''; paste = r.paste || '';
         $('ag-ask').value = r.guide ? ggl.t('argates.ask', {url: r.guide}) : '';
-        $('ag-copy-ask').disabled = !r.guide; $('ag-copy-link').disabled = !r.link;
+        $('ag-mcp').value = r.mcp || '';
+        $('ag-copy-ask').disabled = !r.guide; $('ag-copy-link').disabled = !r.link; $('ag-copy-mcp').disabled = !r.mcp;
       }, () => {});
     }
     ggl.on('lang', draw);

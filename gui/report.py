@@ -16,8 +16,10 @@ from gui.i18n import tr
 
 ISSUES = 'https://github.com/AndriiShramko/shramko-goggles-link/issues'
 OFFER_TEXT = {
-    'error': 'Something went wrong. You can send a report; you see exactly what it contains first.',
-    'trouble': 'This run had trouble (%s). You can send a report; you see exactly what it contains first.',
+    'error': ('Something went wrong. You can send a report; you see exactly what it contains first. Or let your own AI '
+              'agent try the repair.'),
+    'trouble': ('This run had trouble (%s). You can send a report; you see exactly what it contains first. Or let your '
+                'own AI agent try the repair.'),
     'unclean': 'The last run did not end cleanly. You can send a report about it; nothing is sent unless you press Send.',
 }
 
@@ -214,11 +216,20 @@ class ReportApi(js.ReportApi):
                                         if kind != 'trouble' else sl.UNCLEAN_LINE['trouble']})
         if name != 'session_end':
             return
-        if not (payload or {}).get('clean', True):
-            self._emit('report_offer', {'trigger': 'error', 'text': tr('py.report.offer_error', OFFER_TEXT['error'])})
-            return
         path = sl.LOG.get('path')
+        if not (payload or {}).get('clean', True):
+            # 1.10.5: 'problem' = the reasons of this run for the Build it with us panel (community.scrub_problem takes
+            # the personal parts out before they are shown)
+            try:
+                reasons = sl.trouble_reasons(path) if path and sl.FB.get('state') is not None else []
+            except Exception:  # noqa: BLE001 - the offer comes without reasons from the log
+                reasons = []
+            why = ', '.join(reasons) or str((payload or {}).get('text_en') or (payload or {}).get('text') or '')
+            self._emit('report_offer', {'trigger': 'error', 'text': tr('py.report.offer_error', OFFER_TEXT['error']),
+                                        'problem': why})
+            return
         if path and sl.FB.get('state') is not None:
             reasons = sl.trouble_reasons(path)
             if reasons:
-                self._emit('report_offer', {'trigger': 'trouble', 'text': tr('py.report.offer_trouble', OFFER_TEXT['trouble'].replace('%s', '{reasons}'), reasons=', '.join(reasons))})
+                self._emit('report_offer', {'trigger': 'trouble', 'text': tr('py.report.offer_trouble', OFFER_TEXT['trouble'].replace('%s', '{reasons}'), reasons=', '.join(reasons)),
+                                            'problem': ', '.join(reasons)})

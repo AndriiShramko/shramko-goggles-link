@@ -203,7 +203,7 @@ def test_send_without_build_fails_plainly(env):
 def test_offer_error_trouble_unclean(env, monkeypatch):
     a = env()
     a.session.emit('session_end', {'kind': 'picture', 'reason': 'ended', 'clean': False, 'text': 'x'})
-    assert ('report_offer', {'trigger': 'error', 'text': rp.OFFER_TEXT['error']}) in a.emitted
+    assert ('report_offer', {'trigger': 'error', 'text': rp.OFFER_TEXT['error'], 'problem': 'x'}) in a.emitted
     b = env()
     monkeypatch.setattr(sl, 'trouble_reasons', lambda p: ['the picture stopped'])
     sl.FB['state'] = object()
