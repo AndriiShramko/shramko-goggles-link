@@ -78,6 +78,9 @@ class FakeGoggles(src.ServiceGoggles):
     def exec_out(self, cmd):
         raise AssertionError('the relay start is faked in these tests')
 
+    def identity(self):
+        return 'fake', '1'
+
     def share_calls(self):
         return [c for c, _t in self.calls if 'test_binder' in c]
 

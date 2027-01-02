@@ -1,5 +1,6 @@
 """lane 181-recv: ReceiveApi (window namespace `receive`) and the busy checks both ways: no receive while the PC ->
 goggles Session runs, no PC -> goggles start while receiving. Sources and the network are faked; no goggles."""
+import sys
 import time
 
 import pytest
@@ -15,7 +16,7 @@ from gui.recv.source import Source
 
 STATE_KEYS = {'phase', 'message', 'detail', 'vars', 'preview_url', 'recording', 'record_file', 'folder', 'stats',
               'can_start', 'net', 'source', 'sources', 'step', 'fallback', 'recordings',
-              'tile_warning'}   # step, fallback: G8 59c28050 F1/F2a; recordings: every ended recording's
+              'tile_warning', 'tile_warn_seq'}   # step, fallback: G8 59c28050 F1/F2a; recordings: every ended recording's
               # result; tile_warning: gl-wp3-fix1 (T5, kept apart)
 STATS_KEYS = {'width', 'height', 'fps', 'mbps', 'pictures', 'dropped', 'seconds'}
 
@@ -78,7 +79,8 @@ def wait_for(check, timeout=5.0):
 def test_the_contract_namespace_and_its_implementation():
     assert js.NAMESPACES['receive'] is js.ReceiveApi and issubclass(api_mod.ReceiveApi, js.ReceiveApi)
     assert js.public_methods(api_mod.ReceiveApi) == js.public_methods(js.ReceiveApi)
-    assert len(api_mod.MESSAGES) == 31 and all(m.startswith('shell.rx_msg_') for m in api_mod.MESSAGES)
+    assert 'shell.rx_msg_record_unknown' in api_mod.MESSAGES
+    assert len(api_mod.MESSAGES) == 32 and all(m.startswith('shell.rx_msg_') for m in api_mod.MESSAGES)
 
 
 def test_the_idle_state_has_the_contract_shape(make_api, tmp_path):
@@ -104,7 +106,14 @@ def test_the_pc_to_goggles_stream_is_refused_while_receiving(make_api, monkeypat
     monkeypatch.setattr(winpnp, 'dji_assistant_processes', lambda *a, **k: [(1, 'x.exe')])   # never reached
     pc = stream.Session(core=object())
     api = make_api(pc=pc, net='several')
+    blocked = api.start({'consent': True})
+    assert not blocked['ok'] and blocked['message'] == 'shell.rx_msg_several'
+    assert not session_mod.receiving()
+    # Start on an unambiguous route. Ambiguity discovered while waiting still holds the PC busy.
+    api._net_status = lambda: 'no_adapter'
     out = api.start({'consent': True})
+    api._net_status = lambda: 'several'
+    api._refresh_net(block=True)
     check_answer(out)
     assert out['ok'] and session_mod.receiving()
     assert wait_for(lambda: api.state()['phase'] == 'waiting_link')
@@ -180,7 +189,8 @@ def test_start_runs_the_network_step_itself_after_a_goggles_power_on(make_api):
 ])
 def test_start_answers_a_cancelled_or_failed_network_step_and_does_not_start(make_api, result, message):
     net = Net(result)
-    api = make_api(net='needs_setup', net_setup=net.setup)
+    # Recording prerequisites pass, so the failing network step is reached. No conversion runs.
+    api = make_api(net='needs_setup', net_setup=net.setup, ffmpeg=lambda: sys.executable)
     api._net_status = net.status
     out = api.start({'consent': True, 'record': True})
     check_answer(out)
