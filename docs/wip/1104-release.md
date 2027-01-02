@@ -1,7 +1,7 @@
 # Release branch 1.10.4: our own work and 34 pull requests in one branch
 
-Branch `release/1104`, worktree `C:/dev/ggl-wt/rc1104`. Local only: not pushed, not in main. Merges only, no rebase and no squash,
-so the contributors' commits keep their SHAs and authors. The version is 1.10.4. Nothing here was run on goggles.
+Branch `release/1104`, worktree `C:/dev/ggl-wt/rc1104`. Pushed, not in main. Merges only, no rebase and no squash,
+so the contributors' commits keep their SHAs and authors. The version is 1.10.4. What ran on goggles: [Live checks](#live-checks).
 27 of the 34 pull requests are from 16 other people, 7 from our own two accounts.
 
 ## Order and state
@@ -19,7 +19,28 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
   out now (`AGENTS.md` names no version)
 - [x] `CONTRIBUTORS.md`: 13 new lines, `gui/ui/community/snapshot.json` built anew
 - [x] release notes [1104-notes.md](1104-notes.md), the page `docs/releases/1.10.4.md`, the update feed's next file `1104-latest.json.txt`
-- [ ] the lead: the two `LIVE-` lines of the notes; then push, pull request, installer
+- [x] installer built from d1a344c1, and run on our Goggles 3 ([Live checks](#live-checks))
+- [x] documents only: the way to repair it with your own AI agent in the issue forms, README and FAQ; the first alpha of the AR gates;
+  one sentence under "Checked on"
+- [ ] the lead: `LIVE-INTEGRA` below; then pull request and release page
+
+## Live checks
+
+For the release page. The notes only link to it.
+
+LIVE-G3: installer SHA-256 `7ab3696f060b1efaca27d3cf9df2b46a950da3a3283b61eac9b53603301ceb79`, 31.12.2026 to 02.01.2027, our Goggles 3,
+a laptop, the Intel encoder.
+
+- Start, ten minutes of picture at 97 pictures a second, Stop, Start again.
+- The colours on Intel differ from the given ones by at most 2 of 255.
+- "Remove from the goggles" leaves none of our files, and `/vendor` is read-only.
+- Start after a removal installs the receiver again.
+- Stop during a removal says truthfully that files may remain.
+- Beside a temporary Analog FPV the program refuses and says what to do.
+- Not run: NVIDIA colours in the goggles; a restart right after a removal; the question beside a permanently installed Analog FPV;
+  the start check with leftovers of an earlier run.
+
+LIVE-INTEGRA:
 
 ## Conflicts and how they were solved
 
@@ -47,8 +68,8 @@ so the contributors' commits keep their SHAs and authors. The version is 1.10.4.
 
 ## For the lead
 
-- `docs/releases/1.10.4.md` is the text of `1104-notes.md` with one difference: in the place of the two `LIVE-` lines it links to the
-  release page. A change in one of them goes into the other too.
+- `docs/releases/1.10.4.md` is the text of `1104-notes.md` under a title. A change in one of them goes into the other too. Under
+  "Checked on" both link to the release page: on that page itself put the [Live checks](#live-checks) in the place of that sentence.
 - `1104-latest.json.txt` is the next `latest.json` of the branch `update-feed` (serial 35). It passed `tools/update_feed_check.py` against
   serial 34. Set its date to the day of the release. The window has no other "what is new" text, and it shows these lines in
   English as they are: the feed has no languages.
@@ -93,7 +114,9 @@ Chrome only, no real adb, 2 processes, goggles-bridge at its pinned commit. Logs
   doubled backslashes keeps the folders below the person's own readable, as before; one with single ones shortens them.
 - After the copy of FFmpeg moved from the installer to the PC (362ad641): 152 affected files, 3510 passed, 40 skipped, 0 failed; G1, G3,
   G6 (0 hard), LINKS, ruff passed; the no-copy chain ran on a real NVIDIA card against the tests' receiver.
-- Not run: goggles, a real encoder on other graphics cards, the installer build, the Swift app, the
+- At the documents commit after d1a344c1: 18 test files that read these documents: 449 tests, 1 red first (`test_one_button_guard`:
+  the words "by hand" in README and FAQ, reworded, green after it).
+- Not run in these tests: goggles, a real encoder on other graphics cards, the installer build, the Swift app, the
   WebView2 window, the workflow change on GitHub. The Hindi texts are a machine translation that no speaker has read.
 
 ## Cost notes
@@ -106,3 +129,5 @@ The copy of FFmpeg made on the PC: most turns went to the texts (some 20 files n
 control. One place for the text that the others link to would have been cheaper.
 The path rule of reports: comparing the old and the new rule over every text line of the repository took one run and answered "does it hide
 more than before" better than a list of examples.
+The documents commit: most time went to one test run of 4.5 minutes that was red on two words. Run `tests/test_one_button_guard.py` alone first
+after any change in README or FAQ: it takes seconds.

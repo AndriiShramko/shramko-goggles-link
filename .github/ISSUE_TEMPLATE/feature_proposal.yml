@@ -2,6 +2,12 @@ name: Feature proposal
 description: An idea for the program. Say what you would use it for.
 labels: ["feature proposal"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        You can wait for us, or your own AI agent can try to build your idea on your PC today: give it [this page](https://github.com/AndriiShramko/shramko-goggles-link/blob/main/docs/your-own-copy.md).
+        It is a try and it may not work. The program you installed stays as it is.
+        If it works and you let the agent send us the change, you are in [CONTRIBUTORS.md](https://github.com/AndriiShramko/shramko-goggles-link/blob/main/CONTRIBUTORS.md) by name.
   - type: textarea
     id: problem
     attributes:
