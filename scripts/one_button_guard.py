@@ -70,6 +70,8 @@ ALLOW = [
      'a fallback when the clipboard is blocked; copying shown text is not a setup step', 'gui'),
     ('gui/ui/i18n/', 'by-hand', 'written into the file by hand',
      'describes a value the person already typed, not an instruction', 'gui'),
+    ('gui/ui/i18n/', 'by-hand', 'over the live video of a drone carried by hand',
+     'says how the AR gates were checked (we carried the drone), not an instruction', 'gui'),
     # Source-run developer paths: the installed program bundles these, so a person never sees them.
     ('orchestrator/bridge_goggles2.py', 'install-manager', 'pip install pyusb',
      'source-run only; the installed program bundles PyUSB (and refuses a planted copy)', 'dev'),
