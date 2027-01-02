@@ -136,7 +136,7 @@ def test_the_card_is_the_first_of_the_two_never_over_the_picture_and_starts_hidd
     assert "api.argates.open('video', ggl.lang || 'en')" in scripts(HOME)
     assert buttons['home-argates-connect'].attrs['data-nav'] == 'argates'
     assert buttons['home-argates-watch'].text().strip() == 'Watch the film' == buttons['home-argates-poster'].attrs['aria-label']
-    assert 'Pick a track, turn around once with the drone in your hand, and fly.' in ' '.join(card.text().split())
+    assert 'Scan the room with the drone in a few minutes, pick a track and fly. In a hurry? Try it at once' in ' '.join(card.text().split())
     ids = [n.attrs.get('id') for n in root.iter()]
     assert ids.index('home-argates') < ids.index('home-moves')
 
@@ -182,8 +182,9 @@ def test_the_program_holds_the_poster_and_no_film():
 
 def test_the_words_say_where_it_is_and_promise_nothing():
     text = ' '.join(parse(SCREEN).text().split())
-    for words in ('What you can do today', 'Fly in your own room at once', 'turn around once with it', 'No scan needed.',
-                  'Scan it with the same drone and fly in it.', 'The AR program builds the 3D room by itself.',
+    for words in ('What you can do today', 'The best way: scan your room with the drone and fly in it.', 'The program makes a 3D room of it',
+                  'Try it at once, without a scan', 'mend it with Bigger and Smaller', 'with a scan the gates stand better',
+                  'It is an open task: connect your AI agent.',
                   'Move the gates with the mouse', 'ten real race tracks (RaceGOW)', 'any drone whose picture is in your DJI Goggles 3',
                   'Begin slowly, and where there is plenty of room.', 'The film is a preview on a computer.',
                   'The code is open'):
@@ -202,27 +203,31 @@ def test_the_words_say_where_it_is_and_promise_nothing():
 
 
 OUR_ROOM = {'cs': 'ukázkov', 'de': 'beispielraum', 'en': 'sample', 'es': 'de ejemplo', 'fr': 'd’exemple', 'hi': 'नमूना', 'hu': 'mintaszob',
-            'id': 'ruang contoh', 'it': 'di esempio', 'nl': 'voorbeeldkamer', 'pl': 'przykładow', 'pt-BR': 'de exemplo', 'ru': 'пример',
+            'id': 'ruang contoh', 'it': 'di esempio', 'nl': 'voorbeeldkamer', 'pl': 'przykładow', 'pt-BR': 'de exemplo', 'ru': '-пример',
             'tr': 'örnek', 'uk': 'приклад', 'zh-Hans': '示例'}
 
 
 @pytest.mark.parametrize('lang', LANGS)
-def test_the_person_s_own_room_comes_first_and_ours_nowhere(lang):
-    """Owner 2.1.2027: the person flies in the own room at once, without a scan; our scanned room is for the agents' tests."""
+def test_the_scan_of_the_own_room_comes_first_and_our_room_nowhere(lang):
+    """Owner 2.1.2027: with a scan the gates stand better, so it is the way we recommend; the try without one comes second and
+    asks for help, once. Our scanned room is for the agents' tests."""
     t = {k: v for k, v in table(lang).items() if 'argates' in k}
     for key, value in t.items():
         assert OUR_ROOM[lang] not in value.lower(), key
         assert not re.search(r'\d\s?(MB|GB|МБ|ГБ|Mo|Go)\b', value), key         # the size comes from RELEASE
-    assert 'RaceGOW' in t['argates.today_gates'] and '3D' in t['argates.today_scan']
+        assert not re.search(r'98 ?%', value), key
+    assert 'RaceGOW' in t['argates.today_gates'] and '3D' in t['argates.today_scan'] and '3D' not in t['argates.today_fly']
+    bigger = '«Больше» и «Меньше»' if lang == 'ru' else 'Bigger'               # the AR window speaks Russian and English
+    assert bigger in t['argates.today_fly'] and bigger not in t['argates.today_scan']
     shown = [n.attrs['data-i18n'] for n in parse(SCREEN).iter() if n.tag == 'li' and n.attrs.get('data-i18n', '').startswith('argates.today_')]
-    assert shown == ['argates.today_fly', 'argates.today_scan', 'argates.today_gates']
+    assert shown == ['argates.today_scan', 'argates.today_fly', 'argates.today_gates']
 
 
 def test_the_documents_lead_nobody_into_our_room_and_name_no_size():
     root = UI.parents[1]
     for name in ('README.md', 'docs/FAQ.md', 'docs/releases/1.10.5.md', 'docs/releases/1.10.3.md', 'docs/STATUS.md', 'base/rules/beside.yaml'):
         text = (root / name).read_text(encoding='utf-8')
-        assert 'sample room' not in text and '230 MB' not in text, name
+        assert 'sample room' not in text and '230 MB' not in text and 'No scan needed' not in text, name
     llms = (root / 'llms.txt').read_text(encoding='utf-8')          # one line for an agent's own tests
     assert 'sample room' not in llms and llms.count('`ar.py get sample`') == 1
 
